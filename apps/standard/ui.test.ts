@@ -217,6 +217,13 @@ describe("actions create the window their result belongs in", () => {
 		assert.match(files, /data\.py:4- \]/);
 	});
 
+	test("grep takes the `(?i)` ripgrep spells case-insensitivity with, and says when it searched plain text", async () => {
+		const { ws } = await fixture();
+		assert.match(await act(ws, "grep", { pattern: "(?i)LINE_TOTAL" }), /^1 match/);
+		assert.match(block(renderWorkspace(ws), windowOf(ws, "files").id), /data\.py:6: def line_total/);
+		assert.match(await act(ws, "grep", { pattern: "line_total(" }), /searched as plain text/);
+	});
+
 	test("grep can be told which files to search, and to report only names or counts", async () => {
 		const { ws } = await fixture();
 		const all = await act(ws, "grep", { pattern: "ITEMS" });

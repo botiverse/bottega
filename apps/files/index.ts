@@ -206,11 +206,19 @@ export function grepFiles(
 	options: GrepOptions = {},
 ): string {
 	if (!existsSync(path)) throw new Error(`no such path: ${path}`);
+	// A leading `(?i)` is how `grep -P` and ripgrep ask for case-insensitivity, and
+	// JavaScript has no inline flags: it was searched as literal text, found
+	// nothing, and the agent concluded the code did not exist.
+	const inline = /^\(\?([a-z]+)\)/.exec(pattern);
+	const source = inline ? pattern.slice(inline[0].length) : pattern;
+	const caseless = inline?.[1]?.includes("i") ? "i" : "";
 	let re: RegExp;
+	let literal = false;
 	try {
-		re = new RegExp(pattern);
+		re = new RegExp(source, caseless);
 	} catch {
-		re = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+		re = new RegExp(source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), caseless);
+		literal = true;
 	}
 	const include = options.include ? globToRe(options.include) : null;
 	const around = Math.max(0, Math.min(options.context ?? 0, MAX_CONTEXT));
@@ -289,6 +297,7 @@ export function grepFiles(
 	replaceBuffer(win, body);
 	return (
 		`${matches}${capped ? "+" : ""} match(es) in ${perFile.length} of ${scanned} file(s)${cut ? ` (${cut} — search a narrower path)` : ""}` +
+		(literal ? "; not a valid regular expression here, so it was searched as plain text" : "") +
 		`; \`ls\` returns to the listing`
 	);
 }

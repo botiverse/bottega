@@ -44,10 +44,24 @@ for dir in "$here"/*/; do
 
 	# `solve` makes its own session under $BOTTEGA_HOME, so the sandbox the task is
 	# graded on never contains the harness's own state.
+	# The result file is what makes `solve` print its `BOTTEGA_RESULT` line.
 	# shellcheck disable=SC2086 — the flags are meant to split
-	BOTTEGA_HOME="$out/home" node "$cli" solve --provider "$provider" --model "$model" \
+	BOTTEGA_HOME="$out/home" BOTTEGA_RESULT_FILE="$out/$task.result.json" node "$cli" solve \
+		--provider "$provider" --model "$model" \
 		--workdir "$sandbox" --thinking low --steps "$steps" $extra \
 		"$(cat "$dir/task.md")" >"$log" 2>&1
+
+	# What the agent said to the user, from the conversation itself rather than
+	# from how the console happens to echo it: the echo changed once and every
+	# check that read it failed a run that had answered.
+	conversation="$(ls -t "$out"/home/projects/*/*/conversation.jsonl 2>/dev/null | head -1)"
+	[ -n "$conversation" ] && python3 -c '
+import json, sys
+for line in open(sys.argv[1]):
+    turn = json.loads(line)
+    if turn.get("who") == "agent":
+        print("agent → user: " + " ".join(turn.get("text", "").split()))
+' "$conversation" >>"$log"
 
 	note="$(bash "$dir/check.sh" "$sandbox" "$log" 2>&1 | head -1)"
 	result=$([ -z "$note" ] && echo PASS || echo FAIL)

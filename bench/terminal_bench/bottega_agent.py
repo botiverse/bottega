@@ -233,6 +233,11 @@ class RuntimeAgent(BaseInstalledAgent):
         deadline: int | str | None = None,
         deadline_x: float | str | None = None,
         tasks_dir: str | None = None,
+        # How hard the model thinks, as `bottega solve --thinking` takes it. Unset
+        # is the command's own default, `off`, which on OpenRouter is sent as
+        # `reasoning: {effort: "none"}` — thinking turned off, not left to the
+        # provider — so a run comparing models says what it chose.
+        thinking: str | None = None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -242,6 +247,7 @@ class RuntimeAgent(BaseInstalledAgent):
         self._deadline = int(deadline) if deadline else None
         self._deadline_x = float(deadline_x) if deadline_x else None
         self._tasks_dir = Path(tasks_dir) if tasks_dir else None
+        self._thinking = str(thinking).strip() if thinking else None
 
     def _deadline_for(self, environment: BaseEnvironment) -> int | None:
         """The seconds this trial's agent has, if the runner told us how to know."""
@@ -465,6 +471,7 @@ class BottegaAgent(RuntimeAgent):
             + (f"--context {self._context} " if self._context else "")
             + (f"--apps {shlex.quote(self._apps)} " if self._apps else "")
             + (f"--deadline {deadline} " if deadline else "")
+            + (f"--thinking {shlex.quote(self._thinking)} " if self._thinking else "")
             # `--` before the instruction: task instructions are markdown, and one
             # of them opens with a bullet. Without this the argument parser reads
             # the leading `-` as an unknown option and the run dies before its

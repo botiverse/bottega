@@ -126,6 +126,18 @@ describe("actions create the window their result belongs in", () => {
 		assert.equal(readFileSync(join(workdir, "dos.txt"), "utf8"), "one\r\ntwo\r\nthird\r\n");
 	});
 
+	test("one enormous line is cut where it is drawn, not let fill the screen", async () => {
+		const { ws, workdir } = await fixture();
+		writeFileSync(join(workdir, "min.json"), `${JSON.stringify({ blob: "x".repeat(400_000) })}\n`);
+		await act(ws, "read", { path: "min.json" });
+		const screen = renderWorkspace(ws);
+		assert.ok(
+			estimateTokens(screen) < ws.data.viewport.budget,
+			`a 400 KB line took ~${estimateTokens(screen)} tokens of a ${ws.data.viewport.budget}-token screen`,
+		);
+		assert.match(block(screen, editorFor(ws)), /line cut: \d+ more chars/);
+	});
+
 	test("read with an offset shows that part of the file", async () => {
 		const { ws } = await fixture();
 		await act(ws, "read", { path: "data.py", offset: 6, limit: 2 });

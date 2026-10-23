@@ -37,15 +37,30 @@ export function lineCost(line: string): number {
 	return Math.max(1, Math.ceil((line.length + 1) / 4));
 }
 
-/** Fill lines from an array until `budget` tokens are spent. */
+/**
+ * The longest line drawn whole. One line of minified JSON or base64 is a
+ * whole screen on its own, and a screen that overflows the model's window is
+ * a run that ends — so a line is cut where it is drawn, and says so.
+ */
+const MAX_LINE_CHARS = 4000;
+
+function clip(line: string, chars: number): string {
+	if (line.length <= chars) return line;
+	return `${line.slice(0, chars)} … [line cut: ${line.length - chars} more chars]`;
+}
+
+/** Fill lines from an array until `budget` tokens are spent. The first line always shows, cut to fit if it must. */
 export function takeWithin(lines: string[], budget: number): string[] {
 	const out: string[] = [];
 	let left = budget;
-	for (const line of lines) {
-		const cost = lineCost(line);
-		if (out.length && cost > left) break;
+	for (const whole of lines) {
+		let line = clip(whole, MAX_LINE_CHARS);
+		if (lineCost(line) > left) {
+			if (out.length) break;
+			line = clip(line, Math.max(80, left * 4 - 48));
+		}
 		out.push(line);
-		left -= cost;
+		left -= lineCost(line);
 	}
 	return out;
 }

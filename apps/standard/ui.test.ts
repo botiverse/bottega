@@ -138,6 +138,22 @@ describe("actions create the window their result belongs in", () => {
 		assert.match(block(screen, editorFor(ws)), /line cut: \d+ more chars/);
 	});
 
+	test("the journal keeps the agent's reasoning but never shows it back to the agent", async () => {
+		const { ws } = await fixture();
+		await act(ws, "read", { path: "data.py" });
+		await recordStep(
+			ws,
+			1,
+			"",
+			[{ name: "read", arguments: { path: "data.py" }, note: "read data.py" }],
+			"checking it",
+		);
+		const journal = block(renderWorkspace(ws), windowOf(ws, "journal").id);
+		assert.doesNotMatch(journal, /checking it/);
+		assert.match(journal, /read\(path=data\.py\)/, "the actions are still on the record");
+		assert.doesNotMatch(await act(ws, "journal_find", { query: "checking" }), /^1 of/);
+	});
+
 	test("read with an offset shows that part of the file", async () => {
 		const { ws } = await fixture();
 		await act(ws, "read", { path: "data.py", offset: 6, limit: 2 });

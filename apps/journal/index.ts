@@ -134,6 +134,12 @@ function redraw(win: WindowState, follow = false): void {
 	}
 	const lines: string[] = [];
 	for (const entry of all) {
+		// The agent's reasoning is kept, for the person and for `expand`, but never
+		// shown back to the agent: claude-opus-5.5 refuses a prompt that tells it
+		// its own reasoning will be shown to it, and one that shows it (2026-10-24,
+		// 3 of 3 and 3 of 3; 0 of 6 with both gone), the same under every upstream
+		// OpenRouter routes it to.
+		if (entry.tool === "think") continue;
 		// Every action says whose it was. The agent's are marked as its own and as
 		// itself, so a line is never read as somebody else's, or as nobody's.
 		const own = entry.tool === "think" || entry.tool === "unsent";
@@ -209,7 +215,8 @@ async function find(win: WindowState, filter: Filter, ctx: ActCtx): Promise<stri
 	if (!query && !tool && !since) {
 		return `the journal window is already showing what fits of its ${all.length} operations`;
 	}
-	const rows = matching(all, filter);
+	// Reasoning is not shown back to the agent here either; see `redraw`.
+	const rows = matching(all, filter).filter((entry) => entry.tool !== "think");
 	const terms = [query && `"${query}"`, tool && `tool=${tool}`, since && `since s${since}`].filter(Boolean).join(" ");
 	const found = await result(ctx, "journal", `journal ${terms}`, `find:${terms}`);
 	replaceBuffer(
@@ -226,7 +233,7 @@ async function find(win: WindowState, filter: Filter, ctx: ActCtx): Promise<stri
  * journal shows its tail, and the entry worth expanding is rarely in it.
  */
 async function expand(win: WindowState, id: string, ctx: ActCtx): Promise<string> {
-	const entry = entries(win).find((row) => row.id === id);
+	const entry = entries(win).find((row) => row.id === id && row.tool !== "think");
 	if (!entry) throw new Error(`no journal entry '${id}' — ids look like 's12.3'`);
 	const own = entry.tool === "think" || entry.tool === "unsent";
 	const who = entry.actor === "user" ? "the user" : own ? "you, outside any call" : "you";
@@ -280,8 +287,7 @@ export const journal: AppDef<State> = {
 	about: "Everything the agent has done, one line per action.",
 	summary: "a searchable log of every action you have taken, one elided line each",
 	guidance: `The journal is your record: every action you have taken, written as the call
-you made — \`edit(path=data.py old=…)\` — one elided line each, with your own
-reasoning as \`think\` and any text you wrote outside a call as \`unsent\`, since
+you made — \`edit(path=data.py old=…)\` — one elided line each, and any text you wrote outside a call as \`unsent\`, since
 nobody received it. Read it before deciding what to do. If the same call
 appears three times you are repeating yourself; if the last entry that
 *changed* something is many steps ago, you have been looking rather than

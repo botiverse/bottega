@@ -27,14 +27,14 @@
 		"test": "python3 -m unittest discover -s terminal_bench/tests -p 'test_*.py'"
 	},
 	"dependencies": {
-		"@earendil-works/pi-ai": "^0.84.4",
 		"@bottega/apps": "workspace:*",
 		"@bottega/core": "workspace:*",
 		"@bottega/host": "workspace:*",
+		"@earendil-works/pi-ai": "^0.84.4",
 		"bottega": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "^26.4.1",
+		"@types/node": "^26.6.5",
 		"typescript": "^7.0.2"
 	}
 }

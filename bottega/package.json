@@ -44,8 +44,7 @@
 		"build:renderer": "esbuild desktop/renderer/src/main.tsx --bundle --format=esm --jsx=automatic --target=chrome130 --sourcemap --outfile=desktop/renderer/dist/app.js --log-level=warning"
 	},
 	"dependencies": {
-		"@base-ui/react": "^1.8.0",
-		"@earendil-works/pi-ai": "^0.84.3",
+		"@base-ui/react": "^1.9.0",
 		"@bottega/app-browser": "workspace:*",
 		"@bottega/app-discord": "workspace:*",
 		"@bottega/app-problem": "workspace:*",
@@ -58,16 +57,17 @@
 		"@bottega/install": "workspace:*",
 		"@bottega/mcp": "workspace:*",
 		"@bottega/ui": "workspace:*",
+		"@earendil-works/pi-ai": "^0.84.3",
 		"highlight.js": "^11.12.0",
-		"marked": "^18.0.9",
-		"react": "^19.2.8",
-		"react-dom": "^19.2.8",
+		"marked": "^18.1.1",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
 		"undici": "7.29.0"
 	},
 	"devDependencies": {
-		"@types/node": "^26.4.1",
-		"@types/react": "^19.2.18",
-		"@types/react-dom": "^19.2.7",
+		"@types/node": "^26.6.5",
+		"@types/react": "^19.3.0",
+		"@types/react-dom": "^19.3.0",
 		"electron": "^44.1.1",
 		"esbuild": "^0.28.2",
 		"typescript": "^7.0.2"

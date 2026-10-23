@@ -34,7 +34,7 @@
 		"@earendil-works/pi-ai": "^0.84.3"
 	},
 	"devDependencies": {
-		"@types/node": "^26.4.1",
+		"@types/node": "^26.6.5",
 		"typescript": "^7.0.2"
 	}
 }

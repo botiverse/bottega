@@ -21,14 +21,14 @@
 		"check": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@base-ui/react": "^1.8.0"
+		"@base-ui/react": "^1.9.0"
 	},
 	"peerDependencies": {
 		"react": "^19"
 	},
 	"devDependencies": {
-		"@types/react": "^19.2.18",
-		"react": "^19.2.8",
+		"@types/react": "^19.3.0",
+		"react": "^19.3.1",
 		"typescript": "^7.0.2"
 	}
 }

@@ -68,6 +68,10 @@ interface FileState {
 	spans: Span[];
 	/** The file is a picture: its bytes, base64, for a model that can look; the lines stand in for it. */
 	image?: { mimeType: string; data: string; bytes: number };
+	/** The file on disk as this window last read or wrote it, to notice a change made elsewhere. */
+	seen?: { mtime: number; size: number };
+	/** Set when the file changed under the window, by a command or a person, until the window next reads or writes it. */
+	disk?: "changed" | "deleted";
 }
 
 /** Files read as pictures rather than text, by extension. */
@@ -171,6 +175,17 @@ function renderRegions(state: FileState, budget: number, scroll = 0): string[] {
 	});
 }
 
+/** Remember the file as it is on disk now, so a later change by anything else is noticed. */
+function stamp(state: FileState): void {
+	try {
+		const { mtimeMs, size } = statSync(state.path);
+		state.seen = { mtime: mtimeMs, size };
+	} catch {
+		state.seen = undefined;
+	}
+	state.disk = undefined;
+}
+
 /** Settle the window after its content changed. */
 function refresh(win: WindowState): void {
 	const state = file(win);
@@ -210,6 +225,7 @@ export function showFile(win: WindowState, path: string, offset?: number, limit?
 			return `read ${basename(path)}: an image of ${human(bytes)}, too large to show`;
 		}
 		state.image = { mimeType: mime, data: readFileSync(path).toString("base64"), bytes };
+		stamp(state);
 		state.lines = [`(image ${basename(path)}, ${human(bytes)} — shown to you as a picture beside the screen)`];
 		refresh(win);
 		return `read ${basename(path)}: an image, ${human(bytes)}, shown as a picture`;
@@ -220,6 +236,7 @@ export function showFile(win: WindowState, path: string, offset?: number, limit?
 	const fresh = state.path !== path;
 	state.path = path;
 	state.lines = body;
+	stamp(state);
 
 	const asked: Span =
 		offset === undefined
@@ -267,10 +284,15 @@ function afterEdit(win: WindowState, line: number, replacement: string): void {
 }
 
 /** Replace an exact snippet, once or everywhere. */
-export function editFile(win: WindowState, path: string, old: string, replacement: string, all = false): string {
+export function editFile(win: WindowState, path: string, snippet: string, given: string, all = false): string {
 	if (!existsSync(path)) throw new Error(`no such file: ${basename(path)}`);
-	if (!old) throw new Error("edit needs `old` (the text to replace) or `offset`/`limit`");
+	if (!snippet) throw new Error("edit needs `old` (the text to replace) or `offset`/`limit`");
 	const body = readFileSync(path, "utf8");
+	// A file with Windows line endings: the agent writes `\n` and sees no `\r`, so
+	// its snippet would never match. Matched, and written back, in the file's own endings.
+	const crlf = body.includes("\r\n") && !snippet.includes("\r");
+	const old = crlf ? snippet.replaceAll("\n", "\r\n") : snippet;
+	const replacement = crlf ? given.replaceAll("\n", "\r\n") : given;
 	const at = body.indexOf(old);
 	if (at < 0) throw new Error(`that text is not in ${basename(path)}${nearestHint(body, old)}`);
 	if (!all && body.indexOf(old, at + 1) >= 0) {
@@ -282,6 +304,7 @@ export function editFile(win: WindowState, path: string, old: string, replacemen
 	const state = file(win);
 	state.path = path;
 	state.lines = next.split("\n");
+	stamp(state);
 	afterEdit(win, body.slice(0, at).split("\n").length - 1, replacement);
 	const line = body.slice(0, at).split("\n").length;
 	const more = all ? body.split(old).length - 2 : 0;
@@ -312,6 +335,7 @@ export function replaceLines(
 	const state = file(win);
 	state.path = path;
 	state.lines = next;
+	stamp(state);
 	afterEdit(win, from, replacement);
 	const added = replacement === "" ? 0 : replacement.split("\n").length;
 	return `replaced ${count} line(s) at ${offset} with ${added} in ${basename(path)}`;
@@ -440,6 +464,7 @@ save step.`,
 	status(win) {
 		const state = file(win);
 		const total = state.lines.length;
+		if (state.disk === "deleted") return "deleted from disk";
 		if (!state.path || total === 0) return "empty";
 		// Which lines, not how many: the agent uses these numbers to decide where
 		// to read next and what to give `edit` an offset of.
@@ -451,7 +476,8 @@ save step.`,
 		// would be reported at a third of its size. Per line rather than over a
 		// joined copy, so a large file is not rebuilt to be measured.
 		const bytes = state.lines.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0);
-		return `ln ${ranges}/${total} · ${human(bytes)}`;
+		const disk = state.disk === "changed" ? " · reloaded: changed on disk" : "";
+		return `ln ${ranges}/${total} · ${human(bytes)}${disk}`;
 	},
 
 	/**
@@ -466,6 +492,39 @@ save step.`,
 		const budget = Math.max(8, win.budget - TITLE_ALLOWANCE);
 		const each = Math.max(4, Math.floor(budget / state.spans.length));
 		return renderRegions(state, each, win.scroll);
+	},
+
+	/**
+	 * A file changed by anything but this window — a command, a build, the
+	 * person — is read again after the step, so the window shows the file as it
+	 * is now. Left alone, it showed what was there when it was read, and an
+	 * agent that edited by line number from it replaced the wrong line.
+	 */
+	onStep(win) {
+		const state = file(win);
+		if (!state.path || state.image) return;
+		let now: { mtimeMs: number; size: number };
+		try {
+			now = statSync(state.path);
+		} catch {
+			if (state.disk === "deleted") return;
+			state.disk = "deleted";
+			state.lines = [];
+			state.seen = undefined;
+			refresh(win);
+			return;
+		}
+		const seen = state.seen;
+		if (seen && seen.mtime === now.mtimeMs && seen.size === now.size) return;
+		// A window saved before windows kept a stamp: take one, and reload nothing.
+		if (!seen && state.disk !== "deleted") {
+			stamp(state);
+			return;
+		}
+		state.lines = readFileSync(state.path, "utf8").split("\n");
+		stamp(state);
+		state.disk = "changed";
+		refresh(win);
 	},
 
 	media(win) {

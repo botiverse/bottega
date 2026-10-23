@@ -6,6 +6,11 @@
  * direct connection from some regions with "not available in your region"
  * while the same request through the proxy succeeds. This routes every fetch
  * the way the shell's tools already go.
+ *
+ * `undici` is pinned in package.json to exactly the version the desktop's
+ * Electron bundles in its Node (`process.versions.undici`): the dispatcher set
+ * here is what Node's own `fetch` then calls, so the two are the same code.
+ * Moving Electron moves the pin.
  */
 
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";

@@ -60,8 +60,8 @@ was measured, and what was deliberately not done.
   desktop's page looks a view up by app id and never names an app. Biome
   enforces the import fence. A change that teaches core a host's name, or
   `bottega/desktop` an app's, is in the wrong place.
-- Biome formats and lints TypeScript, JavaScript, JSON and CSS; ruff does the
-  bench's Python. Do not hand-format.
+- Biome formats and lints TypeScript, JavaScript, JSON, CSS and YAML; ruff
+  does the bench's Python. Do not hand-format.
 - Tests assert on what the model would see — the rendered screen — and on
   files where those are what changed, and on workspace state where that is;
   they run offline, the `faux` provider standing in for the model.

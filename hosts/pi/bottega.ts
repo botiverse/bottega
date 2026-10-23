@@ -37,7 +37,7 @@ import { envStore, type Store } from "@bottega/core/store.ts";
 import { DEFAULT_CONTEXT_BUDGET, screenBudget, Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { installApps } from "@bottega/host/apps.ts";
 import { hostStore } from "@bottega/host/store.ts";
-import type { ToolCall } from "@earendil-works/pi-ai";
+import type { JsonObject, ToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 
@@ -179,7 +179,7 @@ export default function (pi: ExtensionAPI) {
 			parameters: tool.parameters as never,
 			async execute(toolCallId, params) {
 				if (!ws) throw new Error("bottega: no workspace open for this session");
-				const args = (params ?? {}) as Record<string, unknown>;
+				const args = (params ?? {}) as JsonObject;
 				const call: ToolCall = { type: "toolCall", id: toolCallId, name: tool.name, arguments: args };
 				// Applied now, saved at `turn_end`: `finishStep` writes the workspace
 				// once the step is whole, so a call that lands and a turn that then
@@ -234,7 +234,9 @@ export default function (pi: ExtensionAPI) {
 		begun = undefined;
 		ended = null;
 		if (waking) waking = false;
-		else if (event.prompt.trim()) {
+		// pi also starts a run for a custom message sent with `triggerTurn`; that
+		// is not the person speaking, and it has no prompt to post.
+		else if (event.messageType === "user" && event.prompt.trim()) {
 			personSays(ws, event.prompt, ws.data.step);
 			ws.save();
 			// Stamp the recording with what this run is, once, before the first

@@ -10,6 +10,7 @@ import {
 	type AppDef,
 	ctxOf,
 	getApp,
+	type JsonObject,
 	knownApps,
 	missingConfig,
 	registerApps,
@@ -326,7 +327,7 @@ describe("a verb's arguments", () => {
 	test("reach the handler as the schema types them, whoever called", async () => {
 		registerApps(typed);
 		const ws = await workspace(["typed"]);
-		const call = (args: Record<string, unknown>) => ({
+		const call = (args: JsonObject) => ({
 			type: "toolCall" as const,
 			id: "t",
 			name: "typed_move",

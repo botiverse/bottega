@@ -31,24 +31,27 @@ fi
 
 # -- pi: node with the agent installed into it --------------------------------
 # Built inside a linux/amd64 container rather than on the host, so npm resolves
-# the platform's packages and not macOS's.
-if [ -s "$cache/node-pi-linux-x64.tar.gz" ]; then
-  echo "pi: already cached"
+# the platform's packages and not macOS's. The version is hosts/pi's: pi-bottega
+# runs that extension on this pi, so a bundle of any other version is rebuilt.
+pi_version=1.4.0
+if [ -s "$cache/node-pi-linux-x64.tar.gz" ] && [ "$(cat "$cache/pi-version.txt" 2>/dev/null)" = "$pi_version" ]; then
+  echo "pi: already cached ($pi_version)"
 else
   [ -s "$cache/node-linux-x64.tar.gz" ] || { echo "run fetch-node.sh first" >&2; exit 1; }
   echo "pi: building node+pi bundle in a container"
   docker rm -f pi-offline-build >/dev/null 2>&1 || true
   docker run -d --rm --name pi-offline-build --platform linux/amd64 \
     -v "$cache:/out" debian:12-slim sleep 3600 >/dev/null
-  docker exec pi-offline-build sh -c '
+  docker exec -e PI_VERSION="$pi_version" pi-offline-build sh -c '
     set -eu
     mkdir -p /opt/node
     tar -xzf /out/node-linux-x64.tar.gz -C /opt/node --strip-components=1
     export PATH=/opt/node/bin:$PATH
-    npm install -g @earendil-works/pi-coding-agent@0.84.4 --no-fund --no-audit >/dev/null
+    npm install -g "@earendil-works/pi-coding-agent@$PI_VERSION" --no-fund --no-audit >/dev/null
     pi --version
     cd /opt && tar -czf /out/node-pi-linux-x64.tar.gz node
   '
   docker rm -f pi-offline-build >/dev/null 2>&1 || true
-  echo "pi: cached $(du -h "$cache/node-pi-linux-x64.tar.gz" | cut -f1)"
+  printf '%s\n' "$pi_version" > "$cache/pi-version.txt"
+  echo "pi: cached $pi_version, $(du -h "$cache/node-pi-linux-x64.tar.gz" | cut -f1)"
 fi

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { applyAction, bootstrapWorkspace, personActs, recordStep, yieldsTurn } from "./actions.ts";
-import { type AppDef, type Conversation, registerApps, type Turn, Type, verb } from "./app.ts";
+import { type AppDef, type Conversation, type JsonObject, registerApps, type Turn, Type, verb } from "./app.ts";
 import { renderWorkspace } from "./render.ts";
 import { personSays } from "./roles.ts";
 import { envStore } from "./store.ts";
@@ -72,7 +72,7 @@ async function workspace(): Promise<Workspace> {
 	return bootstrapWorkspace("turn", config, { store: envStore(root), cwd: root });
 }
 
-const call = (name: string, args: Record<string, unknown> = {}) => ({
+const call = (name: string, args: JsonObject = {}) => ({
 	type: "toolCall" as const,
 	id: "t",
 	name,
@@ -89,7 +89,7 @@ function turnBlock(ws: Workspace): string {
 }
 
 /** One step by the agent, as the loop records it. */
-async function step(ws: Workspace, ...calls: { name: string; args?: Record<string, unknown> }[]): Promise<void> {
+async function step(ws: Workspace, ...calls: { name: string; args?: JsonObject }[]): Promise<void> {
 	ws.data.step += 1;
 	const actions = [];
 	for (const entry of calls) {

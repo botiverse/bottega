@@ -15,4 +15,4 @@ allowBuilds:
   esbuild: true
 
 patchedDependencies:
-  '@earendil-works/pi-ai@0.84.4': patches/@earendil-works__pi-ai@0.84.4.patch
+  '@earendil-works/pi-ai@1.4.0': patches/@earendil-works__pi-ai@1.4.0.patch

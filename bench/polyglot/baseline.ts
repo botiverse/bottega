@@ -19,6 +19,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
 	type AssistantMessage,
 	type Context,
+	type JsonObject,
 	type Message,
 	type Model,
 	type Models,
@@ -196,9 +197,9 @@ export async function runBaseline(
 
 		let finished = false;
 		for (const call of calls) {
-			let validated: Record<string, unknown>;
+			let validated: JsonObject;
 			try {
-				validated = validateToolCall(TOOLS, call) as Record<string, unknown>;
+				validated = validateToolCall(TOOLS, call);
 			} catch (error) {
 				history.push(toolResult(call, `invalid arguments: ${error instanceof Error ? error.message : String(error)}`));
 				continue;

@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type ParseArgsConfig, parseArgs } from "node:util";
 import { applyAction, openWindow, toolsFor } from "@bottega/core/actions.ts";
-import { ctxOf } from "@bottega/core/app.ts";
+import { ctxOf, type JsonObject } from "@bottega/core/app.ts";
 import { overheadTokens, systemPrompt } from "@bottega/core/prompt.ts";
 import { summarize, traceMeta, writeResult } from "@bottega/core/record.ts";
 import { composited, costs, estimateTokens, paintOrder, renderWorkspace, slice } from "@bottega/core/render.ts";
@@ -539,9 +539,9 @@ const COMMANDS: Record<string, Command> = {
 						.join(", ")})`,
 				);
 			const raw = positionals.slice(2).join(" ") || "{}";
-			let args: Record<string, unknown>;
+			let args: JsonObject;
 			try {
-				args = JSON.parse(raw) as Record<string, unknown>;
+				args = JSON.parse(raw);
 			} catch (error) {
 				throw new UsageError(`arguments must be JSON: ${raw} (${String(error)})`);
 			}

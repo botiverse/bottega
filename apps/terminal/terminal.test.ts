@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { applyAction, openWindow } from "@bottega/core/actions.ts";
-import { registerApps } from "@bottega/core/app.ts";
+import { type JsonObject, registerApps } from "@bottega/core/app.ts";
 import { envStore } from "@bottega/core/store.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { terminal } from "./index.ts";
@@ -47,7 +47,7 @@ function lastTerminal(ws: Workspace) {
 }
 
 async function sh(ws: Workspace, command: string, timeout?: number): Promise<string> {
-	const args: Record<string, unknown> = { command };
+	const args: JsonObject = { command };
 	if (timeout !== undefined) args.timeout_seconds = timeout;
 	const result = await applyAction(ws, { type: "toolCall", id: "t", name: "sh", arguments: args });
 	return result.note;

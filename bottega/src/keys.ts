@@ -170,7 +170,7 @@ export const PROVIDERS: Brand[] = [
 				where: "international",
 				host: "api.z.ai",
 				env: "ZAI_API_KEY",
-				model: "glm-5.2",
+				model: "glm-5.3",
 				console: "https://z.ai/manage-apikey/apikey-list",
 			},
 			{
@@ -178,7 +178,7 @@ export const PROVIDERS: Brand[] = [
 				where: "mainland China",
 				host: "open.bigmodel.cn",
 				env: "ZAI_CODING_CN_API_KEY",
-				model: "glm-5.2",
+				model: "glm-5.3",
 				console: "https://open.bigmodel.cn",
 			},
 		],
@@ -236,7 +236,7 @@ export const PROVIDERS: Brand[] = [
 				where: "direct",
 				host: "api.xiaomimimo.com",
 				env: "XIAOMI_API_KEY",
-				model: "mimo-v2.5-pro",
+				model: "mimo-v2.6-pro",
 				console: null,
 			},
 			{
@@ -244,7 +244,7 @@ export const PROVIDERS: Brand[] = [
 				where: "plan, mainland China",
 				host: "token-plan-cn",
 				env: "XIAOMI_TOKEN_PLAN_CN_API_KEY",
-				model: "mimo-v2.5-pro",
+				model: "mimo-v2.6-pro",
 				console: null,
 			},
 			{
@@ -252,7 +252,7 @@ export const PROVIDERS: Brand[] = [
 				where: "plan, Singapore",
 				host: "token-plan-sgp",
 				env: "XIAOMI_TOKEN_PLAN_SGP_API_KEY",
-				model: "mimo-v2.5-pro",
+				model: "mimo-v2.6-pro",
 				console: null,
 			},
 			{
@@ -260,7 +260,7 @@ export const PROVIDERS: Brand[] = [
 				where: "plan, Amsterdam",
 				host: "token-plan-ams",
 				env: "XIAOMI_TOKEN_PLAN_AMS_API_KEY",
-				model: "mimo-v2.5-pro",
+				model: "mimo-v2.6-pro",
 				console: null,
 			},
 		],

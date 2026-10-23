@@ -12,7 +12,14 @@
  */
 
 import { basename } from "node:path";
-import { type Tool, type ToolCall, Type, validateToolCall } from "@earendil-works/pi-ai";
+import {
+	type JsonObject,
+	type JsonValue,
+	type Tool,
+	type ToolCall,
+	Type,
+	validateToolCall,
+} from "@earendil-works/pi-ai";
 import {
 	type ActCtx,
 	type Action,
@@ -205,13 +212,13 @@ export function callFromText(apps: string[], app: string, text: string): ToolCal
 		required?: string[];
 	};
 	const props = schema.properties ?? {};
-	const args: Record<string, unknown> = {};
+	const args: JsonObject = {};
 	// The rest of the line as one JSON object is the arguments by name — the
 	// way a model reaches for structure when a line will not hold it.
 	const rest = text.slice(tokens[0]?.at ?? text.length).trim();
 	if (rest.startsWith("{") && rest.endsWith("}")) {
 		try {
-			const parsed = JSON.parse(rest) as Record<string, unknown>;
+			const parsed: JsonObject = JSON.parse(rest);
 			return { type: "toolCall", id: `u${Date.now()}`, name: toolName(def, verb), arguments: parsed };
 		} catch {
 			// Not JSON: read as words, then.
@@ -223,7 +230,7 @@ export function callFromText(apps: string[], app: string, text: string): ToolCal
 				? s.slice(1, -1)
 				: s
 			: s;
-	const coerce = (key: string, raw: string): unknown => {
+	const coerce = (key: string, raw: string): JsonValue => {
 		const type = props[key]?.type;
 		if (type === "number" || type === "integer") return Number(raw);
 		if (type === "boolean") return raw !== "false";
@@ -265,6 +272,11 @@ function numberArg(args: Record<string, unknown>, name: string): number | undefi
 function stringArg(args: Record<string, unknown>, name: string): string | undefined {
 	const value = args[name];
 	return typeof value === "string" ? value : undefined;
+}
+
+/** An object and not an array — a guard, because `Array.isArray` leaves a readonly array in the type. */
+function isJsonObject(value: JsonValue | undefined): value is JsonObject {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function clamp(value: number, lo: number, hi: number): number {
@@ -573,7 +585,7 @@ async function control(ws: Workspace, call: ToolCall, args: Record<string, unkno
  * back as notes, never throw: a refused action is still a step that was taken.
  */
 export async function applyAction(ws: Workspace, call: ToolCall, actor: Actor = "agent"): Promise<ActionResult> {
-	const args = (call.arguments ?? {}) as Record<string, unknown>;
+	const args: JsonObject = call.arguments ?? {};
 	const apps = ws.data.config.apps;
 	// The text door: the line becomes the call the verb's schema describes,
 	// and from there an installed app is any other app.
@@ -582,9 +594,7 @@ export async function applyAction(ws: Workspace, call: ToolCall, actor: Actor = 
 			const inner = callFromText(apps, stringArg(args, "app") ?? "", stringArg(args, "input") ?? "");
 			// Named arguments come as they are, typed, over whatever the line said.
 			const named = args.args;
-			if (named && typeof named === "object" && !Array.isArray(named)) {
-				inner.arguments = { ...(inner.arguments as Record<string, unknown>), ...(named as Record<string, unknown>) };
-			}
+			if (isJsonObject(named)) inner.arguments = { ...inner.arguments, ...named };
 			return await applyAction(ws, inner, actor);
 		} catch (error) {
 			return { note: `app failed: ${error instanceof Error ? error.message : String(error)}` };

@@ -34,9 +34,10 @@ import { type Anchor, type WindowState, Workspace } from "./workspace.ts";
 
 class AppError extends Error {}
 
-// The schema vocabulary a verb's parameters are written in. Re-exported so an
-// app depends on this contract and not on the model SDK core happens to use.
-export { StringEnum } from "@earendil-works/pi-ai";
+// The schema vocabulary a verb's parameters are written in, and the JSON a
+// call's arguments are. Re-exported so an app depends on this contract and not
+// on the model SDK core happens to use.
+export { type JsonObject, StringEnum } from "@earendil-works/pi-ai";
 export { type Static, type TSchema as Schema, Type };
 
 /** Who is acting on the world: the agent, or the person it works for. */

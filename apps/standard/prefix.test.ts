@@ -147,7 +147,9 @@ describe("a window collapses instead of starving", () => {
 		const ws = await crowded(700, 3000);
 		const hidden = renderWorkspace(ws).match(/(c\d)\.py, \d+ line\(s\) — no room/);
 		assert.ok(hidden, "nothing stood down, so there is nothing to test");
-		await act(ws, "focus", { window: ws.windows.find((w) => w.title === `${hidden[1]}.py`)?.id });
+		const stoodDown = ws.windows.find((w) => w.title === `${hidden[1]}.py`);
+		assert.ok(stoodDown, `no window is titled ${hidden[1]}.py`);
+		await act(ws, "focus", { window: stoodDown.id });
 		assert.match(renderWorkspace(ws), new RegExp(`# ${hidden[1]} line 1$`, "m"), "focus did not bring it back");
 	});
 

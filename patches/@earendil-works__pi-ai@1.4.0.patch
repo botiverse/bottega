@@ -1,8 +1,8 @@
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index c732f1fa77815c60bae57077a1e00161562548cc..418e4243dded85e1bd940ef7cb33872f6e22256c 100644
+index 793ed0a6060e5d2e61b09e2d93514610527873df..b9a3206062199b6fe434b4071fd8a51a4388cd98 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
-@@ -848,6 +848,10 @@ function addCacheControlToMessage(message, cacheControl) {
+@@ -843,6 +843,10 @@ function addCacheControlToMessage(message, cacheControl) {
      return false;
  }
  function addCacheControlToTextContent(message, cacheControl) {
@@ -13,9 +13,9 @@ index c732f1fa77815c60bae57077a1e00161562548cc..418e4243dded85e1bd940ef7cb33872f
      const content = message.content;
      if (typeof content === "string") {
          if (content.length === 0) {
-@@ -929,6 +933,15 @@ export function convertMessages(model, context, compat, options) {
-             else {
-                 const content = msg.content.map((item) => {
+@@ -942,6 +946,15 @@ export function convertMessages(model, context, compat, options) {
+                     .filter((item) => item.type !== "text" || item.text.length > 0)
+                     .map((item) => {
                      if (item.type === "text") {
 +                        /* bottega: honour per-block cacheControl, where pi-ai would place its own —
 +                           a provider that validates its input rejects the field (Cerebras, 2026-09-19) */

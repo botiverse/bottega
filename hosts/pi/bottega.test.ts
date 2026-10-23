@@ -133,7 +133,12 @@ test("before a model call the context is exactly one user message: the screen", 
 	);
 
 	const started = (await fake.handlers.get("before_agent_start")?.(
-		{ type: "before_agent_start", prompt: "find out why the build is slow", systemPrompt: "pi's own" },
+		{
+			type: "before_agent_start",
+			messageType: "user",
+			prompt: "find out why the build is slow",
+			systemPrompt: "pi's own",
+		},
 		ctx,
 	)) as { systemPrompt: string };
 	assert.match(started.systemPrompt, /no conversation history/);
@@ -158,6 +163,30 @@ test("before a model call the context is exactly one user message: the screen", 
 		cancel: boolean;
 	};
 	assert.equal(compact.cancel, true);
+});
+
+test("a run pi starts for a message of its own is not the person speaking", async () => {
+	const fake = fakePi();
+	extension(fake.pi as never);
+	const ctx = fakeCtx(mkdtempSync(join(tmpdir(), "bottega-work-")));
+	await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
+
+	// What `pi.sendMessage(…, { triggerTurn: true })` starts while idle: no prompt.
+	const started = (await fake.handlers.get("before_agent_start")?.(
+		{
+			type: "before_agent_start",
+			messageType: "custom",
+			message: { role: "custom", customType: "reminder", content: "check the build", display: true },
+			systemPrompt: "pi's own",
+		},
+		ctx,
+	)) as { systemPrompt: string };
+	assert.match(started.systemPrompt, /no conversation history/);
+
+	const result = (await fake.handlers.get("context")?.({ type: "context", messages: [] }, ctx)) as {
+		messages: { role: string; content: Content }[];
+	};
+	assert.doesNotMatch(textOf(result.messages[0]?.content), /check the build/);
 });
 
 /** One tool call, the way pi would make it, and the note it came back with. */
@@ -214,7 +243,7 @@ test("every standard app works under pi: the agent through its tools, the person
 
 	await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
 	await fake.handlers.get("before_agent_start")?.(
-		{ type: "before_agent_start", prompt: "ship 0.2", systemPrompt: "pi's own" },
+		{ type: "before_agent_start", messageType: "user", prompt: "ship 0.2", systemPrompt: "pi's own" },
 		ctx,
 	);
 	let shown = await screen(fake, ctx);
@@ -257,7 +286,7 @@ test("every standard app works under pi: the agent through its tools, the person
 	assert.equal(fake.userMessages.length, 1, "a person's act wakes the agent");
 	// The turn it starts is not the person speaking: nothing lands in the chat.
 	await fake.handlers.get("before_agent_start")?.(
-		{ type: "before_agent_start", prompt: fake.userMessages[0], systemPrompt: "pi's own" },
+		{ type: "before_agent_start", messageType: "user", prompt: fake.userMessages[0], systemPrompt: "pi's own" },
 		ctx,
 	);
 	shown = await screen(fake, ctx);
@@ -286,7 +315,7 @@ test("Slack is on exactly when the environment has a token for it, and nothing i
 		const ctx = { ...fakeCtx(cwd), sessionManager: { getSessionId: () => "no-token" } };
 		await without.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
 		const plain = (await without.handlers.get("before_agent_start")?.(
-			{ type: "before_agent_start", prompt: "go", systemPrompt: "" },
+			{ type: "before_agent_start", messageType: "user", prompt: "go", systemPrompt: "" },
 			ctx,
 		)) as { systemPrompt: string };
 		assert.doesNotMatch(plain.systemPrompt, /slack/);
@@ -299,7 +328,7 @@ test("Slack is on exactly when the environment has a token for it, and nothing i
 		const ctx2 = { ...fakeCtx(cwd), sessionManager: { getSessionId: () => "with-token" } };
 		await withToken.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx2);
 		const slack = (await withToken.handlers.get("before_agent_start")?.(
-			{ type: "before_agent_start", prompt: "go", systemPrompt: "" },
+			{ type: "before_agent_start", messageType: "user", prompt: "go", systemPrompt: "" },
 			ctx2,
 		)) as { systemPrompt: string };
 		// Installed, not standard: reached through the text door, listed on the
@@ -326,7 +355,7 @@ test("a bench names the apps, and gets exactly those", async () => {
 		const ctx = { ...fakeCtx(cwd), sessionManager: { getSessionId: () => "bench" } };
 		await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
 		await fake.handlers.get("before_agent_start")?.(
-			{ type: "before_agent_start", prompt: "go", systemPrompt: "" },
+			{ type: "before_agent_start", messageType: "user", prompt: "go", systemPrompt: "" },
 			ctx,
 		);
 		const shown = await screen(fake, ctx);
@@ -348,7 +377,10 @@ test("the screen goes out cut at core's cache marks, so the settled prefix can b
 	const task = Array.from({ length: 200 }, (_, i) => `line ${i}: the build is slow and here is why, at length`).join(
 		"\n",
 	);
-	await fake.handlers.get("before_agent_start")?.({ type: "before_agent_start", prompt: task, systemPrompt: "" }, ctx);
+	await fake.handlers.get("before_agent_start")?.(
+		{ type: "before_agent_start", messageType: "user", prompt: task, systemPrompt: "" },
+		ctx,
+	);
 	// The first screen has nothing to share with: one string.
 	const first = await content(fake, ctx);
 	assert.equal(typeof first, "string");
@@ -375,14 +407,17 @@ test("a run that spoke is done, and one that never did is idle — the world's w
 	const cwd = mkdtempSync(join(tmpdir(), "bottega-work-"));
 	const ctx = { ...fakeCtx(cwd), sessionManager: { getSessionId: () => "settled" } };
 	await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
-	await fake.handlers.get("before_agent_start")?.({ type: "before_agent_start", prompt: "go", systemPrompt: "" }, ctx);
+	await fake.handlers.get("before_agent_start")?.(
+		{ type: "before_agent_start", messageType: "user", prompt: "go", systemPrompt: "" },
+		ctx,
+	);
 	await screen(fake, ctx);
 	await call(fake, "ls", { path: "." });
 	await yields(fake, ctx);
 	assert.equal((await result(fake, ctx)).outcome, "idle");
 
 	await fake.handlers.get("before_agent_start")?.(
-		{ type: "before_agent_start", prompt: "say something", systemPrompt: "" },
+		{ type: "before_agent_start", messageType: "user", prompt: "say something", systemPrompt: "" },
 		ctx,
 	);
 	await screen(fake, ctx);
@@ -400,7 +435,10 @@ test("an agent repeating one call with one result is stopped, the way bottega st
 	const cwd = mkdtempSync(join(tmpdir(), "bottega-work-"));
 	const ctx = { ...fakeCtx(cwd), sessionManager: { getSessionId: () => "circling" } };
 	await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
-	await fake.handlers.get("before_agent_start")?.({ type: "before_agent_start", prompt: "go", systemPrompt: "" }, ctx);
+	await fake.handlers.get("before_agent_start")?.(
+		{ type: "before_agent_start", messageType: "user", prompt: "go", systemPrompt: "" },
+		ctx,
+	);
 	for (let step = 1; step <= STALL_STOP; step += 1) {
 		await screen(fake, ctx);
 		await call(fake, "ls", { path: "." });

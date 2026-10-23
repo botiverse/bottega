@@ -14,7 +14,14 @@
  * need any of it.
  */
 
-import { type AssistantMessage, type Tool, type ToolCall, type Usage, validateToolCall } from "@earendil-works/pi-ai";
+import {
+	type AssistantMessage,
+	type JsonObject,
+	type Tool,
+	type ToolCall,
+	type Usage,
+	validateToolCall,
+} from "@earendil-works/pi-ai";
 import { applyAction, recordStep, yieldsTurn } from "./actions.ts";
 import type { Action } from "./app.ts";
 import { contextOf, type Shown } from "./context.ts";
@@ -259,14 +266,14 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
  * journal and the report, rather than thrown away.
  */
 export async function applyCall(ws: Workspace, tools: Tool[], call: ToolCall): Promise<Action> {
-	let args: Record<string, unknown>;
+	let args: JsonObject;
 	try {
-		args = validateToolCall(tools, call) as Record<string, unknown>;
+		args = validateToolCall(tools, call);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		return {
 			name: call.name,
-			arguments: call.arguments as Record<string, unknown>,
+			arguments: call.arguments,
 			note: `${call.name} rejected: ${message}`,
 		};
 	}

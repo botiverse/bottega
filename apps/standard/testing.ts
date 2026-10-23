@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
 import { applyAction, bootstrapWorkspace, openWindow, personActs } from "@bottega/core/actions.ts";
-import { getApp } from "@bottega/core/app.ts";
+import { getApp, type JsonObject } from "@bottega/core/app.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { WindowState, Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { DEFAULT_APPS, installStandardApps } from "./index.ts";
@@ -79,7 +79,7 @@ export async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
 	return { ws, root, workdir };
 }
 
-const call = (name: string, args: Record<string, unknown>) => ({
+const call = (name: string, args: JsonObject) => ({
 	type: "toolCall" as const,
 	id: "t",
 	name,
@@ -87,12 +87,12 @@ const call = (name: string, args: Record<string, unknown>) => ({
 });
 
 /** Dispatch a tool call exactly as the loop would for the agent, and return its note. */
-export async function act(ws: Workspace, name: string, args: Record<string, unknown> = {}): Promise<string> {
+export async function act(ws: Workspace, name: string, args: JsonObject = {}): Promise<string> {
 	return (await applyAction(ws, call(name, args))).note;
 }
 
 /** The same call, done by the person: attributed to them, and written into the journal as theirs. */
-export async function person(ws: Workspace, name: string, args: Record<string, unknown> = {}): Promise<string> {
+export async function person(ws: Workspace, name: string, args: JsonObject = {}): Promise<string> {
 	return (await personActs(ws, call(name, args))).note;
 }
 

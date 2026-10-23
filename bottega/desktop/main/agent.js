@@ -146,7 +146,7 @@ export class Agent {
 	 * The person acts on an app from the page. The session applies it when it
 	 * is safe and wakes the agent to look.
 	 * @param {string} name
-	 * @param {Record<string, unknown>} args
+	 * @param {import("@bottega/core/app.ts").JsonObject} args
 	 */
 	act(name, args) {
 		this.session.act({ type: "toolCall", id: `u${Date.now()}`, name, arguments: args });

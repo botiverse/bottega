@@ -20,6 +20,7 @@ import {
 	fauxText,
 	fauxThinking,
 	fauxToolCall,
+	type JsonObject,
 	type Model,
 	type Models,
 	type MutableModels,
@@ -147,15 +148,15 @@ export function parseFauxScript(text: string): FauxContentBlock[] {
 			if (turn.thinking) blocks.push(fauxThinking(turn.thinking));
 			if (turn.text) blocks.push(fauxText(turn.text));
 			for (const call of turn.calls ?? []) {
-				blocks.push(fauxToolCall(call.name, (call.arguments ?? {}) as Record<string, unknown>));
+				blocks.push(fauxToolCall(call.name, (call.arguments ?? {}) as JsonObject));
 			}
 		} else {
 			const space = rest.indexOf(" ");
 			const name = space < 0 ? rest : rest.slice(0, space);
 			const rawArgs = space < 0 ? "{}" : rest.slice(space + 1).trim() || "{}";
-			let args: Record<string, unknown>;
+			let args: JsonObject;
 			try {
-				args = parseJsonWithRepair<Record<string, unknown>>(rawArgs);
+				args = parseJsonWithRepair<JsonObject>(rawArgs);
 			} catch (error) {
 				throw new ModelError(`faux script: arguments for '${name}' are not valid JSON: ${rawArgs} (${String(error)})`);
 			}

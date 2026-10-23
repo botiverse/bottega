@@ -129,6 +129,36 @@ describe("sh", () => {
 		assert.match(terminal.lines.join("\n"), /killed after 3s/);
 	});
 
+	test("a server started in the background returns at once, keeps running, and says where it writes", async () => {
+		const ws = await fixture();
+		const started = Date.now();
+		// No redirection: the server writes where the command does. That used to
+		// hold the call to its timeout and then kill the server with it.
+		const note = await sh(ws, "(sleep 1; echo late) & echo started", 30);
+		const elapsed = (Date.now() - started) / 1000;
+		assert.ok(elapsed < 1, `waited ${elapsed.toFixed(1)}s for a command whose shell had exited`);
+		assert.match(note, /exit 0/);
+		const screen = lastTerminal(ws)?.lines.join("\n") ?? "";
+		assert.match(screen, /started/);
+		const log = /goes to (\S+)\]/.exec(screen)?.[1];
+		assert.ok(log, `the window does not say where the background output goes:\n${screen}`);
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+		assert.match(await sh(ws, `cat ${log}`, 10), /exit 0/);
+		assert.match(lastTerminal(ws)?.lines.join("\n") ?? "", /late/, "the background process did not survive the call");
+	});
+
+	test("a command that reads its input hears end-of-file rather than waiting to be killed", async () => {
+		const ws = await fixture();
+		const started = Date.now();
+		assert.match(await sh(ws, "cat; echo read-nothing", 30), /exit 0/);
+		assert.ok((Date.now() - started) / 1000 < 5, "`cat` waited on an input nobody will give");
+	});
+
+	test("a shell killed by a signal is not reported as a success", async () => {
+		const ws = await fixture();
+		assert.doesNotMatch(await sh(ws, "kill -9 $$", 10), /exit 0/);
+	});
+
 	test("an ordinary command is unaffected", async () => {
 		const ws = await fixture();
 		assert.match(await sh(ws, "echo hello", 10), /exit 0/);

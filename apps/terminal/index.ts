@@ -26,7 +26,9 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync, statSync } from "node:fs";
+import { constants, tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	type AppDef,
 	empty,
@@ -42,8 +44,10 @@ import {
 } from "@bottega/core/app.ts";
 
 const PWD_MARKER = "__bottega_pwd__";
-/** How much of one command's output is held before the oldest of it is let go. */
+/** How much of one command's output is read back; the window shows the tail anyway. */
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+/** How much a command may print before it is stopped. */
+const MAX_LOG_BYTES = 256 * 1024 * 1024;
 
 /**
  * Output with its binary lines replaced by one note each. A line is binary
@@ -123,34 +127,42 @@ function runBash(
 	// The marker survives a failing command, so `cd` still takes effect.
 	const script = `${command}\n__bottega_status=$?\nprintf '\\n%s%s\\n' '${PWD_MARKER}' "$PWD"\nexit $__bottega_status`;
 	return new Promise((done) => {
-		// Its own process group, so a command that starts a server can be killed
-		// along with what it started. Killing only bash leaves the child holding
-		// this pipe open, and then `close` never fires.
-		const child = spawn("bash", ["-c", script], { cwd, detached: true, env: childEnv() });
-		// Kept in memory until the command ends, so a command that never stops
-		// printing must not be allowed to keep everything: past the ceiling the
-		// oldest chunks go, and the output says so. What the window shows is the
-		// tail anyway.
-		const chunks: Buffer[] = [];
-		let kept = 0;
-		let dropped = 0;
-		const keep = (chunk: Buffer) => {
-			chunks.push(chunk);
-			kept += chunk.length;
-			while (kept > MAX_OUTPUT_BYTES && chunks.length > 1) {
-				const gone = chunks.shift() as Buffer;
-				kept -= gone.length;
-				dropped += gone.length;
-			}
-		};
+		// The output goes to a file, not a pipe. A server started with `&` inherits
+		// what the command writes to, and while it held a pipe the call waited out
+		// its whole timeout and then killed the server it had been asked to start.
+		// With a file the call ends when bash does, and whatever was started keeps
+		// writing somewhere the agent can read.
+		const dir = mkdtempSync(join(tmpdir(), "bottega-sh-"));
+		const log = join(dir, "output");
+		const fd = openSync(log, "w");
+		// Its own process group, so a command that has to be killed is killed along
+		// with what it started. stdin is /dev/null: nobody answers a prompt here, and
+		// a command that asks one should hear end-of-file rather than wait to be killed.
+		let child: ReturnType<typeof spawn>;
+		try {
+			child = spawn("bash", ["-c", script], { cwd, detached: true, env: childEnv(), stdio: ["ignore", fd, fd] });
+		} finally {
+			closeSync(fd);
+		}
 		let timedOut = false;
+		let flooded = false;
 		let settled = false;
 
 		const finish = (code: number) => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
-			const raw = (dropped ? `[${dropped} earlier bytes dropped]\n` : "") + Buffer.concat(chunks).toString();
+			clearInterval(watch);
+			// The command may have deleted its own output (`rm -rf /tmp/*`); that is
+			// an empty output, not a call that never returns.
+			let tail = { text: "", dropped: 0 };
+			try {
+				tail = tailOfFile(log, MAX_OUTPUT_BYTES);
+			} catch {
+				// Gone: nothing to show.
+			}
+			const { text, dropped } = tail;
+			const raw = (dropped ? `[${dropped} earlier bytes dropped]\n` : "") + text;
 			let output = raw;
 			let nextCwd = cwd;
 			// The marker only counts at the start of a line. `set -x` traces the
@@ -164,7 +176,13 @@ function runBash(
 				nextCwd = (lines[at] as string).slice(PWD_MARKER.length).trim() || cwd;
 				output = lines.slice(0, at).join("\n");
 			}
-			if (timedOut) output += `\n[killed after ${seconds}s]`;
+			const lingering = !flooded && !timedOut && child.pid !== undefined && groupAlive(child.pid);
+			if (flooded) output += `\n[killed: printed more than ${MAX_LOG_BYTES / 1024 / 1024} MB]`;
+			else if (timedOut) output += `\n[killed after ${seconds}s]`;
+			// Said, because "exit 0" alone reads as "it ran and finished", and a
+			// server that is still up is the thing the agent will look for next.
+			else if (lingering) output += `\n[still running in the background; what it prints from here on goes to ${log}]`;
+			if (!lingering) rmSync(dir, { recursive: true, force: true });
 			// Binary on the screen is a page of noise that costs tokens and shows
 			// nothing: a `cat` of a PNG, a `head` of an archive. Say what it was
 			// instead. Measured 2026-09-16: a run that catted twenty images put
@@ -175,30 +193,72 @@ function runBash(
 
 		const timer = setTimeout(() => {
 			timedOut = true;
-			try {
-				// Negative pid: the whole group, not just bash.
-				if (child.pid) process.kill(-child.pid, "SIGKILL");
-			} catch {
-				// Already gone, or no permission to signal the group — either way
-				// the timeout still has to end this call.
-			}
-			// Resolve now rather than waiting for `close`. A surviving grandchild
-			// that inherited stdout keeps the stream open indefinitely, and a step
-			// that never returns costs the entire run: one blocking command burned
-			// 28 minutes of a 30-minute budget before this was fixed.
+			killGroup(child.pid);
+			// Resolve now rather than waiting for bash to be reaped: a step that
+			// never returns costs the entire run — one blocking command burned 28
+			// minutes of a 30-minute budget before this was fixed.
 			finish(124);
 		}, seconds * 1000);
+		// A file has no back-pressure, so a command that never stops printing is
+		// stopped here rather than left to fill the disk.
+		const watch = setInterval(() => {
+			let size = 0;
+			try {
+				size = statSync(log).size;
+			} catch {
+				return;
+			}
+			if (size <= MAX_LOG_BYTES) return;
+			flooded = true;
+			killGroup(child.pid);
+			finish(124);
+		}, 500);
 
-		child.stdout.on("data", keep);
-		child.stderr.on("data", keep);
 		child.on("error", (error) => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
+			clearInterval(watch);
+			rmSync(dir, { recursive: true, force: true });
 			done({ output: `bottega: failed to start bash: ${error.message}`, cwd, code: 127 });
 		});
-		child.on("close", (code) => finish(code ?? 0));
+		// `exit`, not `close`: bash is done, whatever it left running in the background.
+		// A shell killed by a signal has no code, and is not a success.
+		child.on("exit", (code, signal) => finish(code ?? 128 + (signal ? (constants.signals[signal] ?? 0) : 0)));
 	});
+}
+
+function killGroup(pid: number | undefined): void {
+	try {
+		// Negative pid: the whole group, not just bash.
+		if (pid) process.kill(-pid, "SIGKILL");
+	} catch {
+		// Already gone, or no permission to signal the group.
+	}
+}
+
+/** Whether anything the command started is still running in its process group. */
+function groupAlive(pid: number): boolean {
+	try {
+		process.kill(-pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The last `most` bytes of a file, and how many came before them. */
+function tailOfFile(path: string, most: number): { text: string; dropped: number } {
+	const fd = openSync(path, "r");
+	try {
+		const size = fstatSync(fd).size;
+		const start = Math.max(0, size - most);
+		const buffer = Buffer.alloc(size - start);
+		readSync(fd, buffer, 0, buffer.length, start);
+		return { text: buffer.toString(), dropped: start };
+	} finally {
+		closeSync(fd);
+	}
 }
 
 /** Run a command in its own window. */
@@ -231,7 +291,8 @@ const verbs: Verb<any, State>[] = [
 			"working directory, in a fresh shell: nothing carries from one command to the next, so `cd build && make` " +
 			"is one command. Long output is not lost — it scrolls. Several commands in one step are issued at " +
 			"once and cannot inform each other, so a command that might change what another is reading belongs in " +
-			"a step of its own.",
+			"a step of its own. A command that leaves something running (`server &`) returns when the shell exits; " +
+			"what it starts keeps running, and the window names the file its later output goes to.",
 		params: Type.Object({
 			command: Type.String({ description: "The command." }),
 			timeout_seconds: Type.Optional(Type.Number({ description: "Kill it after this long (default 120)." })),

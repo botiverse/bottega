@@ -362,6 +362,12 @@ export class Workspace {
 	readonly promptPath: string;
 	readonly framesPath: string;
 	data: WorkspaceData;
+	/**
+	 * What the agent has done so far in the step under way, before `recordStep`
+	 * files it in `data.recent`. Calls in one step run in order, so a verb that
+	 * asks "what was done last" has to see the earlier calls of its own step too.
+	 */
+	stepSoFar: ActionRecord[] = [];
 
 	private constructor(root: string, data: WorkspaceData, store: Store) {
 		this.store = store;

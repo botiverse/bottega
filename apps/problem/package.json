@@ -18,7 +18,8 @@
 		"node": ">=24"
 	},
 	"scripts": {
-		"check": "tsc --noEmit"
+		"check": "tsc --noEmit",
+		"test": "node --test '*.test.ts'"
 	},
 	"dependencies": {
 		"@bottega/core": "workspace:*"

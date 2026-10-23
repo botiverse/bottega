@@ -147,6 +147,7 @@ export interface BegunStep extends Shown {
 export function beginStep(ws: Workspace): BegunStep {
 	const config = ws.data.config;
 	const stepNumber = ws.data.step + 1;
+	ws.stepSoFar = [];
 	const shown = contextOf(ws).begin(ws, stepNumber);
 	// Captured before anything is applied: this is the screen the model decided on.
 	const frame = captureFrame(ws, stepNumber);

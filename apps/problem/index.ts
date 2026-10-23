@@ -63,7 +63,7 @@ export const problem: AppDef<State> = {
 				if (!checked.trim()) throw new Error("solved needs `checked`: what you ran that shows the problem is solved");
 				// The last change and the last check, in the order they happened. A change
 				// after the last check is work nobody has looked at.
-				const recent = ctx.ws.data.recent ?? [];
+				const recent = [...(ctx.ws.data.recent ?? []), ...ctx.ws.stepSoFar];
 				const lastChange = recent.map((e) => CHANGES.has(e.tool)).lastIndexOf(true);
 				const lastCheck = recent.map((e) => CHECKS.has(e.tool)).lastIndexOf(true);
 				if (lastChange > lastCheck && win.state.refused_at !== ctx.step) {

@@ -622,7 +622,11 @@ export async function applyAction(ws: Workspace, call: ToolCall, actor: Actor = 
 			// Checked here, where the agent's call, a line of text and the person's hand
 			// all arrive, so that what a handler is typed to receive is what it receives.
 			const checked = validateToolCall([toolOf(app, verb)], { ...call, name: toolName(app, verb), arguments: args });
-			return { note: await verb.run(checked, actCtx(ws, app.name, actor)) };
+			const note = await verb.run(checked, actCtx(ws, app.name, actor));
+			if (actor === "agent") {
+				ws.stepSoFar.push({ step: ws.data.step + 1, tool: call.name, args: JSON.stringify(args), note });
+			}
+			return { note };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			// An app prints its errors in its own window, the way a shell does, so
@@ -706,6 +710,7 @@ export async function recordStep(
 		ws.data.recent.push({ step, tool: action.name, args: JSON.stringify(action.arguments ?? {}), note: action.note });
 	}
 	if (ws.data.recent.length > RECENT_KEPT) ws.data.recent.splice(0, ws.data.recent.length - RECENT_KEPT);
+	ws.stepSoFar = [];
 	const apps = ws.data.config.apps;
 	if (actions.some((action) => isConsequential(apps, action))) ws.data.lastChangeStep = step;
 	// Together, not in turn: a window that asks a program or a server again is waiting, not working.

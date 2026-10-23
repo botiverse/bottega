@@ -43,8 +43,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v6
-      - run: uvx ruff@0.16.6 check bench/terminal_bench
-      - run: uvx ruff@0.16.6 format --check bench/terminal_bench
+      - run: uvx ruff@0.17.1 check bench/terminal_bench
+      - run: uvx ruff@0.17.1 format --check bench/terminal_bench
       - run: python -m unittest discover -s bench/terminal_bench/tests -p 'test_*.py'
 
   # Pull requests are squash-merged, so the title is what lands on main. Every

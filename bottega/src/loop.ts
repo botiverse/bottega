@@ -258,6 +258,7 @@ export async function step(
 	const runtime = runtimeOf(config);
 	const retry: RetryPolicy = { enabled: runtime.retries > 0, maxRetries: runtime.retries, baseDelayMs: 1000 };
 	let starved = false;
+	let thinking = runtime.thinking;
 	const ask = () =>
 		retryAssistantCall(
 			async () => {
@@ -265,7 +266,7 @@ export async function step(
 					(watchdog) =>
 						models.streamSimple(model, context, {
 							sessionId: `bottega:${ws.name}`,
-							...(runtime.thinking ? { reasoning: runtime.thinking } : {}),
+							...(thinking ? { reasoning: thinking } : {}),
 							// A turn is a few tool calls; what a model may write is bounded so
 							// the request's ceiling is the prompt plus this, not the prompt plus
 							// the model's whole output allowance. Left unset, a provider added
@@ -292,6 +293,16 @@ export async function step(
 	// Measured on one evening: five of seven deepseek runs died to one.
 	for (let attempt = 1; attempt <= runtime.retries && brokenStream(assistant) && !signal?.aborted; attempt += 1) {
 		await new Promise((done) => setTimeout(done, 1000 * attempt));
+		assistant = await ask();
+	}
+	// "Off" is sent as no effort at all, which a model that always reasons
+	// refuses outright — on 2026-10-24, four of the eight models measured on
+	// OpenRouter (gpt-6-astra, gpt-6.1-sol, claude-sonnet-5.5, claude-opus-5.5).
+	// The nearest thing to off is the lowest level, kept for the session.
+	if (!thinking && assistant.stopReason === "error" && /reasoning is mandatory/i.test(assistant.errorMessage ?? "")) {
+		thinking = "minimal";
+		config.runtime = { ...config.runtime, thinking };
+		console.error(`! ${model.id} always reasons; reasoning set to minimal for this session`);
 		assistant = await ask();
 	}
 	if (assistant.stopReason === "error" || assistant.stopReason === "aborted") {

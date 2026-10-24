@@ -25,7 +25,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { getApp, hasApp } from "@bottega/core/app.ts";
-import { cacheMarks, commonPrefix, splitForCache } from "@bottega/core/context.ts";
+import { type CacheEntry, commonPrefix, placeMarks } from "@bottega/core/context.ts";
 import { appsBlockFor, estimateTokens, frameBlock } from "@bottega/core/render.ts";
 import type { Frame, FrameWindow } from "@bottega/core/trajectory.ts";
 
@@ -174,6 +174,20 @@ const POLICIES: Record<string, Policy> = {
 	},
 };
 
+/**
+ * Where the tail of a painted screen begins — the first window that paints last,
+ * or the status line — which is where `context.ts` writes its cache breakpoint.
+ */
+function tailUnder(frame: Frame, order: FrameWindow[], session: Session): number {
+	let at = (frame.workdir === undefined ? "WORKSPACE" : `WORKSPACE · workdir ${frame.workdir}`).length + 2;
+	if (frame.apps?.length) at += appsBlockFor(frame.apps.filter((app) => hasApp(app))).join("\n").length + 2;
+	for (const win of order) {
+		if (volatileOf(win.app, session)) return at;
+		at += frameBlock(win).join("\n").length + 2;
+	}
+	return at;
+}
+
 /** The screen as a policy would have painted it: header, apps, the blocks, then the status line. */
 function screenUnder(frame: Frame, order: FrameWindow[]): string {
 	const parts = [frame.workdir === undefined ? "WORKSPACE" : `WORKSPACE · workdir ${frame.workdir}`];
@@ -202,43 +216,26 @@ interface Cost {
 }
 
 /**
- * A cache with breakpoints, as `context.ts` places them: sticky marks, an entry
- * per marked prefix. A request reads the deepest marked prefix it has an entry
- * for, writes the marked prefixes it does not, and pays the rest as fresh.
+ * A cache with breakpoints, as `context.ts` places them: a read mark on the deepest
+ * entry an earlier request wrote that this screen still agrees with, a write mark
+ * where the tail begins. Reads at 0.1, writes at 1.25 from the read to the last
+ * mark, the rest fresh.
  */
 class MarkedCache {
-	private mark = 0;
-	private entries = new Set<string>();
+	private entries: CacheEntry[] = [];
 
-	charge(text: string, shared: number): { reads: number; writes: number } {
-		const marks = cacheMarks(this.mark, shared, text.length);
-		this.mark = marks[marks.length - 1] ?? 0;
-		const blocks = splitForCache(text, marks);
-		let offset = 0;
-		let reads = 0;
-		let writes = 0;
-		for (const block of blocks) {
-			if (!block.cacheControl) break;
-			offset += block.text.length;
-			const key = `${offset}:${hash(text.slice(0, offset))}`;
-			if (this.entries.has(key)) reads = estimateTokens(text.slice(0, offset));
-			else {
-				this.entries.add(key);
-				writes = estimateTokens(text.slice(0, offset)) - reads;
-			}
-		}
-		return { reads, writes };
+	charge(text: string, shared: number, tail: number): { reads: number; writes: number } {
+		const held = new Set(this.entries.map((entry) => entry.at));
+		const { marks, entries } = placeMarks(this.entries, text, shared, tail);
+		this.entries = entries;
+		const read = marks.filter((at) => held.has(at) && at <= shared).pop() ?? 0;
+		const last = marks[marks.length - 1] ?? 0;
+		const reads = estimateTokens(text.slice(0, read));
+		return {
+			reads: read ? reads : 0,
+			writes: last > read ? estimateTokens(text.slice(0, last)) - (read ? reads : 0) : 0,
+		};
 	}
-}
-
-function hash(text: string): string {
-	// FNV-1a, enough to tell two screens apart.
-	let h = 2166136261;
-	for (let i = 0; i < text.length; i += 1) {
-		h ^= text.charCodeAt(i);
-		h = Math.imul(h, 16777619);
-	}
-	return (h >>> 0).toString(16);
 }
 
 /** Every step of a session sent fresh, whole, under one paint order. */
@@ -248,11 +245,12 @@ function freshMode(session: Session, policy: Policy): Cost[] {
 	const out: Cost[] = [];
 	for (const frame of session.frames) {
 		const visible = frame.windows.filter((win) => win.onScreen);
-		const text = screenUnder(frame, policy(visible, frame.step, session));
+		const order = policy(visible, frame.step, session);
+		const text = screenUnder(frame, order);
 		const shared = commonPrefix(previous, text);
 		const tokens = estimateTokens(text);
 		const reused = estimateTokens(text.slice(0, shared));
-		const { reads, writes } = cache.charge(text, shared);
+		const { reads, writes } = cache.charge(text, shared, tailUnder(frame, order, session));
 		out.push({
 			tokens,
 			reused,

@@ -20,6 +20,7 @@
  * workspace runs is the `incremental-context` feature (`features.ts`).
  */
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Message, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { getApp } from "./app.ts";
@@ -28,6 +29,7 @@ import {
 	composited,
 	estimateTokens,
 	imagesOf,
+	renderScreen,
 	renderWindow,
 	renderWorkspace,
 	screenStatus,
@@ -94,14 +96,13 @@ function user(content: string | Block[]): Message {
 // -- fresh --------------------------------------------------------------------
 
 /**
- * One snapshot of the screen, split where its settled part ends so the second
- * of Anthropic's four cache breakpoints can land there. pi-ai places three —
- * system prompt, last tool, end of the conversation — and the last of those is
- * behind the whole screen, which is why a stable prefix inside the screen was
- * worth nothing until now: reuse is checked at breakpoints, not wherever the
- * bytes happen to agree. Requires the pi-ai patch in `patches/`, which pnpm
- * applies on install; without it the flag is ignored and this is exactly the
- * single block it used to be.
+ * One snapshot of the screen, cut where cache breakpoints go so a provider that
+ * reads only at breakpoints (Anthropic) can reuse the part that held still.
+ * pi-ai places two of the four — the system prompt and the last tool — and core
+ * places the rest inside the screen (`placeMarks`). Requires the pi-ai patch in
+ * `patches/`, which pnpm applies on install; without it the flag is ignored and
+ * pi marks the last block, the status line, which writes the whole screen every
+ * step and reads none of it.
  */
 export const fresh: ContextStrategy = {
 	mode: "fresh",
@@ -115,14 +116,12 @@ export const fresh: ContextStrategy = {
 		// its change threw away everything behind it, and then moved — which threw
 		// that away a second time.
 		const damaged = trackDamage(ws, step);
-		const prompt = renderWorkspace(ws);
+		const { text: prompt, tail } = renderScreen(ws);
 		writeFileSync(ws.promptPath, prompt);
 		const shared = commonPrefix(previous, prompt);
-		// The mark is sticky: it stays where it was for as long as the screen still
-		// agrees with it, which is exactly the condition for a hit — see `cacheMarks`.
-		const marks = cacheMarks(ws.data.cacheMark ?? 0, shared, prompt.length);
-		ws.data.cacheMark = marks[marks.length - 1] ?? 0;
-		const cut = splitForCache(prompt, marks);
+		const placed = placeMarks(ws.data.cacheEntries ?? [], prompt, shared, tail);
+		ws.data.cacheEntries = placed.entries;
+		const cut = splitForCache(prompt, placed.marks);
 		// Pictures ride after the text, so the cache breakpoints inside the screen
 		// stand where they would without them; the caption is in the screen already.
 		const images = imagesOf(ws).map((image): Block => ({ type: "image", data: image.data, mimeType: image.mimeType }));
@@ -138,14 +137,6 @@ export const fresh: ContextStrategy = {
 	},
 	finish() {},
 };
-
-/**
- * Anthropic will not cache a block below 1024 tokens, so a breakpoint under that
- * caches nothing and spends one of the four. In characters, with a margin —
- * measured on a full suite, 39% of the breakpoints placed by the previous
- * threshold (4000 characters, about 1000 tokens) were too small to be cached.
- */
-const MIN_CACHE_BLOCK = 4800;
 
 /**
  * Cut the screen into text blocks at the given offsets, marking each cut point.
@@ -173,46 +164,44 @@ export function splitForCache(prompt: string, marks: number[]): TextBlock[] {
 	return blocks;
 }
 
+/** A cache entry an earlier request wrote: the screen's prefix up to `at`, by digest. */
+export interface CacheEntry {
+	at: number;
+	hash: string;
+}
+
+/** How many entries are remembered: a few steps' worth, well inside a cache's lifetime. */
+const ENTRIES_KEPT = 8;
+
+function prefixHash(text: string, at: number): string {
+	return createHash("sha1").update(text.slice(0, at)).digest("hex").slice(0, 16);
+}
+
 /**
- * Where this turn's cache breakpoints go, given where the last one went.
+ * Where this screen's breakpoints go: one to read, one to write.
  *
- * `shared` is the byte prefix this screen has in common with the previous one —
- * the most that could possibly be reused. There are two marks because one is not
- * enough to be both safe and complete:
- *
- * - the **deep** mark is the entry already held. It is a floor: when a screen
- *   shrinks past the near mark, this one still matches, so a shrink costs one
- *   block rather than everything.
- * - the **near** mark is as far as the two screens actually agree, and it moves
- *   every step it can.
- *
- * The near mark moving every step used to be the mistake this file exists to fix
- * — measured over 1134 turns it moved on 97% of steps and every turn wrote an
- * entry the next turn never asked about. What changed is the price of not moving.
- * While pi-ai marked the volatile tail, the tail was written anyway, so a mark
- * that stayed put cost nothing extra; now that the tail carries no breakpoint,
- * everything past the mark is billed as fresh input on *every* step. Writing the
- * delta costs 1.25x sending it fresh once and saves 0.9x of it on every step
- * after, so it repays in under two steps — and the screens where this was
- * measured had a mark that stopped moving at step 3 while fresh input climbed
- * from 1,158 to 4,268 tokens a step.
- *
- * A mark is only worth spending on a block at least `MIN_CACHE_BLOCK` long,
- * because Anthropic will not cache anything smaller and the breakpoint is one of
- * four.
+ * A breakpoint only ever reads an entry that an earlier request wrote at the same
+ * offset, so the read mark sits on the deepest remembered entry this screen still
+ * agrees with. The write mark looks forward: it sits where the tail begins (the
+ * windows that paint last, then the status line), because what is in front of the
+ * tail is what the next screen is expected to share. Marking only where the screens
+ * already agreed paid a new window fresh on the step it opened, as a write on the
+ * next, and read it only on the one after.
  */
-export function cacheMarks(previous: number, shared: number, promptLength: number): number[] {
-	// Nothing worth caching yet.
-	if (shared < MIN_CACHE_BLOCK || shared >= promptLength) return previous && previous < promptLength ? [previous] : [];
-	// The deep mark: the entry we already hold, as long as the screen still agrees
-	// with it. It is the floor — when the prefix shrinks past the near mark, this
-	// one is still there, and a shrink costs one block instead of everything.
-	const deep = previous > 0 && previous <= shared ? previous : shared;
-	// The near mark: as far as the screens actually agree. Extending costs one
-	// write of the delta and saves the fresh charge on every later step, so it is
-	// only skipped when the delta is too small to be cached at all.
-	const near = shared - deep >= MIN_CACHE_BLOCK ? shared : 0;
-	return near ? [deep, near] : [deep];
+export function placeMarks(
+	entries: CacheEntry[],
+	prompt: string,
+	shared: number,
+	tail: number,
+): { marks: number[]; entries: CacheEntry[] } {
+	let read = 0;
+	for (const entry of entries) {
+		if (entry.at <= shared && entry.at > read && prefixHash(prompt, entry.at) === entry.hash) read = entry.at;
+	}
+	const marks = [...new Set([read, tail])].filter((at) => at > 0 && at < prompt.length).sort((a, b) => a - b);
+	const written = marks.map((at) => ({ at, hash: prefixHash(prompt, at) }));
+	const kept = [...entries.filter((entry) => !marks.includes(entry.at)), ...written].slice(-ENTRIES_KEPT);
+	return { marks, entries: kept };
 }
 
 /** Length of the longest common prefix of two strings. */

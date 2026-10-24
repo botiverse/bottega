@@ -323,19 +323,32 @@ export function imagesOf(ws: Workspace): { mimeType: string; data: string; capti
 }
 
 export function renderWorkspace(ws: Workspace): string {
+	return renderScreen(ws).text;
+}
+
+/**
+ * The screen, and the offset at which its tail begins: the first window that
+ * paints last, or the status line when none does. Everything in front of the
+ * tail is what is expected to hold still into the next step, which is where a
+ * cache breakpoint written now gets read then.
+ */
+export function renderScreen(ws: Workspace): { text: string; tail: number } {
 	// Budgets are shared out fresh each render, so the title bars and the slices
 	// below all reflect the same, current allocation.
 	ws.allocateBudgets();
 	const config = ws.data.config;
 	const visible = paintOrder(ws, composited(ws), config.order ?? "stable");
+	const blocks = visible.map((win) => renderWindow(ws, win));
 
 	// Everything above the windows must be invariant across steps, or the whole
 	// body misses the cache on line one.
-	const parts = screenBody(
-		config.workdir,
-		appsBlock(ws),
-		visible.map((win) => renderWindow(ws, win)),
-	);
+	const parts = screenBody(config.workdir, appsBlock(ws), blocks);
+	const before = parts.slice(0, -1).reduce((sum, part) => sum + part.length + 2, 0);
+	const last = config.order === "spatial" ? -1 : visible.findIndex((win) => paintsLast(ws, win));
+	const tail =
+		last < 0
+			? before + (parts[parts.length - 1]?.length ?? 0) + 2
+			: before + blocks.slice(0, last).reduce((sum, block) => sum + block.join("\n").length + 2, 0);
 
 	// The volatile globals live after the stable window prefix.
 	//
@@ -345,7 +358,7 @@ export function renderWorkspace(ws: Workspace): string {
 	// behind a line that could never match — they were structurally excluded from
 	// the reusable prefix no matter how still they held.
 	parts.push(screenStatus(ws, visible, config.order !== "spatial").join("\n"));
-	return `${parts.join("\n\n").trimEnd()}\n`;
+	return { text: `${parts.join("\n\n").trimEnd()}\n`, tail };
 }
 
 /**

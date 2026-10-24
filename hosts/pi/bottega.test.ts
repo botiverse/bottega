@@ -372,8 +372,7 @@ test("the screen goes out cut at core's cache marks, so the settled prefix can b
 	const cwd = mkdtempSync(join(tmpdir(), "bottega-work-"));
 	const ctx = { ...fakeCtx(cwd), sessionManager: { getSessionId: () => "cache" } };
 	await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
-	// A task long enough that the chat window alone is past the smallest block
-	// Anthropic will cache; it is painted first and never changes again.
+	// A long task, painted first and never changed again.
 	const task = Array.from({ length: 200 }, (_, i) => `line ${i}: the build is slow and here is why, at length`).join(
 		"\n",
 	);
@@ -381,22 +380,24 @@ test("the screen goes out cut at core's cache marks, so the settled prefix can b
 		{ type: "before_agent_start", messageType: "user", prompt: task, systemPrompt: "" },
 		ctx,
 	);
-	// The first screen has nothing to share with: one string.
+	// Even the first screen is cut where its tail begins, so the next one can
+	// read what this one writes.
 	const first = await content(fake, ctx);
-	assert.equal(typeof first, "string");
+	assert.ok(Array.isArray(first), "the screen went as one block, so no breakpoint can land inside it");
+	assert.equal(first[0]?.cacheControl, true, "the settled part carries the breakpoint");
+	assert.equal(first.at(-1)?.cacheControl, undefined, "the volatile tail carries none");
 	await call(fake, "ls", { path: "." });
 	await yields(fake, ctx);
-	// The second shares the whole chat window with the first, so it is cut
-	// there: text blocks, the settled one flagged, and the same bytes end to end.
+	// The second reads where the first wrote and writes at its own tail: text
+	// blocks, the settled ones flagged, and the same bytes end to end.
 	const second = await content(fake, ctx);
-	assert.ok(Array.isArray(second), "the screen went as one block, so no breakpoint can land inside it");
+	assert.ok(Array.isArray(second));
 	assert.ok(second.length >= 2);
 	assert.ok(
 		second.every((block) => block.type === "text"),
 		"every block is text",
 	);
 	assert.equal(second[0]?.cacheControl, true, "the settled prefix carries the breakpoint");
-	assert.ok((second[0]?.text.length ?? 0) >= 4800, "a block below Anthropic's minimum caches nothing");
 	assert.equal(second.at(-1)?.cacheControl, undefined, "the volatile tail carries none");
 	assert.match(textOf(second), /line 199: the build is slow/);
 });

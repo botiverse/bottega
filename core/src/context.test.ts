@@ -1,6 +1,6 @@
 /** How the screen reaches the model, under either context strategy.
  *
- * The cache marks and the cut are pure — no apps, no model, no workspace. The
+ * Where the breakpoints go and the cut are pure — no apps, no model, no workspace. The
  * strategies themselves run on a real workspace with the smallest of apps,
  * with the model's answer handed in as a harness would hand it.
  *
@@ -10,34 +10,30 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { cacheMarks, splitForCache } from "./context.ts";
+import { placeMarks, splitForCache } from "./context.ts";
 
-describe("where the cache breakpoints go", () => {
-	const BIG = 1_000_000;
+describe("forward-looking breakpoints", () => {
+	const stable = "W".repeat(500);
+	const screen = (tail: string) => `${stable}${tail}`;
 
-	test("nothing is marked until there is a cacheable block", () => {
-		assert.deepEqual(cacheMarks(0, 4000, BIG), [], "a block Anthropic will not cache is a wasted breakpoint");
-		assert.deepEqual(cacheMarks(0, 9000, BIG), [9000]);
+	test("the first screen writes where its tail begins, and reads nothing", () => {
+		const { marks, entries } = placeMarks([], screen("journal 1"), 0, stable.length);
+		assert.deepEqual(marks, [stable.length]);
+		assert.equal(entries.length, 1);
 	});
 
-	test("the deep mark holds what is already cached", () => {
-		// The screens still agree past the old mark, so it stays as the floor.
-		assert.equal(cacheMarks(6000, 6200, BIG)[0], 6000);
-		assert.equal(cacheMarks(6000, 20000, BIG)[0], 6000);
+	test("the next screen reads that entry and writes at its own tail", () => {
+		const first = placeMarks([], screen("journal 1"), 0, stable.length);
+		const next = `${stable}NEW WINDOW${"journal 2"}`;
+		const { marks } = placeMarks(first.entries, next, stable.length + 1, stable.length + 10);
+		assert.deepEqual(marks, [stable.length, stable.length + 10], "read the old tail, write the new one");
 	});
 
-	test("the near mark extends as far as the screens agree, when that is worth a block", () => {
-		assert.deepEqual(cacheMarks(6000, 20000, BIG), [6000, 20000], "an extension worth caching should be taken");
-		assert.deepEqual(cacheMarks(6000, 8000, BIG), [6000], "and a sliver should not spend a breakpoint");
-	});
-
-	test("a shrunken prefix drops to what still matches", () => {
-		assert.deepEqual(cacheMarks(20000, 9000, BIG), [9000]);
-		assert.deepEqual(cacheMarks(20000, 100, BIG), [20000], "too little in common to mark anything new");
-	});
-
-	test("a mark past the end of the screen is not a mark", () => {
-		assert.deepEqual(cacheMarks(0, 9000, 9000), []);
+	test("an entry the screen no longer agrees with is not read", () => {
+		const first = placeMarks([], screen("journal 1"), 0, stable.length);
+		const changed = `X${stable.slice(1)}journal 2`;
+		const { marks } = placeMarks(first.entries, changed, 0, stable.length);
+		assert.deepEqual(marks, [stable.length], "nothing to read; only the write");
 	});
 });
 

@@ -307,12 +307,11 @@ export interface WorkspaceData {
 	focus: string | null;
 	step: number;
 	/**
-	 * Where this run's cache breakpoint sits, in characters of the rendered
-	 * screen. Carried between turns on purpose: a breakpoint that moves is a
-	 * breakpoint that never hits, because the entry written at one offset is not
-	 * the entry the next turn asks for. See `loop.ts`.
+	 * The cache entries recent requests wrote inside the screen, by offset and
+	 * digest. Carried between turns because a breakpoint only reads an entry an
+	 * earlier request wrote at the same offset. See `placeMarks` in `context.ts`.
 	 */
-	cacheMark?: number;
+	cacheEntries?: { at: number; hash: string }[];
 	nextWindow: number;
 	/**
 	 * A person is attached to this session, rather than a task handed to it once.

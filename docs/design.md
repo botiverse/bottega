@@ -476,10 +476,17 @@ well inside that. So `volatile` on the chat is not a flag but a fact about the
 session — `"interactive"`, set when a front end attaches a person to it — and
 both answers are right for the session they describe.
 
-This only pays if the cache breakpoints follow: reuse is worth nothing unless a
-`cache_control` mark sits at the boundary between the part that held still and
-the part that moved. Placing the marks, and stopping windows from rewriting
-text they had already shown, took reuse from 38% to 73%.
+This only pays if the cache breakpoints follow: a provider that reads only at
+breakpoints (Anthropic) reuses nothing unless an earlier request wrote an entry
+exactly where the next screen still agrees. Placing the marks, and stopping
+windows from rewriting text they had already shown, took reuse from 38% to 73%.
+The marks were first placed where two screens already agreed, which paid a new
+window three times — fresh on the step it opened, written on the next, read on
+the one after. Since 2026-10-24 the write mark goes ahead of time to where the
+tail begins, and the read mark on the deepest entry still valid. On ten
+Terminal-Bench tasks at 64k, beside the same build with the old marks, that
+took Claude Haiku 5.5's cache-read share from 74% to 82% and Sonnet 5.5's from
+81% to 88%, and the cost per step down 13% and 21%.
 
 One lesson stands on its own: **a global counter inside a per-window
 line couples every window**. Title bars first read `col N/M`; that `M` meant one

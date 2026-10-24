@@ -16,7 +16,7 @@ Two things, both in core:
   for. The renderer paints the volatile windows last and the rest least
   recently changed first.
 - **The context strategy** (`context.ts`): `fresh` sends the whole screen as
-  the one user message every step, cut at sticky cache marks; `incremental`
+  the one user message every step, cut where its cache breakpoints go; `incremental`
   sends it whole once, then each step one message with only the windows
   that changed, after the model's own answer and its tools' results, which
   are kept — until what is kept reaches the screen budget, when the screen
@@ -83,12 +83,17 @@ skip apps it does not know, which it had stopped being able to read:
 | order | reused | auto cache / step | marked cache / step |
 | --- | --- | --- | --- |
 | recorded | 57% | 3,112 | — |
-| spatial | 10% | 5,717 | 6,074 |
-| **stable** | **60%** | **2,891** | **4,348** |
-| lru | 51% | 3,413 | 4,878 |
-| rate | 55% | 3,151 | 4,489 |
-| hindsight | 60% | 2,912 | 4,255 |
+| spatial | 10% | 5,717 | 6,214 |
+| **stable** | **60%** | **2,891** | **3,537** |
+| lru | 51% | 3,413 | 6,007 |
+| rate | 55% | 3,151 | 5,454 |
+| hindsight | 60% | 2,912 | 5,202 |
 
+The marked column places breakpoints as `context.ts` has since the same day:
+read at the deepest entry an earlier screen wrote that this one still
+agrees with, write where the tail (the windows that paint last) begins.
+Under the sticky marks before it, `stable` cost 4,348; the other orders
+cost more now because their tail is not where the volatile windows are.
 The ranking stands. On that night's Terminal-Bench runs alone (224
 sessions), the same screens rebuilt in the order those runs used — damage
 stamped after painting, so a changed window moved last a screen late —

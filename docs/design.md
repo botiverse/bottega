@@ -244,10 +244,11 @@ A conversation window shows its tail, so in a long session the person's first
 message — where a standing rule is usually said — is the first thing to go.
 On the marathon day (`bench/longrun`) at a 16k context, the rule said first
 thing (`tests/` is read-only) was on the screen at 19–23% of steps in three
-runs on DeepSeek V4.1 Flash, and was broken in two of them. So once the tail
-no longer reaches it, the window pins the opening message under its title
-bar, cut to a third of the window with a pointer to `chat_find`; while the
-conversation fits it is shown once, where it is. Measured 2026-10-24 on six
+runs on DeepSeek V4.1 Flash, and was broken in one of them (and by Claude
+Haiku 5.5 in its one run). So once the tail no longer reaches it, the window
+pins the opening message under its title bar, cut to a third of the window
+with a pointer to `chat_find`; while the conversation fits it is shown once,
+where it is. Measured 2026-10-24 on six
 runs of the same day at 16k: the rule on the screen at every step, and kept
 in all six. It costs the message's length on each step it is pinned — about
 a hundred tokens there.

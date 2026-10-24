@@ -2,6 +2,7 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { SubscribeRequestSchema, UnsubscribeRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 const server = new McpServer(
@@ -81,5 +82,11 @@ server.registerTool(
 server.registerResource("count", "counter://count", { description: "The count, as a resource." }, async (uri) => ({
 	contents: [{ uri: uri.href, text: `resource says ${count}` }],
 }));
+
+// Subscriptions are taken and every change is said to whoever is connected:
+// a client that did not ask ignores it.
+server.server.registerCapabilities({ resources: { subscribe: true } });
+server.server.setRequestHandler(SubscribeRequestSchema, async () => ({}));
+server.server.setRequestHandler(UnsubscribeRequestSchema, async () => ({}));
 
 await server.connect(new StdioServerTransport());

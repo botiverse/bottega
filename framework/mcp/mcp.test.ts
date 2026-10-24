@@ -229,6 +229,40 @@ describe("a server started here", () => {
 	});
 });
 
+describe("two sessions in one project", () => {
+	test("share one server, and each is drawn again when it says a resource changed", async () => {
+		// Two stores, one working directory: the one connection a project gets.
+		const workdir = join(mkdtempSync(join(tmpdir(), "bottega-mcp-")), "project");
+		roots.push(join(workdir, ".."));
+		mkdirSync(workdir, { recursive: true });
+		const open = async () => {
+			const root = mkdtempSync(join(tmpdir(), "bottega-mcp-"));
+			roots.push(root);
+			return bootstrapWorkspace(
+				"m",
+				{ provider: "faux", model: "faux", workdir, apps: ["counter"], order: "stable" },
+				{ store: envStore(root), cwd: root },
+			);
+		};
+		const sessions = [await open(), await open()];
+		for (const ws of sessions) await say(ws, "counter", "resource counter://count");
+		// The first session acts, which draws its own windows again, and is the
+		// first to step after it; the second hears of the change only from the server.
+		await say(sessions[0] as Workspace, "counter", "add 4");
+		await new Promise((done) => setTimeout(done, 200));
+		for (const ws of sessions) {
+			const win = titled(ws, "counter", "counter://count");
+			assert.ok(win);
+			await getApp("counter").onStep?.(
+				win,
+				{ step: 1, text: "", thinking: "", actions: [] },
+				ctxOf(ws, "agent", getApp("counter")),
+			);
+		}
+		for (const ws of sessions) assert.match(renderWorkspace(ws), /\nresource says 4\n/);
+	});
+});
+
 describe("a remote server from before streamable HTTP", () => {
 	test("answers the new transport with 405, and is reached the older way", async () => {
 		const old = new McpServer({ name: "old", version: "1.0.0" });

@@ -15,7 +15,7 @@ import { transcript } from "@bottega/core/roles.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
 import type { Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { HOP_LIMIT, PERSON } from "@bottega/hub/index.ts";
-import { Crew } from "./crew.ts";
+import { Crew, sessions } from "./crew.ts";
 import type { Doc, Doing, Entry, Presenter } from "./session.ts";
 
 installStandardApps();
@@ -72,7 +72,7 @@ describe("a crew", () => {
 	test("the person's mention wakes the lead, who starts @ci and asks it; the answer wakes the lead", async () => {
 		const logs = new Map<string, Log>();
 		const view = (name: string) => logs.get(name) ?? (logs.set(name, new Log()).get(name) as Log);
-		const crew = new Crew(project(), view, { maxSteps: 4, gatherMs: 20 });
+		const crew = new Crew(project(), sessions(view, { maxSteps: 4, gatherMs: 20 }));
 		const { hub } = crew;
 		after(() => crew.stop());
 		hub.addAgent("lead", "Own the release. Delegate checks; tell the person where things stand.", PERSON);
@@ -120,7 +120,10 @@ describe("a crew", () => {
 	});
 
 	test("two agents that keep answering each other stop at the hop limit, and are told why", async () => {
-		const crew = new Crew(project(), () => new Log(), { maxSteps: 3, gatherMs: 10 });
+		const crew = new Crew(
+			project(),
+			sessions(() => new Log(), { maxSteps: 3, gatherMs: 10 }),
+		);
 		const { hub } = crew;
 		after(() => crew.stop());
 		hub.addAgent("ping", "Answer @pong.", PERSON);

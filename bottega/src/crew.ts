@@ -42,34 +42,91 @@ export async function openAgent(hub: Hub, agent: Agent, base: WorkspaceConfig): 
 	return ws;
 }
 
-/** What a crew is told to show, for one agent. */
+/** What a crew keeps running for one agent: its workspace, a way to leave, and when it has. */
+export interface Running {
+	readonly ws: Workspace;
+	leave(): void;
+	done: Promise<void>;
+}
+
+/**
+ * Bring one agent's session to life. `working` is to be told whenever it
+ * starts or stops working, and writes that to the hub, where the roster reads it.
+ */
+export type Start = (ws: Workspace, name: string, working: (now: boolean) => void) => Running;
+
+/** What a crew of plain sessions is told to show, for one agent. */
 export type View = (agent: string) => Presenter;
+
+/** Run each agent in a `Session` of its own, shown through `view`: the command line's crew, and the tests'. */
+export function sessions(view: View, options: SessionOptions): Start {
+	return (ws, name, working) => {
+		const shown = view(name);
+		let busy = false;
+		// Each callback forwarded by name: a presenter may be a class, whose
+		// methods a spread would leave behind.
+		const session = new Session(
+			ws,
+			{
+				turn: (turn) => shown.turn(turn),
+				note: (text) => shown.note(text),
+				show: (doc) => shown.show(doc),
+				...(shown.action ? { action: (entry) => shown.action?.(entry) } : {}),
+				...(shown.reset ? { reset: (fresh) => shown.reset?.(fresh) } : {}),
+				busy: (what) => {
+					shown.busy?.(what);
+					// Only the change: `busy` fires on every token streamed.
+					if (Boolean(what) === busy) return;
+					busy = Boolean(what);
+					working(busy);
+				},
+			},
+			options,
+		);
+		return {
+			get ws() {
+				return session.ws;
+			},
+			leave: () => session.leave(),
+			done: session.run(),
+		};
+	};
+}
 
 export class Crew {
 	readonly hub: Hub;
 	private readonly base: WorkspaceConfig;
-	private readonly view: View;
-	private readonly options: SessionOptions;
-	private readonly live = new Map<string, { session: Session; done: Promise<void> }>();
+	private readonly start: Start;
+	private readonly live = new Map<string, Running>();
 	private timer: NodeJS.Timeout | undefined;
 	private syncing: Promise<void> = Promise.resolve();
 
-	/** `base` is what an agent with no starter to copy is configured like: the project's working directory, a model. */
-	constructor(base: WorkspaceConfig, view: View, options: SessionOptions) {
+	/**
+	 * `base` is what an agent with no starter to copy is configured like — the
+	 * project's working directory, a model — and `start` runs one agent's session.
+	 */
+	constructor(base: WorkspaceConfig, start: Start) {
 		this.base = base;
 		this.hub = new Hub(Workspace.projectDir(bottegaStore(), base.workdir));
-		this.view = view;
-		this.options = options;
+		this.start = start;
 	}
 
-	/** The running session of an agent, if this crew runs it. */
-	session(name: string): Session | undefined {
-		return this.live.get(name)?.session;
+	/** What runs an agent, if this crew runs it. */
+	session(name: string): Running | undefined {
+		return this.live.get(name);
 	}
 
 	/** Open a session for every agent that should run and does not; leave the ones that were stopped. */
 	sync(): Promise<void> {
-		this.syncing = this.syncing.then(() => this.once()).catch(() => {});
+		// Said, not swallowed: an agent whose session cannot be opened is an agent
+		// that will never answer, and the host is the only one who can say so.
+		this.syncing = this.syncing
+			.then(() => this.once())
+			.catch((error) => {
+				console.error(
+					`the crew could not bring every agent up: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			});
 		return this.syncing;
 	}
 
@@ -78,15 +135,23 @@ export class Crew {
 			const running = this.live.get(agent.name);
 			if (agent.stopped) {
 				if (running) {
-					running.session.leave();
+					running.leave();
 					this.live.delete(agent.name);
 				}
 				continue;
 			}
 			if (running) continue;
 			const ws = await openAgent(this.hub, agent, this.baseFor(agent));
-			const session = new Session(ws, this.watched(agent.name), this.options);
-			this.live.set(agent.name, { session, done: session.run() });
+			this.live.set(
+				agent.name,
+				this.start(ws, agent.name, (now) => {
+					try {
+						this.hub.setAgent(agent.name, { state: now ? "working" : "idle", stateAt: Date.now() });
+					} catch {
+						// The hub refusing a state is no reason to stop working.
+					}
+				}),
+			);
 		}
 	}
 
@@ -101,32 +166,6 @@ export class Crew {
 		}
 	}
 
-	/** The view of one agent, with its working and idle written to the hub for the roster. */
-	private watched(name: string): Presenter {
-		const view = this.view(name);
-		let working = false;
-		// Each callback forwarded by name: a presenter may be a class, whose
-		// methods a spread would leave behind.
-		return {
-			turn: (turn) => view.turn(turn),
-			note: (text) => view.note(text),
-			show: (doc) => view.show(doc),
-			...(view.action ? { action: (entry) => view.action?.(entry) } : {}),
-			...(view.reset ? { reset: (ws) => view.reset?.(ws) } : {}),
-			busy: (what) => {
-				view.busy?.(what);
-				// Only the change is written: `busy` fires on every token streamed.
-				if (Boolean(what) === working) return;
-				working = Boolean(what);
-				try {
-					this.hub.setAgent(name, { state: working ? "working" : "idle", stateAt: Date.now() });
-				} catch {
-					// The hub refusing a state is no reason to stop working.
-				}
-			},
-		};
-	}
-
 	/** Keep looking at the hub for agents started or stopped since. */
 	watch(everyMs = 1000): void {
 		void this.sync();
@@ -139,7 +178,7 @@ export class Crew {
 		await this.syncing;
 		const leaving = [...this.live.values()];
 		this.live.clear();
-		for (const { session } of leaving) session.leave();
+		for (const running of leaving) running.leave();
 		await Promise.all(leaving.map(({ done }) => done.catch(() => {})));
 	}
 }

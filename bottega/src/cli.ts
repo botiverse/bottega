@@ -49,7 +49,7 @@ import {
 } from "@bottega/install/index.ts";
 import { refreshCatalog } from "./catalog.ts";
 import { ConfigError, createWorkspace, newWorkspaceConfig, screenFor } from "./config.ts";
-import { Crew, openAgent } from "./crew.ts";
+import { Crew, openAgent, sessions } from "./crew.ts";
 import { runSession } from "./loop.ts";
 import { allModels, FAUX_PROVIDER, ModelError } from "./models.ts";
 import { routeThroughEnvProxy } from "./proxy.ts";
@@ -650,7 +650,7 @@ const COMMANDS: Record<string, Command> = {
 				return;
 			}
 			if (verb === "run") {
-				const crew = new Crew(agentConfig(values, workdir, true), printed, { maxSteps: 30 });
+				const crew = new Crew(agentConfig(values, workdir, true), sessions(printed, { maxSteps: 30 }));
 				crew.watch();
 				console.log(`running the agents of ${workdir} — ctrl-c to stop`);
 				await new Promise<void>((done) => {

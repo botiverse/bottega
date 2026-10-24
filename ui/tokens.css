@@ -8,17 +8,25 @@
 	--panel: #fcfcfb;
 	--sunk: #eeedea;
 	--line: #e3e2dd;
+	/* The edge of a thing you type into or tick: a divider can be faint, a field
+	   has to be found, so this one is 3:1 on every background here. */
+	--edge: #8b8980;
 	--ink: #0b0b0b;
 	--ink2: #52514e;
-	--ink3: #87857e;
+	/* The quietest text that still reads: 4.5:1 on every background here. */
+	--ink3: #6b6962;
 	--good: #55524c;
 	--bad: #9c4e3e;
 	--focus: #7f6552;
 	/* What the page uses to say "this one": a ring, a fill, a tint. */
 	--accent: #6d5747;
+	/* An app's hue, drawn as text, keeps its hue and has its lightness held in
+	   this range, so every app's name reads at 4.5:1 on the panel. */
+	--hue-text-lo: 0;
+	--hue-text-hi: 0.52;
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 	/* Drawn once, used by every field that opens something. `%23` is `#`: a data
-	   URI cannot carry a raw one, and this grey is `--ink3` in both themes. */
+	   URI cannot carry a raw one, and this grey is 3:1 on a field in both themes. */
 	--chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238b8980' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M4.5 6.5 8 10l3.5-3.5'/></svg>");
 }
 @media (prefers-color-scheme: dark) {
@@ -28,6 +36,7 @@
 		--panel: #1a1a19;
 		--sunk: #131312;
 		--line: #31302c;
+		--edge: #6b6962;
 		--ink: #fff;
 		--ink2: #c3c2b7;
 		--ink3: #8f8d84;
@@ -35,5 +44,7 @@
 		--bad: #d68b79;
 		--focus: #b99b81;
 		--accent: #cfb7a0;
+		--hue-text-lo: 0.66;
+		--hue-text-hi: 1;
 	}
 }

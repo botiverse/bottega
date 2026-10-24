@@ -170,7 +170,7 @@ button {
 	line-height: 1.55;
 	color: var(--ink);
 	background: var(--bg);
-	border: 1px solid var(--line);
+	border: 1px solid var(--edge);
 	border-radius: 7px;
 	padding: 5px 8px;
 	min-width: 0;
@@ -341,7 +341,7 @@ textarea.control {
 	justify-content: center;
 	width: 15px;
 	height: 15px;
-	border: 1px solid var(--line);
+	border: 1px solid var(--edge);
 	border-radius: 4px;
 	background: var(--bg);
 	cursor: inherit;

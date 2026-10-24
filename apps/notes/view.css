@@ -23,7 +23,7 @@
 	flex: none;
 	font-family: var(--mono);
 	font-size: 11px;
-	color: var(--notes);
+	color: oklch(from var(--notes) clamp(var(--hue-text-lo), l, var(--hue-text-hi)) c h);
 }
 .note-row .src {
 	color: var(--ink3);

@@ -471,7 +471,7 @@ body.empty .status {
 	font-family: var(--mono);
 	font-size: 11px;
 	font-weight: 600;
-	color: var(--app);
+	color: oklch(from var(--app) clamp(var(--hue-text-lo), l, var(--hue-text-hi)) c h);
 	flex: none;
 }
 .win > header .title {
@@ -648,8 +648,8 @@ body.scrubbing .frames {
 	align-items: center;
 	justify-content: center;
 	border-radius: 3px;
-	background: color-mix(in srgb, var(--ink3) 28%, transparent);
-	color: var(--ink3);
+	background: color-mix(in srgb, var(--ink3) 22%, transparent);
+	color: var(--ink2);
 	font: 10.5px / 1 var(--mono);
 	cursor: pointer;
 }

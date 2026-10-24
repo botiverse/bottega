@@ -40,6 +40,6 @@
 	white-space: nowrap;
 }
 .list .row .where {
-	color: var(--files);
+	color: oklch(from var(--files) clamp(var(--hue-text-lo), l, var(--hue-text-hi)) c h);
 	flex: none;
 }

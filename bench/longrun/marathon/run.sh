@@ -29,9 +29,10 @@ runs="$here/../.runs"
 mkdir -p "$runs"
 home="${BOTTEGA_HOME:-$HOME/.bottega}"
 # Which code made the run: other sessions change the allocator, the verbs and
-# the prompts under it, so a number without its commit is not a number.
+# the prompts under it, so a number without its commit is not a number. Notes
+# being written while runs start do not change the code.
 commit="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-[ -n "$(git -C "$repo" status --porcelain 2>/dev/null)" ] && commit="$commit+dirty"
+[ -n "$(git -C "$repo" status --porcelain -- ':(exclude,glob)**/*.md' 2>/dev/null)" ] && commit="$commit+dirty"
 
 mounts=(-v "$repo:/repo:ro" -v "$node:/opt/node:ro" -v "$(cd "$runs" && pwd):/runs")
 for shared in .env catalog settings.json; do

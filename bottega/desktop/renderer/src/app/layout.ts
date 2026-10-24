@@ -18,27 +18,32 @@ interface Layout {
 // The key is versioned so a changed default reaches somebody who already has a
 // width remembered — this is the only way a default is ever seen twice.
 const LAYOUT = "bottega.layout.v2";
+/** Neither screen is drawn narrower than this, whatever was dragged. */
+const NARROWEST = 300;
 
 export function useLayout() {
 	const [layout, setLayout] = useStored<Layout>(LAYOUT, { rail: 244, conversation: null, noRail: false });
 	const live = useRef(layout);
 	live.current = layout;
+	// A resize changes nothing remembered, only what it comes to: it re-renders.
 	const [, tick] = useState(0);
 	const conversationWidth = useCallback((at: Layout) => {
-		if (at.conversation !== null) return at.conversation;
-		const rail = at.noRail ? 0 : at.rail;
-		return Math.max(300, Math.round((window.innerWidth - rail) / 2));
+		const room = window.innerWidth - (at.noRail ? 0 : at.rail);
+		// A remembered width is kept only as far as the window allows: the agent's
+		// screen is the other half of the app, and keeps room to be read.
+		return Math.max(NARROWEST, Math.min(at.conversation ?? Math.round(room / 2), room - NARROWEST));
 	}, []);
+	// Worked out on every render rather than in the effect, so that a resize,
+	// which only re-renders, moves the column as a drag does.
+	const conversation = conversationWidth(layout);
 	useEffect(() => {
 		const root = document.documentElement;
 		root.style.setProperty("--rail", `${layout.rail}px`);
-		root.style.setProperty("--conversation", `${conversationWidth(layout)}px`);
+		root.style.setProperty("--conversation", `${conversation}px`);
 		document.body.classList.toggle("no-rail", layout.noRail);
-	}, [layout, conversationWidth]);
+	}, [layout.rail, layout.noRail, conversation]);
 	useEffect(() => {
-		const onResize = () => {
-			if (live.current.conversation === null) tick((n) => n + 1);
-		};
+		const onResize = () => tick((n) => n + 1);
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
 	}, []);
@@ -52,8 +57,12 @@ export function useLayout() {
 			grip.classList.add("dragging");
 			const move = (moved: PointerEvent) => {
 				const width = Math.max(min, Math.min(max, startWidth + moved.clientX - startX));
-				document.documentElement.style.setProperty(key === "rail" ? "--rail" : "--conversation", `${width}px`);
 				live.current = { ...live.current, [key]: width };
+				// What is remembered is where the grip stopped, not where the pointer went.
+				if (key === "conversation") live.current.conversation = conversationWidth(live.current);
+				const root = document.documentElement;
+				root.style.setProperty("--rail", `${live.current.rail}px`);
+				root.style.setProperty("--conversation", `${conversationWidth(live.current)}px`);
 			};
 			const up = () => {
 				grip.classList.remove("dragging");

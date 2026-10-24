@@ -80,6 +80,20 @@ describe("topics", () => {
 		assert.match(block(renderWorkspace(ws), direct.id), /\[1\] \d\d:\d\d lead \(you\): is main green\?/);
 	});
 
+	test("asked to open its own name, an agent is told the call it meant", async () => {
+		// Measured in bench/crew: woken by `@api wrote to you — topics_open @api`,
+		// three of ten Haiku runs opened their own name instead, were refused with
+		// the list of channels, and waited.
+		const { ws, hub } = await agent("docs", "Own the docs.");
+		hub.addAgent("api", "Own the code.", PERSON);
+		hub.post(hub.direct("api", "docs").id, "api", "please update docs/settings.md", 1);
+		assert.equal(
+			await act(ws, "topics_open", { channel: "@docs" }),
+			"topics_open failed: @docs is you; a direct topic is named for the other side — @api wrote to you: topics_open @api",
+		);
+		assert.match(await act(ws, "topics_post", { channel: "docs", text: "done" }), /@docs is you;/);
+	});
+
 	test("a group topic has its maker and the person in it, and the agents named", async () => {
 		const { ws, hub } = await agent("lead", "Own the release.");
 		hub.addAgent("ci", "Keep CI green.", PERSON);

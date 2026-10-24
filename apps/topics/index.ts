@@ -100,6 +100,48 @@ then do your own work; an answer arrives as a line in the turn window.`,
 
 const base = channelsApp(backend);
 
+/**
+ * Refuse a channel that is the session's own name, with the call it meant.
+ *
+ * A direct topic is named for the other side, and an agent told `@api wrote
+ * to you — topics_open @api` still sometimes opens its own name — measured in
+ * bench/crew, three of ten Haiku runs — and, refused with a bare list of
+ * channels, waited with the request unread. So the refusal names who wrote.
+ */
+function notMe(named: string, ctx: Ctx): void {
+	const { hub, me } = where(ctx.ws);
+	if (named.replace(/^[#@]/, "").trim() !== me) return;
+	const waiting = hub
+		.visible(me)
+		.filter((topic) => topic.direct && topic.members.includes(me))
+		.filter((topic) => {
+			const said = hub.history(topic.id);
+			return said.length > 0 && said.at(-1)?.who !== me;
+		})
+		.map((topic) => {
+			const label = hub.label(topic, me);
+			return `${label} wrote to you: ${NAME}_open ${label}`;
+		});
+	throw new Error(
+		`@${me} is you; a direct topic is named for the other side${waiting.length ? ` — ${waiting.join("; ")}` : ""}`,
+	);
+}
+
+/** The verbs that take a channel, each refusing the session's own name first. */
+const verbs = base.verbs
+	.filter((entry) => entry.name !== "thread" && entry.name !== "reply")
+	.map((entry) =>
+		["open", "post", "find", "join"].includes(entry.name)
+			? {
+					...entry,
+					run: (args: { channel?: string }, ctx: Parameters<typeof entry.run>[1]) => {
+						notMe(String(args.channel ?? ""), ctx);
+						return entry.run(args, ctx);
+					},
+				}
+			: entry,
+	);
+
 /** A topic window drawn again from the hub, at once: what `redraw` and `onStep` both do. */
 function catchUp(win: WindowState<State>, ctx: Ctx): void {
 	const channel = stateString(win, "channel");
@@ -128,7 +170,7 @@ export const topics: AppDef<State> = {
 	...base,
 	// No threads here: a topic is the thread.
 	verbs: [
-		...base.verbs.filter((entry) => entry.name !== "thread" && entry.name !== "reply"),
+		...verbs,
 		verb({
 			name: "create",
 			description: "Start a group topic with the agents who should be in it. The person is always in it.",

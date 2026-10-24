@@ -33,10 +33,29 @@ const DEFAULT_SECONDS = 30;
 /** The harness's own secrets, by the names its store writes them under. */
 const SECRET = /^BOTTEGA_KEY_|_API_KEY$/;
 
-/** This process's environment, without the keys. */
+/**
+ * What points git at a repository other than the one in a child's working
+ * directory. A git hook exports `GIT_DIR`, and a `git init` or a clone run
+ * under it acts on the hook's own repository: the test suite, run by the
+ * pre-push hook, re-initialised the checkout it was pushing from as bare.
+ */
+const GIT_LOCATING = new Set([
+	"GIT_DIR",
+	"GIT_WORK_TREE",
+	"GIT_INDEX_FILE",
+	"GIT_COMMON_DIR",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_NAMESPACE",
+	"GIT_PREFIX",
+]);
+
+/** This process's environment, without the keys, and without anything that points git somewhere else. */
 export function childEnv(): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {};
-	for (const [name, value] of Object.entries(process.env)) if (!SECRET.test(name)) env[name] = value;
+	for (const [name, value] of Object.entries(process.env)) {
+		if (!SECRET.test(name) && !GIT_LOCATING.has(name)) env[name] = value;
+	}
 	return env;
 }
 

@@ -30,6 +30,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { childEnv } from "./exec.ts";
 import { fauxTurnLine } from "./faux.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -96,7 +97,7 @@ const ready = new Set<string>();
 
 function git(dir: string, args: string[]): void {
 	try {
-		execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+		execFileSync("git", args, { cwd: dir, stdio: "ignore", env: childEnv() });
 	} catch {
 		// git is a convenience layer; its absence must not disturb the run.
 	}

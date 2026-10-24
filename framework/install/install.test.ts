@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { applyAction, bootstrapWorkspace, personActs, recordStep } from "@bottega/core/actions.ts";
+import { childEnv } from "@bottega/core/exec.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { WorkspaceConfig } from "@bottega/core/workspace.ts";
 import {
@@ -40,6 +41,7 @@ function git(cwd: string, ...args: string[]): string {
 		{
 			cwd,
 			encoding: "utf8",
+			env: childEnv(),
 		},
 	);
 	assert.equal(result.status, 0, result.stderr);
@@ -195,6 +197,26 @@ describe("installing", () => {
 
 		assert.equal(remove("todo", home), join(home, "apps", "todo"));
 		assert.deepEqual(installed(home), []);
+	});
+});
+
+describe("fetching under a git hook", () => {
+	test("a GIT_DIR in the environment is not the repository a fetch touches", async () => {
+		const root = scratch();
+		const decoy = join(root, "decoy");
+		mkdirSync(decoy);
+		git(decoy, "init", "--quiet");
+		const repo = repository(root);
+		// What a pre-push hook exports while it runs the tests.
+		const before = process.env.GIT_DIR;
+		process.env.GIT_DIR = join(decoy, ".git");
+		try {
+			assert.ok(await add(`file://${repo}//apps/todo#v1`, { home: join(root, "home") }));
+		} finally {
+			if (before === undefined) delete process.env.GIT_DIR;
+			else process.env.GIT_DIR = before;
+		}
+		assert.equal(git(decoy, "config", "core.bare"), "false", "the hook's repository was re-initialised as bare");
 	});
 });
 

@@ -18,6 +18,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { childEnv } from "@bottega/core/exec.ts";
 import { checkManifest, InstallError, MANIFEST } from "./manifest.ts";
 
 export type Source =
@@ -73,7 +74,7 @@ function githubPage(text: string): Source | undefined {
 }
 
 function git(args: string[], cwd?: string): string {
-	const result = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+	const result = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...childEnv(), GIT_TERMINAL_PROMPT: "0" } });
 	if (result.error) throw new InstallError(`git is needed to fetch a repository: ${result.error.message}`);
 	if (result.status !== 0)
 		throw new InstallError(result.stderr.trim().split("\n").slice(-3).join("\n") || "git failed");
@@ -120,7 +121,7 @@ export async function fetchSource(source: Source, into: string): Promise<Pick<Or
 		const shallow = spawnSync(
 			"git",
 			["clone", "--quiet", "--depth", "1", ...(source.ref ? ["--branch", source.ref] : []), source.url, clone],
-			{ encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+			{ encoding: "utf8", env: { ...childEnv(), GIT_TERMINAL_PROMPT: "0" } },
 		);
 		if (shallow.status !== 0) {
 			rmSync(clone, { recursive: true, force: true });

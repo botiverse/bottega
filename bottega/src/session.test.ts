@@ -14,7 +14,9 @@ import { after, describe, test } from "node:test";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import type { Turn } from "@bottega/core/app.ts";
+import { renderFrame } from "@bottega/core/render.ts";
 import { transcript } from "@bottega/core/roles.ts";
+import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { step } from "./loop.ts";
@@ -267,5 +269,133 @@ describe("session", () => {
 			view.notes.some((note) => note.includes("hasn't said anything") || note.includes("without saying anything")),
 			`expected a note about silence, got: ${view.notes.join(" | ")}`,
 		);
+	});
+});
+
+/** The screen the agent took a step from, as its frame recorded it. */
+function screenAt(ws: Workspace, step: number): string {
+	const frame = ws.frames<Frame>().find((entry) => entry.step === step);
+	assert.ok(frame, `no frame for step ${step}`);
+	return renderFrame(frame);
+}
+
+/** Until `done` holds, or five seconds. */
+async function until(done: () => boolean): Promise<void> {
+	for (let waited = 0; waited < 5000 && !done(); waited += 20) {
+		await new Promise<void>((resolve) => setTimeout(resolve, 20));
+	}
+}
+
+describe("the world starting a turn", () => {
+	test("a burst that wakes is one turn, after it has landed, and the agent sees it as one line", async () => {
+		const { ws, view } = await fixture(['action: chat_post {"text": "run 7 failed; looking"}']);
+		const session = new Session(ws, view, { maxSteps: 3, gatherMs: 50 });
+		const running = session.run();
+		session.notify("ci", { subject: "run 7", line: "run 7 started", urgency: "notice" });
+		session.notify("ci", { subject: "run 7", line: "run 7 failed — `sh gh run view 7`", urgency: "wake" });
+		view.onIdle = () => session.leave();
+		await running;
+
+		assert.deepEqual(
+			view.notes.filter((note) => note.startsWith("(woken")),
+			["(woken by ci: run 7 failed — `sh gh run view 7`)"],
+		);
+		assert.match(screenAt(ws, 1), /\nuser: nothing yet[^\n]*\nci: run 7 failed — `sh gh run view 7` \(×2\)\n/);
+		// Seen once, and not again: the second step is the turn's end, not news.
+		assert.doesNotMatch(screenAt(ws, 2), /ci:/);
+		assert.equal(view.turns.at(-1)?.text, "run 7 failed; looking");
+	});
+
+	test("a wake that lands after a turn's last screen starts another turn", async () => {
+		const { ws, view } = await fixture([
+			"action: wait {}",
+			'action: chat_post {"text": "run 8 failed too"}',
+			"action: wait {}",
+		]);
+		const session = new Session(ws, view, { maxSteps: 3, gatherMs: 20 });
+		// Said after the first step was taken and before its turn ends: after its screen was drawn.
+		const busy = view.busy.bind(view);
+		let first = true;
+		view.busy = (what) => {
+			if (first && what && !what.text.startsWith("thinking")) {
+				first = false;
+				session.notify("ci", { subject: "run 8", line: "run 8 failed", urgency: "wake" });
+			}
+			busy(what);
+		};
+		let idle = 0;
+		view.onIdle = () => {
+			idle += 1;
+			if (idle === 2) session.leave();
+		};
+		const running = session.run();
+		session.notify("ci", { subject: "run 7", line: "run 7 failed", urgency: "wake" });
+		await running;
+
+		assert.deepEqual(
+			view.notes.filter((note) => note.startsWith("(woken")),
+			["(woken by ci: run 7 failed)", "(woken by ci: run 8 failed)"],
+		);
+		assert.doesNotMatch(screenAt(ws, 1), /run 8/);
+		assert.match(screenAt(ws, 2), /\nci: run 8 failed\n/);
+		assert.doesNotMatch(screenAt(ws, 2), /run 7/);
+	});
+
+	test("after the person stops the agent, the world waits for them to speak", async () => {
+		// A provider that never answers, so there is a call in flight to stop.
+		const server = createServer(() => {});
+		await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+		const port = (server.address() as { port: number }).port;
+		const { ws, view } = await fixture();
+		ws.data.config.provider = "anthropic";
+		ws.data.config.model = "claude-opus-5";
+		ws.data.config.runtime = { baseUrl: `http://127.0.0.1:${port}`, thinking: null, retries: 0 } satisfies Runtime;
+		process.env.ANTHROPIC_API_KEY ??= "not-a-real-key";
+		const session = new Session(ws, view, { maxSteps: 1, gatherMs: 20 });
+		const running = session.run();
+
+		session.notify("ci", { subject: "run 7", line: "run 7 failed", urgency: "wake" });
+		await until(() => view.busyStates.some((state) => state?.startsWith("thinking")));
+		assert.ok(session.interrupt(), "a turn the world started can be stopped like any other");
+		await until(() => view.busyStates.at(-1) === null);
+		const thinking = view.busyStates.filter((state) => state?.startsWith("thinking")).length;
+		session.notify("ci", { subject: "run 8", line: "run 8 failed", urgency: "wake" });
+		await new Promise<void>((resolve) => setTimeout(resolve, 200));
+		assert.equal(view.busyStates.filter((state) => state?.startsWith("thinking")).length, thinking);
+		// Said once, as soon as something is kept waiting — here the stopped turn's own event.
+		assert.deepEqual(
+			view.notes.filter((note) => note.includes("not waking")),
+			["(ci: run 7 failed — not waking the agent: you stopped the agent; it sees this when you next say something)"],
+		);
+		server.close();
+
+		// The person speaks, and their turn sees everything that waited.
+		ws.data.config.provider = "faux";
+		ws.data.config.model = "faux";
+		ws.pushScript('action: chat_post {"text": "both runs failed"}');
+		view.onIdle = () => session.leave();
+		session.submit("what happened?");
+		await running;
+		assert.match(screenAt(ws, 1), /\nci: run 7 failed\nci: run 8 failed\n/);
+	});
+
+	test("turns the world starts in a row are capped until the person says something", async () => {
+		const { ws, view } = await fixture(["action: wait {}"]);
+		const session = new Session(ws, view, { maxSteps: 2, gatherMs: 20, autoTurns: 1 });
+		const running = session.run();
+		view.onIdle = () => session.notify("ci", { subject: "run 8", line: "run 8 failed", urgency: "wake" });
+		session.notify("ci", { subject: "run 7", line: "run 7 failed", urgency: "wake" });
+		await until(() => view.notes.some((note) => note.includes("not waking")));
+		session.leave();
+		await running;
+
+		assert.equal(view.notes.filter((note) => note.startsWith("(woken")).length, 1);
+		assert.ok(
+			view.notes.some((note) =>
+				note.includes("not waking the agent: 1 turn(s) in a row were started by events and none by you"),
+			),
+			view.notes.join(" | "),
+		);
+		assert.equal(ws.data.step, 1);
 	});
 });

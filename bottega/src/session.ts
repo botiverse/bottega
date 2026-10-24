@@ -8,7 +8,8 @@
  */
 
 import { newSession, personActs } from "@bottega/core/actions.ts";
-import { ctxOf, getApp, type Turn } from "@bottega/core/app.ts";
+import { type AppEvent, ctxOf, getApp, type Turn } from "@bottega/core/app.ts";
+import { type Arrival, listen, notify, waking } from "@bottega/core/inbox.ts";
 import { renderWorkspace } from "@bottega/core/render.ts";
 import { conversationApp, isSpeaking, personSays, transcript } from "@bottega/core/roles.ts";
 import type { Workspace } from "@bottega/core/workspace.ts";
@@ -78,6 +79,15 @@ export interface Presenter {
 export interface SessionOptions {
 	/** Steps the agent may take per message before it has to come back. */
 	maxSteps: number;
+	/**
+	 * Turns the world may start in a row while the person gives the agent
+	 * nothing. Past it, what arrives still reaches the screen, and waits for
+	 * the person to start the next turn: two agents that wake each other must
+	 * not do it all night. Default 10, a guess; nothing has measured it.
+	 */
+	autoTurns?: number;
+	/** How long a burst of events is given to land together before it wakes the agent, in ms. Default 1500. */
+	gatherMs?: number;
 }
 
 /**
@@ -123,7 +133,21 @@ export class Session {
 	 * from.
 	 */
 	private readonly acts: ToolCall[] = [];
+	/** Ends the idle wait, whoever has something: the person, the world, leaving. */
 	private wake: (() => void) | undefined;
+	/** Ends the gathering before a turn the world starts; only the person and leaving do. */
+	private hurry: (() => void) | undefined;
+	private unlisten: () => void;
+	/** Turns the world started since the person last gave the agent something. */
+	private woken = 0;
+	/**
+	 * The world may not start a turn until the person speaks: they stopped the
+	 * agent, or the last turn failed — and a failing provider must not be
+	 * retried by every event that arrives.
+	 */
+	private held = false;
+	/** Said once that the world is being kept waiting, so it is not said for every event. */
+	private told = false;
 	private running = false;
 	private quit = false;
 	private stopping: AbortController | undefined;
@@ -136,6 +160,7 @@ export class Session {
 		this.view = view;
 		this.options = options;
 		Session.attach(ws);
+		this.unlisten = listen(ws.root, () => this.heard());
 		// Whatever the workspace already holds has been seen: the front end draws
 		// the conversation and the journal from the windows themselves, so only
 		// what happens from here on is news.
@@ -186,7 +211,8 @@ export class Session {
 	/** A line the person typed. Queued, because one may arrive mid-step. */
 	submit(line: string): void {
 		this.queue.push(line);
-		this.wake?.();
+		this.held = false;
+		this.attended();
 	}
 
 	/**
@@ -196,7 +222,73 @@ export class Session {
 	 */
 	act(call: ToolCall): void {
 		this.acts.push(call);
+		this.attended();
+	}
+
+	/** The person gave the agent something: the world's run of turns starts again from none. */
+	private attended(): void {
+		this.woken = 0;
+		this.told = false;
 		this.wake?.();
+		this.hurry?.();
+	}
+
+	/**
+	 * Something happened that the agent did not do and the person did not say:
+	 * into this session's inbox, signed by `app`. What it asks for — a window
+	 * drawn again, a line on the screen, a turn — is the event's `urgency`.
+	 */
+	notify(app: string, event: AppEvent): void {
+		notify(this.ws.root, app, event);
+	}
+
+	/** The inbox rang. Whether it is worth a turn is the loop's to decide; a turn under way sees it at its next step. */
+	private heard(): void {
+		if (!this.running) this.wake?.();
+	}
+
+	/**
+	 * What the world has said that should start a turn now: events that wake,
+	 * not yet on a screen the agent stepped from — unless the person stopped
+	 * it, or the world has had its run of turns.
+	 */
+	private called(): Arrival[] {
+		const events = waking(this.ws);
+		if (!events.length) return [];
+		const cap = this.options.autoTurns ?? AUTO_TURNS;
+		const why = this.held
+			? "you stopped the agent"
+			: this.woken >= cap
+				? `${cap} turn(s) in a row were started by events and none by you`
+				: "";
+		if (!why) return events;
+		if (!this.told) {
+			this.told = true;
+			this.view.note(`(${heading(events)} — not waking the agent: ${why}; it sees this when you next say something)`);
+		}
+		return [];
+	}
+
+	/**
+	 * A turn the world starts. The events are given a moment to land together,
+	 * so a burst is one screen and one turn; then the agent looks — unless the
+	 * person spoke meanwhile, and it is their turn instead.
+	 */
+	private async rouse(): Promise<void> {
+		await new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, this.options.gatherMs ?? GATHER_MS);
+			this.hurry = () => {
+				clearTimeout(timer);
+				resolve();
+			};
+		});
+		this.hurry = undefined;
+		if (this.quit || this.queue.length || this.acts.length) return;
+		const events = this.called();
+		if (!events.length) return;
+		this.woken += 1;
+		this.view.note(`(woken by ${heading(events)})`);
+		await this.turn();
 	}
 
 	/** Apply what the person did, and say so where they can see it. */
@@ -215,6 +307,8 @@ export class Session {
 	/** Stop the model call in flight. Waiting for the turn to end is not a stop. */
 	interrupt(): boolean {
 		if (!this.running) return false;
+		this.held = true;
+		this.told = false;
 		this.stopping?.abort();
 		return true;
 	}
@@ -235,8 +329,10 @@ export class Session {
 	 */
 	leave(): void {
 		this.quit = true;
+		this.unlisten();
 		this.stopping?.abort();
 		this.wake?.();
+		this.hurry?.();
 	}
 
 	present(doc: Doc): void {
@@ -253,6 +349,9 @@ export class Session {
 		const fresh = await newSession(this.ws);
 		this.ws = fresh;
 		Session.attach(fresh);
+		this.unlisten();
+		// A `/new` read after leaving still makes the session, but nobody is listening for it.
+		this.unlisten = this.quit ? () => {} : listen(fresh.root, () => this.heard());
 		this.caughtUp();
 		this.view.reset?.(fresh);
 		this.view.note(`(new session ${fresh.name} — the last one is in \`bottega list\`)`);
@@ -324,12 +423,18 @@ export class Session {
 	 *
 	 * Lines that arrive *during* a run are drained at each step boundary, which is
 	 * what makes steering possible — by the time a turn ends, the thing worth
-	 * stopping has already happened.
+	 * stopping has already happened. The world may start a turn too: an event
+	 * that wakes, arriving while nothing else is pending — including one that
+	 * landed during the last step of a turn, after its screen was drawn.
 	 */
 	async run(): Promise<void> {
 		for (;;) {
 			if (!this.queue.length && !this.acts.length) {
 				if (this.quit) break;
+				if (this.called().length) {
+					await this.rouse();
+					continue;
+				}
 				await new Promise<void>((resolve) => {
 					this.wake = resolve;
 				});
@@ -385,6 +490,8 @@ export class Session {
 			// A stop the person asked for is not an error to report back to them.
 			if (!this.stopping?.signal.aborted) {
 				this.view.note(`(the agent hit an error: ${error instanceof Error ? error.message : String(error)})`);
+				this.held = true;
+				this.told = false;
 			}
 		}
 		this.running = false;
@@ -451,6 +558,23 @@ function callArgs(raw: string): string {
 		})
 		.join("  ")
 		.replace(/\n/g, " ⏎ ");
+}
+
+/** Turns the world may start in a row with nothing from the person, and how long a burst gathers. */
+const AUTO_TURNS = 10;
+const GATHER_MS = 1500;
+
+/** What woke the agent, for the person: the latest word on each subject, two at most. */
+function heading(events: Arrival[]): string {
+	const latest = new Map<string, Arrival>();
+	for (const event of events) {
+		const key = `${event.app}\n${event.subject}`;
+		// Deleted and set again, so the order is the order of the latest word.
+		latest.delete(key);
+		latest.set(key, event);
+	}
+	const said = [...latest.values()].map((event) => `${event.app}: ${event.line}`);
+	return said.length > 2 ? `${said.slice(-2).join("; ")} and ${said.length - 2} more` : said.join("; ");
 }
 
 /** Argument names a tool's own name already tells you. */

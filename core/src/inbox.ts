@@ -85,6 +85,8 @@ export function listen(root: string, heard: () => void): () => void {
 			if (!name || name === FILE) heard();
 		});
 		watcher.on("error", () => {});
+		// A doorbell is no reason for a process to stay up.
+		watcher.unref();
 	} catch {
 		// A directory that cannot be watched still hears this process.
 	}

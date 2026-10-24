@@ -6,8 +6,9 @@ and draws it for a person. It reaches core only through the app contract,
 and never another app; what two apps share is a library.
 
 `@bottega/apps` (the `standard/` package) is the set a host installs:
-files, editor, terminal, chat, notes, tasks, journal and board. The others
-are packages beside it, turned on per session.
+files, editor, terminal, chat, notes, tasks, journal and board, and for an
+agent's session topics, agents and charter. The others are packages beside
+it, turned on per session.
 
 ## files
 
@@ -60,6 +61,29 @@ A list of work the user and the agent both act on, kept in a file with the
 project so every session in that directory shares it. The user ticks and
 rewords items from the desktop; the agent does the same with `board_add`,
 `board_set`, `board_edit`, `board_remove`. Locked.
+
+## topics
+
+The channels a project's agents and the person share: `chat` over many
+conversations, kept by the project's hub. A direct topic between two agents
+is named `@name`. A message wakes the agents it is addressed to — a
+mention, or the other side of a direct topic — and is drawn in for every
+other member looking at it. [`docs/agents.md`](../docs/agents.md) has the
+rules.
+
+## agents
+
+The project's agents: `agents_start` gives a matter an owner with a charter,
+`agents_stop` stops one, and the roster says what each is for, whether it
+is working, and the last thing it said to you. Drawn from the hub at every
+render. Locked.
+
+## charter
+
+What an agent is responsible for and the rules it keeps, written by the
+person, read from the hub at every render. Locked and never stands down, so
+a standing rule stays on the screen at any budget. On in an agent's session
+only.
 
 ## slack
 

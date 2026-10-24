@@ -2,7 +2,7 @@
 
 What turns a declaration into an app, and a package into an installed one.
 An app uses `cli`, `mcp`, `channels` or `tracker` instead of writing windows
-by hand; a host uses `install` and `host` instead of deciding for itself
+by hand, and `hub` to reach the project's agents and topics; a host uses `install` and `host` instead of deciding for itself
 which apps exist. These packages depend on core and nothing above them:
 [`docs/architecture.md`](../docs/architecture.md) has the rule.
 
@@ -50,6 +50,16 @@ A list of work as an app, written once. A `Backend` answers `list`, `add`,
 `update` and `remove`, and `trackerApp(backend)` is the app; `tasks` keeps
 its items in the session and `board` in a file with the project.
 `@bottega/tracker/view.tsx` is the person's side, which both apps draw with.
+
+## hub
+
+Where a project's agents and the person meet, as files in the project's
+directory: each agent's name, charter and session; each topic, its members
+and its history; which session shows which topic. `Hub.post` routes a
+message — a wake for whom it is addressed to, a redraw for whoever is
+looking — into sessions' inboxes. It records and never runs anything:
+bottega's crew opens a session for an agent. [`docs/agents.md`](../docs/agents.md)
+is why.
 
 ## install
 

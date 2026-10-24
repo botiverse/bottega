@@ -388,12 +388,13 @@ starts another turn, because nothing else would ever show it.
 Waking is a cost the person did not ask for, so it is fenced: a burst is
 gathered for a moment and is one turn; after the person stops the agent, or
 a turn fails, nothing wakes it until they speak; and the world may start
-only so many turns in a row with nothing from the person. Routing is half
-done. A redraw goes by window — every session showing a resource is told —
-which is safe because drawing again is idempotent. Attention should go by
-identity, as the Slack section argues: which session a mention wakes is a
-choice somebody makes, and today it is one setting on the app, `updates` in
-an MCP manifest, not a route a session declares.
+only so many turns in a row with nothing from the person. A redraw goes by
+window — every session showing a resource is told — which is safe because
+drawing again is idempotent. Attention goes by identity, as the Slack
+section argues: in the topics a project's agents share, a message wakes the
+agents it is addressed to and nobody else ([`agents.md`](agents.md)). An MCP
+server's change still wakes by one setting on the app, `updates` in its
+manifest, rather than by a route a session declares.
 
 ### The window is the state, the tool call is not
 

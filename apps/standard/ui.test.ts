@@ -767,6 +767,15 @@ describe("window controls", () => {
 		assert.match(block(screen, editorFor(ws, "main.py")), /from data import/);
 	});
 
+	test("a list written out as a string is still a list", async () => {
+		const { ws } = await fixture();
+		await act(ws, "read", { path: "data.py" });
+		await act(ws, "read", { path: "main.py" });
+		const ids = ws.windows.filter((w) => w.app === "editor").map((w) => w.id);
+		assert.match(await act(ws, "close", { target: JSON.stringify(ids) }), /^closed 2 window\(s\)/);
+		assert.equal(ws.windows.filter((w) => w.app === "editor").length, 0);
+	});
+
 	test("a name with a space in it is one name, not two", async () => {
 		const { ws, workdir } = await fixture();
 		writeFileSync(join(workdir, "my notes.py"), "SPACED = 1\n");

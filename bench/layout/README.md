@@ -75,6 +75,26 @@ where the terminal ties with the journal and lands in front of it. What
 remains of a screen after the prefix — 45% of it — is content that changed,
 and no order recovers that.
 
+Rerun 2026-10-24 on the corpus as it then stood (268 sessions, 3,276 steps),
+after the replay was made to register the turn window — without it the turn
+window, which changes every step, was sorted as an ordinary one — and to
+skip apps it does not know, which it had stopped being able to read:
+
+| order | reused | auto cache / step | marked cache / step |
+| --- | --- | --- | --- |
+| recorded | 57% | 3,112 | — |
+| spatial | 10% | 5,717 | 6,074 |
+| **stable** | **60%** | **2,891** | **4,348** |
+| lru | 51% | 3,413 | 4,878 |
+| rate | 55% | 3,151 | 4,489 |
+| hindsight | 60% | 2,912 | 4,255 |
+
+The ranking stands. On that night's Terminal-Bench runs alone (224
+sessions), the same screens rebuilt in the order those runs used — damage
+stamped after painting, so a changed window moved last a screen late —
+reproduces their recorded 58% exactly on 2,096 of 2,110 steps; stamping
+first, as the renderer has since, gives 61%.
+
 ### Context strategy
 
 Same corpus. The ceiling is where the kept transcript makes the screen go

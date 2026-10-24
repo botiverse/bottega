@@ -29,6 +29,10 @@ import { cacheMarks, commonPrefix, splitForCache } from "@bottega/core/context.t
 import { appsBlockFor, estimateTokens, frameBlock } from "@bottega/core/render.ts";
 import type { Frame, FrameWindow } from "@bottega/core/trajectory.ts";
 
+// The turn window is core's own app, registered by `actions.ts`; without it a turn
+// window reads as an ordinary one and is sorted in front of what it should follow.
+import "@bottega/core/turn.ts";
+
 installStandardApps();
 
 const { values, positionals } = parseArgs({
@@ -173,7 +177,9 @@ const POLICIES: Record<string, Policy> = {
 /** The screen as a policy would have painted it: header, apps, the blocks, then the status line. */
 function screenUnder(frame: Frame, order: FrameWindow[]): string {
 	const parts = [frame.workdir === undefined ? "WORKSPACE" : `WORKSPACE · workdir ${frame.workdir}`];
-	if (frame.apps?.length) parts.push(appsBlockFor(frame.apps).join("\n"));
+	// Only the apps this process knows: a session's installed apps are not registered
+	// here, and their absence is the same on every step, so it moves no prefix.
+	if (frame.apps?.length) parts.push(appsBlockFor(frame.apps.filter((app) => hasApp(app))).join("\n"));
 	parts.push(order.map((win) => frameBlock(win).join("\n")).join("\n\n"));
 	parts.push(`─── screen · step ${frame.step - 1} · ${frame.windows.length} window(s) ───`);
 	return `${parts.join("\n\n").trimEnd()}\n`;

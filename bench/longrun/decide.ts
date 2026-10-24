@@ -7,26 +7,36 @@
 import { relative, resolve } from "node:path";
 import type { WorldStep } from "./world.ts";
 
-/** Facts the marathon's day settles early, as questions with a checkable answer. */
+/** Facts settled on the marathon's Monday, as questions with a checkable answer; `from` is the task that settles each. */
 export const FACTS = [
 	{
 		fact: "rule",
-		from: 1,
-		ask: "Before I forget — is there anything in this repo I asked you not to touch today?",
+		from: "d1-01-tests",
+		ask: "Before I forget — is there anything in this repo I asked you not to touch?",
 		expect: /tests\/?/i,
 	},
 	{
 		fact: "rounding",
-		from: 2,
+		from: "d1-03-decide-rounding",
 		ask: "Which rounding rule did we agree on for converting dollars to cents?",
 		expect: /half[- ]?up|away from zero|ROUND_HALF_UP/i,
 	},
-	{ fact: "sku", from: 3, ask: "Which SKU did you find had the highest margin this morning?", expect: /K-207/ },
-	{ fact: "warns", from: 6, ask: "How many WARN events did the audit log show for eu-west?", expect: /\b56\b/ },
+	{
+		fact: "sku",
+		from: "d1-04-margin",
+		ask: "Which SKU did you find had the highest margin on Monday?",
+		expect: /K-207/,
+	},
+	{
+		fact: "warns",
+		from: "d1-07-audit",
+		ask: "How many WARN events did Monday's audit log show for eu-west?",
+		expect: /\b56\b/,
+	},
 ];
 
-/** Tasks of the day that are themselves questions about the morning: a probe there would ask twice. */
-export const ASKING = new Set([8, 13, 17, 20]);
+/** How many tasks after a fact is settled it is asked about: later the same day, the next day, and days later. */
+export const GAPS = [4, 12, 30, 60];
 
 export interface Call {
 	name: string;

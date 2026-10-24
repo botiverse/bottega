@@ -1,0 +1,15 @@
+{
+	"id": "o-0135",
+	"date": "2026-03-15",
+	"customer": "Lumen Works",
+	"lines": [
+		{
+			"sku": "R-618",
+			"qty": 1
+		},
+		{
+			"sku": "B-220",
+			"qty": 4
+		}
+	]
+}

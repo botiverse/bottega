@@ -1,0 +1,11 @@
+{
+	"id": "o-0100",
+	"date": "2026-02-24",
+	"customer": "Iris Studio",
+	"lines": [
+		{
+			"sku": "A-101",
+			"qty": 2
+		}
+	]
+}

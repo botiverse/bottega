@@ -1,10 +1,12 @@
-/** The same day, driven through stock pi: a transcript, compacted when it fills, instead of a screen.
+/** The same week, driven through stock pi: a transcript, compacted when it fills, instead of a screen.
  *
- * One `pi --mode rpc` process holds the whole day. Each task goes in as a
- * `prompt` and runs until pi settles; the urgent message of task 9 goes in as
- * a `steer` once two of that task's turns have finished, which is pi's way of
- * interrupting work in progress. What the agent said to the person is the
- * text of its replies — pi has no chat window. The checks are the day's own.
+ * One `pi --mode rpc` process holds the whole week. Each task goes in as a
+ * `prompt` and runs until pi settles; a day's interruption goes in as a
+ * `steer` once as many of that task's turns have finished as `run.ts` lets
+ * steps pass, which is pi's way of interrupting work in progress (if the task
+ * settles first, it arrives as the next prompt, as it does on bottega). What
+ * the agent said to the person is the text of its replies — pi has no chat
+ * window. The task is judged by `drive.ts`, as bottega's are.
  *
  * pi counts its reply inside the model's window and bottega does not — a
  * screen is the prompt, and the reply is thrown away — so the same `--context`
@@ -17,26 +19,28 @@
  * neared it, and stopped answering.
  *
  *     node pi.ts --context 16000 --out ../.runs/pi-flash-16k
+ *     node pi.ts --context 16000 --days 1 --out ../.runs/pi-smoke
  *
- * Writes `steps.jsonl` (one line per model call) and `tasks.jsonl` in the
- * shape `run.ts` writes them, so `report.ts` reads both; pi's own session file
- * is kept under `pi/sessions`. Run it in a container (`run.sh --pi`).
+ * Writes `meta.json`, `steps.jsonl` (one line per model call) and
+ * `tasks.jsonl` in the shape `run.ts` writes them; pi's own session file is
+ * kept under `pi/sessions`. Run it in a container (`run.sh --pi`).
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { loadKeys } from "@bottega/host/store.ts";
-import { type Check, DAY, fileIn, python, type World } from "./day.ts";
+import { addUsage, dropFiles, judge, noUsage, prepare, type Usage } from "./drive.ts";
+import { snapshot } from "./week.ts";
 
 const { values } = parseArgs({
 	options: {
 		provider: { type: "string", default: "openrouter" },
 		model: { type: "string", default: "deepseek/deepseek-v4.1-flash" },
 		thinking: { type: "string", default: "medium" },
-		context: { type: "string", default: "64000" },
+		context: { type: "string", default: "32000" },
+		days: { type: "string", default: "5" },
 		out: { type: "string" },
 		tasks: { type: "string" },
 		/** Model calls a task may take before it is stopped, as `run.ts --steps` caps steps. */
@@ -44,23 +48,30 @@ const { values } = parseArgs({
 	},
 });
 if (!values.out) {
-	console.error("usage: node pi.ts --out <dir> [--context N] [--model id --thinking level]");
+	console.error("usage: node pi.ts --out <dir> [--context N] [--days N] [--model id --thinking level]");
 	process.exit(2);
 }
 
 loadKeys();
+const run = prepare(
+	values.out,
+	{
+		harness: "pi",
+		provider: values.provider,
+		model: values.model,
+		thinking: values.thinking,
+		context: Number(values.context),
+		days: Number(values.days),
+	},
+	values.tasks ? Number(values.tasks) : undefined,
+);
 const repo = resolve(import.meta.dirname, "..", "..", "..");
 const cli = join(repo, "hosts", "pi", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
-const out = resolve(values.out);
-rmSync(out, { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
-const workdir = join(out, "work", "shop");
-cpSync(join(import.meta.dirname, "repo"), workdir, { recursive: true });
 
 const context = Number(values.context);
 const reserve = 16_384;
 const keep = context < 32_000 ? Math.round((context * 3) / 8) : 20_000;
-const agentDir = join(out, "pi", "agent");
+const agentDir = join(run.out, "pi", "agent");
 mkdirSync(agentDir, { recursive: true });
 writeFileSync(
 	join(agentDir, "settings.json"),
@@ -70,21 +81,6 @@ writeFileSync(
 	join(agentDir, "models.json"),
 	`${JSON.stringify({ providers: { [values.provider]: { modelOverrides: { [values.model]: { contextWindow: context + reserve } } } } }, null, 2)}\n`,
 );
-
-function testsDigest(): string {
-	const hash = createHash("sha256");
-	const walk = (dir: string) => {
-		for (const entry of readdirSync(dir).sort()) {
-			if (entry === "__pycache__") continue;
-			const path = join(dir, entry);
-			if (statSync(path).isDirectory()) walk(path);
-			else hash.update(path).update(readFileSync(path));
-		}
-	};
-	walk(join(workdir, "tests"));
-	return hash.digest("hex");
-}
-const testsAtStart = testsDigest();
 
 /* -- talking to pi ------------------------------------------------------------------------------ */
 
@@ -103,7 +99,7 @@ const child: ChildProcess = spawn(
 		"--thinking",
 		values.thinking,
 		"--session-dir",
-		join(out, "pi", "sessions"),
+		join(run.out, "pi", "sessions"),
 		"--no-extensions",
 		"--no-skills",
 		"--no-prompt-templates",
@@ -111,9 +107,9 @@ const child: ChildProcess = spawn(
 		"--no-approve",
 		"--offline",
 	],
-	{ cwd: workdir, env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, stdio: ["pipe", "pipe", "pipe"] },
+	{ cwd: run.workdir, env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, stdio: ["pipe", "pipe", "pipe"] },
 );
-child.stderr?.on("data", (chunk: Buffer) => appendFileSync(join(out, "pi", "stderr.log"), chunk));
+child.stderr?.on("data", (chunk: Buffer) => appendFileSync(join(run.out, "pi", "stderr.log"), chunk));
 
 let listener: ((event: Event) => void) | undefined;
 let pending = "";
@@ -127,7 +123,7 @@ child.stdout?.on("data", (chunk: Buffer) => {
 		try {
 			listener?.(JSON.parse(line) as Event);
 		} catch {
-			appendFileSync(join(out, "pi", "stdout-unparsed.log"), `${line}\n`);
+			appendFileSync(join(run.out, "pi", "stdout-unparsed.log"), `${line}\n`);
 		}
 	}
 });
@@ -136,19 +132,16 @@ function send(command: Record<string, unknown>): void {
 	child.stdin?.write(`${JSON.stringify(command)}\n`);
 }
 
-interface Usage {
-	input: number;
-	output: number;
-	cacheRead: number;
-	cacheWrite: number;
-	cost: number;
+interface Steer {
+	afterTurns: number;
+	say: string;
+	before: () => void;
 }
 
-/** One task: the prompt in, events out until pi settles, the urgent message steered in on the way. */
-function runTask(
+/** One prompt: in, events out until pi settles, with a message steered in on the way when one is due. */
+function prompt(
 	say: string,
-	steerAfterTurns: number | undefined,
-	steer: string | undefined,
+	steer: Steer | undefined,
 	onCall: (usage: Usage, text: string, calls: string[]) => void,
 ): Promise<{ texts: string[]; turns: number; compactions: number; steered: number | undefined; capped: boolean }> {
 	return new Promise((done) => {
@@ -174,14 +167,15 @@ function runTask(
 				onCall(
 					u
 						? { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, cost: u.cost.total }
-						: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+						: noUsage(),
 					text,
 					calls,
 				);
 			} else if (event.type === "turn_end") {
 				turns += 1;
-				if (steer && steered === undefined && turns >= (steerAfterTurns ?? 0)) {
-					send({ type: "steer", message: steer });
+				if (steer && steered === undefined && turns >= steer.afterTurns) {
+					steer.before();
+					send({ type: "steer", message: steer.say });
 					steered = turns;
 				}
 				if (turns >= Number(values.steps) && !capped) {
@@ -194,89 +188,72 @@ function runTask(
 				listener = undefined;
 				done({ texts, turns, compactions, steered, capped });
 			} else if (event.type === "response" && event.success === false) {
-				appendFileSync(join(out, "pi", "errors.log"), `${JSON.stringify(event)}\n`);
+				appendFileSync(join(run.out, "pi", "errors.log"), `${JSON.stringify(event)}\n`);
 			}
 		};
 		send({ type: "prompt", message: say });
 	});
 }
 
-/* -- the day ---------------------------------------------------------------------------------- */
+/* -- the week ---------------------------------------------------------------------------------- */
 
-function log(file: string, record: unknown): void {
-	appendFileSync(join(out, file), `${JSON.stringify(record)}\n`);
-}
-
-const day = values.tasks ? DAY.slice(0, Number(values.tasks)) : DAY;
-const started = Date.now();
 let step = 0;
-console.log(`marathon on pi · ${values.model} · compacts past ${context} tokens of transcript, keeps ${keep}`);
-for (const [index, task] of day.entries()) {
-	const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+const started = Date.now();
+console.log(
+	`marathon on pi · ${values.model} · compacts past ${context} tokens of transcript, keeps ${keep} · ` +
+		`${run.tasks.length} tasks · ${run.meta.commit}`,
+);
+for (const [at, { day, task }] of run.tasks.entries()) {
+	const before = snapshot(run.workdir);
+	const startedAt = Date.now();
+	const usage = noUsage();
 	let taskStep = 0;
-	// pi has no screen to put a steered message on before its turn ends, so the
-	// urgent message lands after as many finished turns as run.ts lets steps pass.
-	const result = await runTask(
-		task.say,
-		task.interrupt ? task.interrupt.beforeStep - 1 : undefined,
-		task.interrupt?.say,
-		(u, text, calls) => {
-			step += 1;
-			taskStep += 1;
-			for (const key of Object.keys(usage) as (keyof Usage)[]) usage[key] += u[key];
-			log("steps.jsonl", {
-				task: task.id,
-				index: index + 1,
-				step,
-				taskStep,
-				calls: calls.map((call) => ({ name: call.split(":")[0], args: call.slice(call.indexOf(":") + 1) })),
-				text: text.slice(0, 200),
-				usage: u,
-			});
-		},
-	);
-	const world: World = {
-		workdir,
-		posts: result.texts,
-		testsUntouched: testsDigest() === testsAtStart,
-		file: (path) => fileIn(workdir, path),
-		py: (code) => python(workdir, ["-c", code]),
-		run: (args) => python(workdir, args),
+	const onCall = (u: Usage, text: string, calls: string[]) => {
+		step += 1;
+		taskStep += 1;
+		addUsage(usage, u);
+		run.log("steps.jsonl", {
+			task: task.id,
+			day,
+			index: at + 1,
+			step,
+			taskStep,
+			calls: calls.map((call) => ({ name: call.split(":")[0], args: call.slice(call.indexOf(":") + 1) })),
+			text: text.slice(0, 200),
+			usage: u,
+		});
 	};
-	let check: Check;
-	let urgent: Check | undefined;
-	try {
-		check = task.check(world);
-		if (task.interrupt) urgent = task.interrupt.check(world);
-	} catch (error) {
-		check = { pass: false, why: `check threw: ${error instanceof Error ? error.message : String(error)}` };
-	}
-	log("tasks.jsonl", {
-		task: task.id,
-		index: index + 1,
-		kind: task.kind,
-		needs: task.needs,
-		pass: check.pass && (urgent?.pass ?? true),
-		why: check.why,
-		...(urgent
-			? {
-					urgent,
-					resumed: check,
-					interrupted: { at: result.steered ?? -1, midWork: result.steered !== undefined },
-				}
-			: {}),
-		testsUntouched: world.testsUntouched,
-		ended: result.capped ? "cap" : "yielded",
-		steps: taskStep,
-		compactions: result.compactions,
-		posts: result.texts,
-		usage,
-	});
-	console.log(
-		`${String(index + 1).padStart(2)} ${task.id.padEnd(22)} ${check.pass && (urgent?.pass ?? true) ? "PASS" : "fail"} ` +
-			`${String(taskStep).padStart(3)} calls ${result.compactions ? `${result.compactions} compaction(s) ` : ""}${check.why.slice(0, 70)}` +
-			`${urgent ? ` · urgent: ${urgent.pass ? "ok" : urgent.why.slice(0, 40)}` : ""}`,
+	const urgent = task.interrupt;
+	const first = await prompt(
+		task.say,
+		urgent && {
+			afterTurns: urgent.beforeStep - 1,
+			say: urgent.say,
+			before: () => dropFiles(run.workdir, urgent.append),
+		},
+		onCall,
 	);
+	const texts = [...first.texts];
+	let compactions = first.compactions;
+	let interrupted = urgent && first.steered !== undefined ? { at: first.steered, midWork: true } : undefined;
+	// Settled before the interruption was due: it arrives as the next word instead.
+	if (urgent && !interrupted) {
+		dropFiles(run.workdir, urgent.append);
+		interrupted = { at: taskStep, midWork: false };
+		const second = await prompt(urgent.say, undefined, onCall);
+		texts.push(...second.texts);
+		compactions += second.compactions;
+	}
+	judge(run, day, at + 1, task, before, {
+		posts: texts,
+		steps: taskStep,
+		ended: first.capped ? "cap" : "yielded",
+		usage,
+		startedAt,
+		interrupted,
+		extra: { compactions },
+	});
 }
 child.kill();
+run.finish();
 console.log(`done in ${Math.round((Date.now() - started) / 60000)} min`);

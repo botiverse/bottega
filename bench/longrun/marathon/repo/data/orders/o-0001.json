@@ -1,0 +1,15 @@
+{
+	"id": "o-0001",
+	"date": "2026-01-02",
+	"customer": "Kestrel Logistics",
+	"lines": [
+		{
+			"sku": "Z-914",
+			"qty": 4
+		},
+		{
+			"sku": "Y-877",
+			"qty": 1
+		}
+	]
+}

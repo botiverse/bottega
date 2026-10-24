@@ -1,0 +1,15 @@
+{
+	"id": "o-0122",
+	"date": "2026-03-06",
+	"customer": "Fjord Design",
+	"lines": [
+		{
+			"sku": "P-581",
+			"qty": 2
+		},
+		{
+			"sku": "Q-951",
+			"qty": 6
+		}
+	]
+}

@@ -1,0 +1,15 @@
+{
+	"id": "o-0061",
+	"date": "2026-02-05",
+	"customer": "Garnet Media",
+	"lines": [
+		{
+			"sku": "R-618",
+			"qty": 14
+		},
+		{
+			"sku": "W-803",
+			"qty": 4
+		}
+	]
+}

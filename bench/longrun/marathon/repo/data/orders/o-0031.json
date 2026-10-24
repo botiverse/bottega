@@ -1,0 +1,19 @@
+{
+	"id": "o-0031",
+	"date": "2026-01-20",
+	"customer": "Elm Street Cafe",
+	"lines": [
+		{
+			"sku": "A-988",
+			"qty": 6
+		},
+		{
+			"sku": "V-766",
+			"qty": 4
+		},
+		{
+			"sku": "U-729",
+			"qty": 4
+		}
+	]
+}

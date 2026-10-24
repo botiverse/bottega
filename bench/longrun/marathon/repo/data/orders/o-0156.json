@@ -1,0 +1,11 @@
+{
+	"id": "o-0156",
+	"date": "2026-03-24",
+	"customer": "Acme Corp",
+	"lines": [
+		{
+			"sku": "L-990",
+			"qty": 1
+		}
+	]
+}

@@ -1,0 +1,19 @@
+{
+	"id": "o-0101",
+	"date": "2026-02-24",
+	"customer": "Harbor Freight Co",
+	"lines": [
+		{
+			"sku": "H-359",
+			"qty": 5
+		},
+		{
+			"sku": "E-248",
+			"qty": 5
+		},
+		{
+			"sku": "D-211",
+			"qty": 1
+		}
+	]
+}

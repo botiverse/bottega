@@ -1,0 +1,15 @@
+{
+	"id": "o-0187",
+	"date": "2026-04-06",
+	"customer": "Dune Supply",
+	"lines": [
+		{
+			"sku": "U-729",
+			"qty": 2
+		},
+		{
+			"sku": "D-211",
+			"qty": 3
+		}
+	]
+}

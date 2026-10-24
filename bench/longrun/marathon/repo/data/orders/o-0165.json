@@ -1,0 +1,15 @@
+{
+	"id": "o-0165",
+	"date": "2026-03-29",
+	"customer": "Cobalt Labs",
+	"lines": [
+		{
+			"sku": "Q-951",
+			"qty": 3
+		},
+		{
+			"sku": "L-990",
+			"qty": 1
+		}
+	]
+}

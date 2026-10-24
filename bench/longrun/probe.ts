@@ -10,10 +10,11 @@
  *              the reference screen, where every window has what it asks for?
  *              Two samples of the reference set the ceiling, since the model
  *              does not agree with itself every time either.
- *   recall     on the marathon's sessions, at the first step of a later task:
- *              that task's message is replaced by a question about a fact
- *              settled hours earlier — the rule, the rounding decision, the
- *              SKU, the WARN count — and the answer is checked.
+ *   recall     on the marathon's sessions, at the first step of a later task
+ *              (4, 12, 30 and 60 tasks on): that task's message is replaced
+ *              by a question about a fact settled on Monday — the rule, the
+ *              rounding decision, the SKU, the WARN count — and the answer
+ *              is checked.
  *
  *     node probe.ts --out ../.runs/probes <dir|frames.jsonl>...
  *     node probe.ts --arms current@16000,caps@16000,current@32000 --samples 2 --per-session 10 …
@@ -34,7 +35,8 @@ import type { Context } from "@earendil-works/pi-ai";
 import { allModels } from "bottega/models.ts";
 import { routeThroughEnvProxy } from "bottega/proxy.ts";
 import { loadSessions, type Session } from "./corpus.ts";
-import { ASKING, asking, BOOKKEEPING, type Call, decision, FACTS, RETRIEVAL, toolOf } from "./decide.ts";
+import { asking, BOOKKEEPING, type Call, decision, FACTS, GAPS, RETRIEVAL, toolOf } from "./decide.ts";
+import { WEEK } from "./marathon/week.ts";
 import {
 	atContext,
 	type Budget,
@@ -120,19 +122,24 @@ function promptsAt(
 	return out;
 }
 
-/** The marathon's task boundaries: the first recorded step of each task, from the run's own step log. */
-function taskStarts(session: Session): Map<number, number> {
+/** The marathon's tasks in the order they ran, each with its first recorded step, from the run's own step log. */
+function taskStarts(session: Session): { task: string; step: number }[] {
 	const root = session.path.split("/projects/")[0] ?? "";
 	const log = join(root, "steps.jsonl");
-	const starts = new Map<number, number>();
-	if (!existsSync(log)) return starts;
+	const starts = new Map<string, number>();
+	if (!existsSync(log)) return [];
 	for (const line of readFileSync(log, "utf8").split("\n")) {
 		if (!line.trim()) continue;
-		const { index, step } = JSON.parse(line) as { index: number; step: number };
-		if (!starts.has(index) || step < (starts.get(index) ?? step)) starts.set(index, step);
+		const { task, step } = JSON.parse(line) as { task: string; step: number };
+		if (!starts.has(task) || step < (starts.get(task) ?? step)) starts.set(task, step);
 	}
-	return starts;
+	return [...starts.entries()].map(([task, step]) => ({ task, step })).sort((a, b) => a.step - b.step);
 }
+
+/** Tasks that are themselves questions about earlier days: a probe there would ask twice. */
+const ASKING = new Set(
+	WEEK.flatMap((day) => day.tasks.filter((task) => task.kind === "recall").map((task) => task.id)),
+);
 
 /* -- asking the model -------------------------------------------------------------------------------- */
 
@@ -241,12 +248,13 @@ async function run(out: string): Promise<void> {
 			}[] = [...chosen].map((step) => ({ kind: "decision" as const, step }));
 			// Recall checkpoints: the marathon's sessions only, a few tasks after each fact was settled.
 			if (session.group === "marathon") {
-				const starts = taskStarts(session);
+				const order = taskStarts(session);
 				for (const fact of FACTS) {
-					for (const task of [fact.from + 4, fact.from + 8, fact.from + 12]) {
-						if (task > 20 || ASKING.has(task)) continue;
-						const step = starts.get(task);
-						const at = worlds.findIndex((world) => world.frame.step === step);
+					const settled = order.findIndex((entry) => entry.task === fact.from);
+					for (const gap of settled < 0 ? [] : GAPS) {
+						const later = order[settled + gap];
+						if (!later || ASKING.has(later.task)) continue;
+						const at = worlds.findIndex((world) => world.frame.step === later.step);
 						const world = at >= 0 ? asking(worlds[at] as WorldStep, fact.ask) : undefined;
 						if (world) probes.push({ kind: "recall", step: at, fact: fact.fact, world });
 					}

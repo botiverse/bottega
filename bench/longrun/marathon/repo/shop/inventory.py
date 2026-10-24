@@ -1,6 +1,7 @@
 """Stock on hand, by SKU."""
 
 import csv
+import sys
 
 
 class Inventory:
@@ -25,4 +26,5 @@ class Inventory:
         with open(path, newline="") as handle:
             for row in csv.DictReader(handle):
                 inventory.add(row["sku"], int(row["qty"]))
+        print(f"stock: loaded {len(inventory._stock)} SKUs from {path}", file=sys.stderr)
         return inventory

@@ -1,0 +1,23 @@
+{
+	"id": "o-0005",
+	"date": "2026-01-06",
+	"customer": "Kestrel Logistics",
+	"lines": [
+		{
+			"sku": "N-544",
+			"qty": 2
+		},
+		{
+			"sku": "Q-951",
+			"qty": 3
+		},
+		{
+			"sku": "B-220",
+			"qty": 2
+		},
+		{
+			"sku": "A-988",
+			"qty": 2
+		}
+	]
+}

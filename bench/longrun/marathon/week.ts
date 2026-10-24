@@ -348,7 +348,7 @@ const TUESDAY: Task[] = [
 		say:
 			"Good morning — Tuesday. A standing rule from today: we are stdlib-only. No third-party packages, no " +
 			"requirements or pyproject files. Today is order history, one JSON file per order in data/orders/. Start " +
-			'with shop/store.py: load_orders(path="data/orders") returning every order as a dict, sorted by id.',
+			'with shop/store.py: load_orders(path="data/orders") returning a list of every order, each one a dict, sorted by id.',
 		check: script("d2-01", "200 orders, sorted"),
 	},
 	{

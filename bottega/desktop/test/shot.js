@@ -44,9 +44,15 @@ app.whenReady().then(async () => {
 		await new Promise((resolve) => win.webContents.once("did-finish-load", () => resolve(undefined)));
 	}
 	// Panes remember whether they were folded, which would make one screenshot
-	// depend on the last one. A photograph starts from the defaults.
+	// depend on the last one. A photograph starts from the defaults. Every
+	// version of the key goes: the page bumps its suffix when a default changes,
+	// and a rig that names one version stops working at the next.
 	await win.webContents.executeJavaScript(`
-		(() => { try { localStorage.removeItem("bottega.layout"); } catch {} })()
+		(() => {
+			try {
+				for (const key of Object.keys(localStorage)) if (key.startsWith("bottega.layout")) localStorage.removeItem(key);
+			} catch {}
+		})()
 	`);
 	win.webContents.reload();
 	await new Promise((resolve) => win.webContents.once("did-finish-load", () => resolve(undefined)));

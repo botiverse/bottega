@@ -27,6 +27,8 @@ const FILE = "inbox.jsonl";
 /** The longest a field is kept: a record stays one short write. */
 const FIELD_LIMIT = 1000;
 const REFRESH_LIMIT = 20;
+/** How often a listener looks at the file itself, in case the file system did not say. */
+const POLL_MS = 1000;
 /** Ids remembered after they are seen, to know the same event said again. */
 const IDS_KEPT = 200;
 
@@ -90,11 +92,32 @@ export function listen(root: string, heard: () => void): () => void {
 	} catch {
 		// A directory that cannot be watched still hears this process.
 	}
+	// The file system's word is fast and not guaranteed — a watcher misses
+	// what lands while it is starting, and some file systems say nothing — so
+	// the file's size is also looked at now and then.
+	let size = sizeOf(root);
+	const poll = setInterval(() => {
+		const now = sizeOf(root);
+		if (now !== size) {
+			size = now;
+			heard();
+		}
+	}, POLL_MS);
+	poll.unref();
 	return () => {
 		mine.delete(heard);
 		if (!mine.size) listeners.delete(root);
 		watcher?.close();
+		clearInterval(poll);
 	};
+}
+
+function sizeOf(root: string): number {
+	try {
+		return statSync(join(root, FILE)).size;
+	} catch {
+		return 0;
+	}
 }
 
 /** Whole records from byte `from` on, each with where it starts, and where the last one ends. */

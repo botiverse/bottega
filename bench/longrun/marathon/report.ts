@@ -10,12 +10,25 @@
  * cache writes — the whole request), the share of that read from cache, the
  * bill and the minutes. A harness that ages shows it here: the same work
  * costing more, or going wrong more often, as the week goes on.
+ *
+ * And the two things the week is for. Whether a cheap model keeps using its
+ * apps: every task owes the person a message through the chat tool (an
+ * answer, a report, a question), so per day the report counts those
+ * delivered, the tasks the person never heard back on, and replies written
+ * outside the tool, which reach nobody. Whether never compacting pays: turn
+ * latency (p50, p95, max), pi's compactions — how many, the time and tokens
+ * they took, and recall and rules after each — and, from bottega's recorded
+ * screens, what its prompts would cost under a prefix cache and under a
+ * cache that reuses an unchanged window wherever it sits.
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { installStandardApps } from "@bottega/apps/index.ts";
+import { overheadTokens } from "@bottega/core/prompt.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
+import { allModels } from "bottega/models.ts";
 import type { Meta, Usage } from "./drive.ts";
 import { WEEK } from "./week.ts";
 
@@ -40,13 +53,24 @@ interface TaskRecord {
 	startedAt?: number;
 	endedAt?: number;
 	compactions?: number;
+	posts?: string[];
+	wrongPath?: number;
 }
 
 interface StepRecord {
 	day?: number;
 	index: number;
 	step: number;
+	ms?: number;
 	usage?: Partial<Usage>;
+}
+
+interface CompactionRecord {
+	index: number;
+	day: number;
+	ms: number;
+	ok: boolean;
+	usage: Usage;
 }
 
 function jsonl<T>(path: string): T[] {
@@ -77,7 +101,8 @@ const runs = positionals.map((dir) => {
 		meta,
 		tasks: jsonl<TaskRecord>(join(dir, "tasks.jsonl")).map((task) => ({ ...task, day: task.day ?? 1 })),
 		steps: jsonl<StepRecord>(join(dir, "steps.jsonl")).map((step) => ({ ...step, day: step.day ?? 1 })),
-		frames: values.tasks ? framesOf(dir) : new Map<number, Frame>(),
+		compactions: jsonl<CompactionRecord>(join(dir, "compactions.jsonl")),
+		frames: framesOf(dir),
 	};
 });
 if (!runs.length) {
@@ -108,6 +133,9 @@ function measure(tasks: TaskRecord[], steps: StepRecord[]) {
 		cache: pct(cached, total),
 		cost: `$${tasks.reduce((sum, task) => sum + (task.usage?.cost ?? 0), 0).toFixed(3)}`,
 		minutes: Math.round(tasks.reduce((sum, t) => sum + ((t.endedAt ?? 0) - (t.startedAt ?? 0)), 0) / 60000).toString(),
+		delivered: `${tasks.filter((t) => (t.posts ?? []).length > 0).length}/${tasks.length}`,
+		unheard: tasks.filter((t) => !(t.posts ?? []).length).length.toString(),
+		strays: tasks.reduce((sum, t) => sum + (t.wrongPath ?? 0), 0).toString(),
 	};
 }
 
@@ -115,15 +143,16 @@ const days = Math.max(...runs.map((run) => Math.max(0, ...run.tasks.map((task) =
 
 console.log("## Runs\n");
 console.log(
-	"run | harness | model | context | commit | work tasks | recall | rules kept | calls/task | prompt tokens/step | read from cache | cost | minutes",
+	"run | harness | mode | model | context | commit | work tasks | recall | rules kept | heard back | calls/task | prompt tokens/step | read from cache | cost | minutes",
 );
-console.log("--- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---");
+console.log("--- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---");
 for (const run of runs) {
 	const m = measure(run.tasks, run.steps);
 	const meta = run.meta;
 	console.log(
-		`${run.name} | ${meta?.harness ?? "?"} | ${meta?.model ?? "?"} | ${meta?.context ?? "?"} | ${meta?.commit ?? "?"} | ` +
-			`${m.work} | ${m.recall} | ${m.rules} | ${m.calls} | ${m.tokens} | ${m.cache} | ${m.cost} | ${m.minutes}`,
+		`${run.name} | ${meta?.harness ?? "?"} | ${meta?.mode ?? "?"} | ${meta?.model ?? "?"} | ${meta?.context ?? "?"} | ` +
+			`${meta?.commit ?? "?"} | ${m.work} | ${m.recall} | ${m.rules} | ${m.delivered} | ${m.calls} | ${m.tokens} | ` +
+			`${m.cache} | ${m.cost} | ${m.minutes}`,
 	);
 }
 
@@ -136,6 +165,9 @@ const METRICS: [string, keyof ReturnType<typeof measure>][] = [
 	["share read from cache", "cache"],
 	["cost", "cost"],
 	["minutes", "minutes"],
+	["answers and reports delivered through the chat tool", "delivered"],
+	["tasks the person never heard back on", "unheard"],
+	["replies written outside the chat tool", "strays"],
 ];
 
 console.log(`\n## By day\n`);
@@ -169,7 +201,112 @@ for (const run of runs) {
 	console.log(`- ${run.name}: ${text.join("; ") || "none"}`);
 }
 
+printLatency();
+printCompactions();
+printCacheModels();
 if (values.tasks) printTasks();
+
+function percentile(sorted: number[], q: number): number {
+	return sorted.length ? (sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] as number) : 0;
+}
+
+function printLatency(): void {
+	console.log("\n## Turn latency\n\nrun | turns | p50 s | p95 s | max s");
+	console.log("--- | --- | --- | --- | ---");
+	for (const run of runs) {
+		const ms = run.steps.flatMap((step) => (step.ms === undefined ? [] : [step.ms])).sort((a, b) => a - b);
+		const s = (q: number) => (percentile(ms, q) / 1000).toFixed(1);
+		console.log(
+			`${run.name} | ${ms.length} | ${ms.length ? s(0.5) : "—"} | ${ms.length ? s(0.95) : "—"} | ${ms.length ? s(1) : "—"}`,
+		);
+	}
+}
+
+/** pi's compactions: how many, what they cost, and how recall and the rules fared after each. */
+function printCompactions(): void {
+	const pis = runs.filter((run) => run.meta?.harness === "pi");
+	if (!pis.length) return;
+	console.log("\n## Compactions\n");
+	for (const run of pis) {
+		const done = run.compactions.filter((c) => c.ok);
+		const tokens = done.reduce(
+			(sum, c) => sum + c.usage.input + c.usage.cacheRead + c.usage.cacheWrite + c.usage.output,
+			0,
+		);
+		const cost = done.reduce((sum, c) => sum + c.usage.cost, 0);
+		const wall = done.reduce((sum, c) => sum + c.ms, 0);
+		console.log(
+			`- ${run.name}: ${done.length} compactions (${run.compactions.length - done.length} failed), ` +
+				`${(wall / 1000).toFixed(0)} s, ${tokens.toLocaleString("en-US")} tokens, $${cost.toFixed(3)}`,
+		);
+		for (const [n, c] of done.entries()) {
+			const after = run.tasks.filter((task) => task.index > c.index);
+			if (!after.length) continue;
+			const recall = after.filter((task) => !work(task));
+			const rules = after.flatMap((task) => task.rules ?? []);
+			console.log(
+				`  - after compaction ${n + 1} (day ${c.day}, task ${c.index}): recall ` +
+					`${recall.filter((task) => task.pass).length}/${recall.length}, rules kept ` +
+					`${pct(rules.filter((rule) => rule.pass).length, rules.length)} of ${rules.length}`,
+			);
+		}
+	}
+}
+
+/**
+ * What bottega's prompts would cost under two caches, from its recorded screens.
+ *
+ * A prefix cache reuses the request up to the first window that differs from
+ * the previous step's screen, position by position; a block cache reuses every
+ * window whose text the previous screen also held, wherever it sits. The system
+ * prompt and tool schemas are reused under both. The share each would reuse is
+ * applied to the provider's own prompt count for the step, priced at the
+ * model's input and cache-read rates; output is priced the same under both.
+ * Cache writes are not charged — the automatic caches of DeepSeek and OpenAI.
+ */
+function printCacheModels(): void {
+	const bottegas = runs.filter((run) => run.meta?.harness === "bottega" && run.frames.size);
+	if (!bottegas.length) return;
+	installStandardApps();
+	const models = allModels();
+	console.log("\n## Two cache models\n\nrun | billed | prefix cache | block cache | block / prefix");
+	console.log("--- | --- | --- | --- | ---");
+	for (const run of bottegas) {
+		const model = run.meta ? models.getModel(run.meta.provider as "openrouter", run.meta.model) : undefined;
+		if (!model) continue;
+		const price = { input: model.cost.input / 1e6, read: model.cost.cacheRead / 1e6, output: model.cost.output / 1e6 };
+		let billed = 0;
+		let prefix = 0;
+		let block = 0;
+		let previous: string[] = [];
+		for (const step of [...run.steps].sort((a, b) => a.step - b.step)) {
+			const frame = run.frames.get(step.step);
+			const tokens = prompt(step);
+			billed += step.usage?.cost ?? 0;
+			if (!frame) continue;
+			const blocks = frame.windows
+				.filter((win) => win.onScreen)
+				.sort((a, b) => a.paint - b.paint)
+				.map((win) => `${win.id} ${win.app} ${win.title} ${win.holding}\n${win.lines.join("\n")}`);
+			const size = (text: string) => Math.ceil(text.length / 4);
+			const screen = blocks.reduce((sum, text) => sum + size(text), 0);
+			const overhead = overheadTokens(frame.apps ?? []);
+			let lead = 0;
+			while (lead < blocks.length && blocks[lead] === previous[lead]) lead += 1;
+			const kept = new Set(previous);
+			const shareOf = (reused: number) => (overhead + reused) / (overhead + screen);
+			const atPrefix = shareOf(blocks.slice(0, lead).reduce((sum, text) => sum + size(text), 0));
+			const atBlock = shareOf(blocks.filter((text) => kept.has(text)).reduce((sum, text) => sum + size(text), 0));
+			const out = (step.usage?.output ?? 0) * price.output;
+			prefix += tokens * ((1 - atPrefix) * price.input + atPrefix * price.read) + out;
+			block += tokens * ((1 - atBlock) * price.input + atBlock * price.read) + out;
+			previous = blocks;
+		}
+		console.log(
+			`${run.name} | $${billed.toFixed(3)} | $${prefix.toFixed(3)} | $${block.toFixed(3)} | ${(block / prefix).toFixed(2)}`,
+		);
+	}
+}
 
 function printTasks(): void {
 	const where = (frame: Frame | undefined, pattern: RegExp): string => {

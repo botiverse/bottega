@@ -24,6 +24,12 @@ import {
 /** What a run was, so its numbers can be read against the code and the model that made them. */
 export interface Meta {
 	harness: "bottega" | "pi";
+	/**
+	 * `im`: the person sees only what is sent through the chat tool — bottega's
+	 * `chat_post`, pi's `im post`; `chat`: every reply pi writes counts as said.
+	 * bottega is always `im`: text outside `chat_post` reaches nobody there.
+	 */
+	mode: "im" | "chat";
 	provider: string;
 	model: string;
 	thinking: string;

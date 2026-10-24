@@ -63,6 +63,7 @@ const run = prepare(
 	values.out,
 	{
 		harness: "bottega",
+		mode: "im",
 		provider: values.provider,
 		model: faux ? "faux" : values.model,
 		thinking: values.thinking,
@@ -95,6 +96,28 @@ ws.data.interactive = true;
 ws.save();
 
 const cap = Number(values.steps);
+
+/**
+ * A step the provider cannot answer — a network outage — is tried again after a
+ * wait, for up to half an hour; past that the run stops rather than record
+ * tasks the agent never saw. The loop already retries a failed call a few
+ * times; this is for an outage that outlasts those.
+ */
+async function stepPatiently(): Promise<Awaited<ReturnType<typeof step>> | undefined> {
+	let waited = 0;
+	for (let wait = 30_000; ; wait = Math.min(wait * 2, 300_000)) {
+		try {
+			return await step(ws);
+		} catch (error) {
+			if (waited >= 30 * 60_000) return undefined;
+			console.error(
+				`step failed (${error instanceof Error ? error.message : String(error)}); again in ${wait / 1000} s`,
+			);
+			await new Promise((resume) => setTimeout(resume, wait));
+			waited += wait;
+		}
+	}
+}
 const started = Date.now();
 console.log(
 	`marathon on bottega · ${config.model} · context ${config.contextBudget} · screen ${ws.data.viewport.budget} · ` +
@@ -117,27 +140,33 @@ for (const [at, { day, task }] of run.tasks.entries()) {
 		ws.save();
 		interrupted = { at: steps, midWork };
 	};
+	let wrongPath = 0;
 	while (steps < cap) {
 		if (task.interrupt && !interrupted && steps + 1 >= task.interrupt.beforeStep) deliver(task.interrupt, true);
-		let report: Awaited<ReturnType<typeof step>>;
-		try {
-			report = await step(ws);
-		} catch (error) {
-			ended = `error: ${error instanceof Error ? error.message : String(error)}`;
+		const began = Date.now();
+		const report = await stepPatiently();
+		if (!report) {
+			ended = "error: no answer from the provider for 30 minutes";
 			break;
 		}
+		const ms = Date.now() - began;
 		steps += 1;
 		const u = report.usage;
 		const spent = u
 			? { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, cost: u.cost.total }
 			: noUsage();
 		addUsage(usage, spent);
+		// Words for the person written outside chat_post: they reach nobody.
+		const stray = report.text.trim().length >= 40 && !report.actions.some((action) => action.name === "chat_post");
+		if (stray) wrongPath += 1;
 		run.log("steps.jsonl", {
 			task: task.id,
 			day,
 			index: at + 1,
 			step: ws.data.step,
 			taskStep: steps,
+			ms,
+			...(stray ? { wrongPath: true } : {}),
 			calls: report.actions.map((action) => ({
 				name: action.name,
 				args: JSON.stringify(action.arguments ?? {}).slice(0, 200),
@@ -161,7 +190,11 @@ for (const [at, { day, task }] of run.tasks.entries()) {
 		.slice(heard)
 		.filter((turn) => turn.who === "agent")
 		.map((turn) => turn.text);
-	judge(run, day, at + 1, task, before, { posts, steps, ended, usage, startedAt, interrupted });
+	judge(run, day, at + 1, task, before, { posts, steps, ended, usage, startedAt, interrupted, extra: { wrongPath } });
+	if (ended.startsWith("error")) {
+		console.error(ended);
+		process.exit(1);
+	}
 }
 run.finish();
 console.log(`done in ${Math.round((Date.now() - started) / 60000)} min; session at ${ws.root}`);

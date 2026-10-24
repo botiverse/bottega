@@ -36,6 +36,7 @@ import { DEFAULT_APPS, installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace, personActs, toolsFor } from "@bottega/core/actions.ts";
 import { fauxTurnLine } from "@bottega/core/faux.ts";
 import { isFeature } from "@bottega/core/features.ts";
+import { notify } from "@bottega/core/inbox.ts";
 import { overheadTokens, systemPrompt } from "@bottega/core/prompt.ts";
 import { personSays, transcript } from "@bottega/core/roles.ts";
 import { envStore } from "@bottega/core/store.ts";
@@ -401,6 +402,11 @@ async function runOne(
 				if (event.person) {
 					await personActs(ws, call(event.person.name, event.person.arguments));
 					due.push(`the user did: ${event.person.name} ${JSON.stringify(event.person.arguments)}`);
+				}
+				if (event.notify) {
+					const { app, ...said } = event.notify;
+					notify(ws.root, app, said);
+					due.push(`${app} told the session (${said.urgency}): ${said.line}`);
 				}
 				ws.save();
 			}

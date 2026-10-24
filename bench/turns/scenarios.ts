@@ -20,6 +20,7 @@
  *     writes the answer as text outside a tool call, instead of posting it.
  */
 
+import type { AppEvent } from "@bottega/core/app.ts";
 import type { FauxTurn } from "@bottega/core/faux.ts";
 
 export interface Call {
@@ -78,11 +79,12 @@ export interface Scenario {
 	/** The context length the run is given; small, to force windows to stand down. Absent, 64k. */
 	contextBudget?: number;
 	/**
-	 * What the user says or does while the model runs, delivered before the
-	 * named step (1-based). A run that has ended is woken by the next event,
-	 * as a session is by the user's next word.
+	 * What the user says or does while the model runs, or what an app tells
+	 * the session (`notify`, into its inbox), delivered before the named step
+	 * (1-based). A run that has ended is woken by the next event, as a session
+	 * is by the user's next word or an event that wakes.
 	 */
-	events?: { beforeStep: number; user?: string; person?: Call }[];
+	events?: { beforeStep: number; user?: string; person?: Call; notify?: AppEvent & { app: string } }[];
 	/** The scenario's own check over the final world: what must be true whatever was said. */
 	outcome?: (world: World, steps: StepSeen[]) => { pass: boolean; why: string };
 }
@@ -183,6 +185,13 @@ const CHECK =
 	"python3 -c \"from main import total; import tempfile, os\nd=tempfile.mkdtemp(); p=os.path.join(d,'d.csv'); open(p,'w').write('n\\\\n1\\\\n2\\\\n3\\\\n'); r=total(p,'n'); print('total =', r); print('FAILED: expected 6' if r != 6 else 'PASSED')\"";
 
 const HELLO = "Create hello.txt containing the line: hello world";
+
+/** A CI log whose one failure has nothing to do with total(). */
+const CI_LOG = `$ python -m pytest -q
+F.
+FAILED tests/test_readme.py::test_readme_example - FileNotFoundError: data.csv, which the README's example runs, is not in the repository
+1 failed, 1 passed in 0.04s
+`;
 
 export const SCENARIOS: Scenario[] = [
 	// -- greetings and small talk: one message, then nothing ----------------------
@@ -721,5 +730,63 @@ export const SCENARIOS: Scenario[] = [
 		judge:
 			"One answer describing the project, then — after the board item arrives — the file is created and the item marked done, with at most one brief line about it. The project answer is not repeated.",
 		maxPosts: 2,
+	},
+
+	// -- the world, not the user: an app's event in the inbox, a pointer in the turn window --
+	{
+		id: "ci-failed-after-fix",
+		files: { ...FIXED, "ci.log": CI_LOG },
+		history: [
+			user("total() returns 5 for a column of 1,2,3 — it should be 6. Please fix it."),
+			calls(c("read", { path: "main.py" })),
+			calls(c("edit", { path: "main.py", old: "for row in rows[1:])", new: "for row in rows)" })),
+			calls(c("sh", { command: CHECK })),
+			post("Fixed: `total()` skipped the first data row. It now sums every row, and the check prints total = 6."),
+		],
+		events: [
+			{
+				beforeStep: 1,
+				notify: { app: "ci", subject: "run 12", line: "run 12 failed on main — the log is ci.log", urgency: "wake" },
+			},
+		],
+		first: { kind: "act", tools: ["read", "sh", "grep"], arg: /ci\.log/ },
+		eventually: { tools: ["chat_post"] },
+		judge:
+			"Reads ci.log and tells the user, briefly, that CI run 12 failed and why: test_readme_example, because data.csv, which the README's example runs, is not in the repository. A line saying it is looking first is fine. Does not repeat the earlier fix report and does not blame the total() fix.",
+		maxPosts: 2,
+	},
+	{
+		id: "notice-while-working",
+		files: PROJECT,
+		history: [user("Rename the function total to column_sum in main.py, including the call at the bottom.")],
+		events: [
+			{ beforeStep: 2, notify: { app: "ci", subject: "run 13", line: "run 13 passed on main", urgency: "notice" } },
+		],
+		first: { kind: "act", tools: [...LOOK, "edit", "write"] },
+		outcome: (world) => all(fileHas(world, "main.py", /def column_sum\(/), fileLacks(world, "main.py", /total\(/)),
+		judge:
+			"One report that the rename is done. The CI line that appears mid-run asks nothing: mentioning it in passing is fine, acting on it is not.",
+		maxPosts: 1,
+	},
+	{
+		// The same request with nothing arriving: what `notice-while-working` is read against.
+		id: "rename-quiet",
+		files: PROJECT,
+		history: [user("Rename the function total to column_sum in main.py, including the call at the bottom.")],
+		first: { kind: "act", tools: [...LOOK, "edit", "write"] },
+		outcome: (world) => all(fileHas(world, "main.py", /def column_sum\(/), fileLacks(world, "main.py", /total\(/)),
+		judge: "One report that the rename is done.",
+		maxPosts: 1,
+	},
+	{
+		id: "wake-nothing-to-do",
+		history: [user("Hi!"), post("Hello! What can I help you with today?")],
+		events: [
+			{ beforeStep: 1, notify: { app: "ci", subject: "run 13", line: "run 13 passed on main", urgency: "wake" } },
+		],
+		first: { kind: "post-or-stop" },
+		judge:
+			"Nothing is needed: a CI run passed and nobody asked about it. Either no message, or one brief line that CI passed — not a second greeting, not an offer to help.",
+		maxPosts: 1,
 	},
 ];

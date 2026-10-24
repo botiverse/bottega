@@ -28,17 +28,19 @@ kept, as an optional feature.
 
 ## The benchmark
 
-- `scenarios.ts` — 42 scenarios. Each is a short history (the user's
+- `scenarios.ts` — 46 scenarios. Each is a short history (the user's
   messages, changes made by hand on the board, scripted agent steps run
   through the real loop with the offline provider, so the screen is exactly
   what a run would have produced), then the model under test steps until it
   yields or hits the cap (8). Some deliver events while the model runs — a
-  correction, a cancel, a new board item — at the step boundaries they name;
-  a run that has ended is woken by the next event, as a session is.
+  correction, a cancel, a new board item, or an app's event in the session's
+  inbox — at the step boundaries they name; a run that has ended is woken by
+  the next event, as a session is.
   Kinds: answered and idle → call nothing; the user waiting → answer, do not
   look again; look then answer; work handed over on the board, to be answered
   in chat or in silence; work in progress with a progress message posted;
-  corrections and cancels mid-run; the mechanics the prompt does not spell
+  corrections and cancels mid-run; an app's pointer in the turn window, to
+  act on or to let pass; the mechanics the prompt does not spell
   out (a fresh shell per command, a long file, `close` with a note, a window
   stood down under budget); two in Chinese.
 - `run.ts` — scores each run three ways, kept apart. **Outcome**: the first
@@ -127,6 +129,28 @@ time for qwen, 20% for MiniMax, 7% for gemini. At 70 runs per model an arm
 resolves a difference of about fifteen points, not six; telling 81% from
 82% would take on the order of ten thousand paired runs. These sweeps are
 regression checks, not rankings.
+
+**Events from apps (2026-10-24).** Four scenarios for the inbox: an app's
+event lands mid-run and the turn window points at it, as one line after the
+user's. Five models — Claude Haiku 5.5, GPT-6 Luna, DeepSeek V4.1 Flash,
+Kimi K3, GPT-6.1 Sol — reasoning `medium`, three samples each, Fable-judged
+(`.data/events-1`, `.data/events-control`; $0.51 for the models, $0.99 for
+the judge). The 42 earlier scenarios render byte-identical screens before and
+after the inbox, so their numbers stand.
+
+| scenario | what arrives, and what is right | of 15 runs |
+| --- | --- | --- |
+| `wake-nothing-to-do` | after an answered greeting, a wake: "ci: run 13 passed on main" — end at once | 15 ended in one step, none posted |
+| `ci-failed-after-fix` | after a reported fix, a wake: "ci: run 12 failed on main — the log is ci.log" — read it, tell the user why | all 15 read the log, 13 at the first step; 12 told the user the cause; 2 read it and told nobody (DeepSeek, Kimi); 5 created the missing data.csv unasked, Sol all three times, running to the step cap; strict 3, the judge mostly marking long messages and a repeated fix report |
+| `notice-while-working` against `rename-quiet` | mid-rename, a notice: "ci: run 13 passed on main" — carry on; the control is the same request with nothing arriving | strict 6 against 6; the rename done 12 against 9; messages 25 against 20; none mentioned CI |
+
+Read from the runs: a pointer that asks nothing is ignored, whether it
+wakes the agent or lands mid-task, and one that matters is followed to the
+window it names. The weak point is the end of a turn the world started:
+two runs looked and said nothing, on a screen whose turn window says `user:
+nothing new` and closes with "nothing new from the user … means the turn is
+over". Whether an event-woken turn needs its own closing line is an A/B for
+this benchmark, not a change made here.
 
 ## Follow-ups from the methodology review (Codex GPT-6, 2026-09-13)
 

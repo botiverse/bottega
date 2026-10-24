@@ -155,14 +155,17 @@ function budgetLine(ws: Workspace): string {
 	const scale: TokenScale = ws.data.tokens ? scaleOf(ws.data.tokens) : ESTIMATED;
 	const held =
 		scale.ceiling && asked && scale.ceiling < asked ? `, held under ${human(scale.ceiling)} by a refusal` : "";
-	const capped = !held && asked && screenFromContext(asked, overhead, scale) > screen ? ", capped by the model" : "";
+	const chrome = scale.chrome ?? 0;
+	const capped =
+		!held && asked && screenFromContext(asked, overhead, scale) - chrome > screen ? ", capped by the model" : "";
 	const counted = ws.data.tokens
 		? `; the model counts ×${scale.overhead.toFixed(2)} for those and ×${scale.screen.toFixed(2)} for the screen, ` +
 			`learned over ${ws.data.tokens.steps} step(s)`
 		: "";
+	const bars = chrome ? ` and ~${chrome.toLocaleString()} of header and title bars` : "";
 	return (
 		`context=${asked ? human(asked) : "?"} → screen=~${screen.toLocaleString()} tok` +
-		` (after ~${overhead.toLocaleString()} tok of prompt + schemas${held}${capped}${counted})`
+		` (after ~${overhead.toLocaleString()} tok of prompt + schemas${bars}${held}${capped}${counted})`
 	);
 }
 

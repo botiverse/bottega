@@ -22,7 +22,9 @@
 		"test": "node --test '*.test.ts'"
 	},
 	"dependencies": {
+		"@bottega/app-agents": "workspace:*",
 		"@bottega/app-board": "workspace:*",
+		"@bottega/app-charter": "workspace:*",
 		"@bottega/app-chat": "workspace:*",
 		"@bottega/app-editor": "workspace:*",
 		"@bottega/app-files": "workspace:*",
@@ -30,8 +32,10 @@
 		"@bottega/app-notes": "workspace:*",
 		"@bottega/app-tasks": "workspace:*",
 		"@bottega/app-terminal": "workspace:*",
+		"@bottega/app-topics": "workspace:*",
 		"@bottega/channels": "workspace:*",
 		"@bottega/core": "workspace:*",
+		"@bottega/hub": "workspace:*",
 		"@bottega/ui": "workspace:*"
 	},
 	"devDependencies": {

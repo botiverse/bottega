@@ -1,0 +1,32 @@
+{
+	"name": "@bottega/app-topics",
+	"version": "0.2.0",
+	"private": true,
+	"description": "The topics app: channels the person and the agents share, over the hub",
+	"license": "Apache-2.0",
+	"author": "Richard Chien <stdrc@outlook.com>",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/botiverse/bottega.git",
+		"directory": "apps/topics"
+	},
+	"type": "module",
+	"exports": {
+		"./*": "./*"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"check": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@bottega/core": "workspace:*",
+		"@bottega/hub": "workspace:*",
+		"@bottega/channels": "workspace:*"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.5",
+		"typescript": "^7.0.2"
+	}
+}

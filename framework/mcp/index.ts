@@ -320,13 +320,18 @@ async function open(
 				const entry = watchedAt(keyOf(spec.name, workdir), params.uri);
 				if (said > (entry.update?.version ?? 0)) entry.update = { version: said, text };
 				// Read first, then said: by the time a session looks, the window can be drawn at once.
-				for (const { window, emit } of entry.shown.values()) {
-					emit({
-						subject: params.uri,
-						line: `${params.uri} changed — ${window}`,
-						refresh: [window],
-						urgency: spec.updates ?? "ambient",
-					});
+				for (const [root, { window, emit }] of entry.shown) {
+					try {
+						emit({
+							subject: params.uri,
+							line: `${params.uri} changed — ${window}`,
+							refresh: [window],
+							urgency: spec.updates ?? "ambient",
+						});
+					} catch {
+						// A session that is gone is not told again, and does not keep the rest from being told.
+						entry.shown.delete(root);
+					}
 				}
 			} catch {
 				// A resource that cannot be read now is read at the next look.

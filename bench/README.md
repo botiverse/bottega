@@ -44,9 +44,11 @@ against alternatives, and what the incremental context costs.
 Whether the screen keeps what matters on it when a session runs long — the
 question the budgets, stand-downs and window controls exist for, and the one
 short tasks never ask. An offline replay of every recorded session under
-other policies and budgets, scored against what each next step used; and a
+other policies and contexts, scored against what each next step used;
+checkpoint probes that ask a model for its next step on those screens; and a
 scripted working day driven through one session, with dependencies across
-tasks, an interruption, a rule stated once and questions about the morning.
+tasks, an interruption, a rule stated once and questions about the morning —
+through bottega and, beside it, through stock pi on a transcript.
 
 ## The host contract
 

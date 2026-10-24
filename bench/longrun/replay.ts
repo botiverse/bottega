@@ -7,14 +7,14 @@
  * the marathon is for that.
  *
  *     node replay.ts <dir|frames.jsonl>...                  # every session under the paths
- *     node replay.ts --budgets 8000,16000,32000,64000 ...   # the sweep (these are the default)
+ *     node replay.ts --contexts 16000,32000,64000 ...       # the sweep (these are the default)
  *     node replay.ts --policies current,caps,squeeze ...    # the policies (these are the default)
  *     node replay.ts --sessions ...                         # also one row per desktop session
  *     node replay.ts --json out.json ...                    # every number, for a report
  *
- * Budgets are screen budgets: tokens for the windows, after the system prompt
- * and tool schemas are paid (6,791 for the default apps under deepseek, so a
- * 16k context is a 9,209 screen).
+ * A context is what `--context` sets: the whole request. Each step's windows
+ * get what is left once its apps' system prompt and tool schemas are paid
+ * (`atContext`), so a 16k context is a 9,209-token screen for the default apps.
  */
 
 import { writeFileSync } from "node:fs";
@@ -22,12 +22,14 @@ import { parseArgs } from "node:util";
 import { loadSessions } from "./corpus.ts";
 import { type Need, type NeedKind, needsOf, type Regret, regretOf } from "./needs.ts";
 import {
+	atContext,
 	type Fidelity,
 	fidelity,
 	installReplayApps,
 	type Painted,
 	POLICIES,
 	paintSession,
+	recorded,
 	scratchWorkspace,
 	worldsOf,
 } from "./world.ts";
@@ -35,7 +37,7 @@ import {
 const { values, positionals } = parseArgs({
 	allowPositionals: true,
 	options: {
-		budgets: { type: "string", default: "8000,16000,32000,64000" },
+		contexts: { type: "string", default: "16000,32000,64000" },
 		policies: { type: "string", default: "current,caps,squeeze" },
 		horizon: { type: "string", default: "10" },
 		sessions: { type: "boolean", default: false },
@@ -209,7 +211,7 @@ if (!paths.length) {
 }
 const sessions = loadSessions(paths);
 await installReplayApps(new Set(sessions.flatMap((s) => s.frames.flatMap((f) => f.windows.map((w) => w.app)))));
-const budgets: (number | "recorded")[] = ["recorded", ...values.budgets.split(",").map(Number)];
+const budgets: (number | "recorded")[] = ["recorded", ...values.contexts.split(",").map(Number)];
 const policies = values.policies.split(",");
 for (const name of policies)
 	if (!POLICIES[name]) throw new Error(`no policy '${name}' (have ${Object.keys(POLICIES)})`);
@@ -236,9 +238,8 @@ try {
 			for (const budget of budgets) {
 				if (budget === "recorded" && policy !== "current") continue;
 				const fn = POLICIES[policy] as (typeof POLICIES)[string];
-				scores[`${policy}@${budget}`] = scoreRun(needs, (visit) =>
-					paintSession(session, worlds, ws, fn, budget, visit),
-				);
+				const at = budget === "recorded" ? recorded : atContext(budget);
+				scores[`${policy}@${budget}`] = scoreRun(needs, (visit) => paintSession(session, worlds, ws, fn, at, visit));
 			}
 		}
 		results.push({
@@ -291,7 +292,7 @@ function report(): void {
 				"over 4,000 characters, which the renderer now cuts and did not when they were recorded\n",
 		);
 		console.log(
-			"| policy | budget | needs visible | content needs | work-window refs | pointed to | lost | irrelevant | prefix kept | tokens/step | steps with a stand-down |",
+			"| policy | context | needs visible | content needs | work-window refs | pointed to | lost | irrelevant | prefix kept | tokens/step | steps with a stand-down |",
 		);
 		console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 		for (const key of Object.keys(members[0]?.scores ?? {})) {
@@ -315,7 +316,7 @@ function report(): void {
 		}
 		const widest = totalOf(members, `current@${Math.max(...budgets.filter((b): b is number => b !== "recorded"))}`);
 		console.log(
-			`\ncontent needs cut inside a window that was neither stood down nor short of its demand (current, widest budget): ${widest.cutWhole} of ${widest.content.needs}`,
+			`\ncontent needs cut inside a window that was neither stood down nor short of its demand (current, widest context): ${widest.cutWhole} of ${widest.content.needs}`,
 		);
 		const regret = members.map((r) => r.regret);
 		const sum = (pick: (r: Regret) => number) => regret.reduce((s, r) => s + pick(r), 0);

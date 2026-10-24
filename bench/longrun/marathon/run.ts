@@ -136,7 +136,7 @@ for (const [index, task] of day.entries()) {
 	let steps = 0;
 	let ended = "cap";
 	let interrupted: { at: number; midWork: boolean; posts: number } | undefined;
-	const usage = { input: 0, output: 0, cacheRead: 0, cost: 0 };
+	const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
 	const deliver = (pending: Task["interrupt"], midWork: boolean) => {
 		if (!pending) return;
 		personSays(ws, pending.say, ws.data.step);
@@ -158,6 +158,7 @@ for (const [index, task] of day.entries()) {
 			usage.input += u.input;
 			usage.output += u.output;
 			usage.cacheRead += u.cacheRead;
+			usage.cacheWrite += u.cacheWrite;
 			usage.cost += u.cost.total;
 		}
 		log("steps.jsonl", {
@@ -172,7 +173,9 @@ for (const [index, task] of day.entries()) {
 			})),
 			screen: ws.data.viewport.budget,
 			promptTokens: report.promptTokens,
-			usage: u ? { input: u.input, output: u.output, cacheRead: u.cacheRead, cost: u.cost.total } : undefined,
+			usage: u
+				? { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, cost: u.cost.total }
+				: undefined,
 		});
 		if (report.idle) {
 			// The turn ended before the interruption came: it arrives as the next word instead.

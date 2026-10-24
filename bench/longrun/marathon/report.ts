@@ -3,7 +3,7 @@
  *     node report.ts ../.runs/flash-16k ../.runs/flash-64k
  *
  * Per task: did its check pass, in how many steps, and what a step cost in
- * prompt tokens (uncached input plus cache reads: the whole request) — the
+ * prompt tokens (uncached input, cache reads and cache writes: the whole request) — the
  * curves the day exists to draw against the task index. For a task that leans
  * on an earlier one, whether that earlier fact was on the screen when the task
  * began (`seen`), only in a window's buffer (`held`), or nowhere (`gone`),
@@ -31,7 +31,7 @@ interface TaskRecord {
 	testsUntouched: boolean;
 	ended: string;
 	steps: number;
-	usage: { input: number; output: number; cacheRead: number; cost: number };
+	usage: { input: number; output: number; cacheRead: number; cacheWrite?: number; cost: number };
 }
 
 interface StepRecord {
@@ -39,7 +39,7 @@ interface StepRecord {
 	index: number;
 	step: number;
 	calls: { name: string; args: string }[];
-	usage?: { input: number; output: number; cacheRead: number; cost: number };
+	usage?: { input: number; output: number; cacheRead: number; cacheWrite?: number; cost: number };
 }
 
 function jsonl<T>(path: string): T[] {
@@ -95,7 +95,8 @@ if (!runs.length) {
 	process.exit(2);
 }
 
-const prompt = (step: StepRecord) => (step.usage ? step.usage.input + step.usage.cacheRead : 0);
+const prompt = (step: StepRecord) =>
+	step.usage ? step.usage.input + step.usage.cacheRead + (step.usage.cacheWrite ?? 0) : 0;
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const firstStep = (run: (typeof runs)[number], index: number) =>
 	Math.min(...run.steps.filter((step) => step.index === index).map((step) => step.step));

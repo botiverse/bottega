@@ -24,7 +24,16 @@ import { join, resolve } from "node:path";
 import { type AppDef, getApp, hasApp, registerApps } from "@bottega/core/app.ts";
 import "@bottega/core/turn.ts";
 import { setMinContentSource } from "@bottega/core/layout.ts";
-import { appsBlockFor, estimateTokens, lineCost, NO_ROOM, paintOrder, renderBlock } from "@bottega/core/render.ts";
+import { overheadTokens } from "@bottega/core/prompt.ts";
+import {
+	appsBlockFor,
+	estimateTokens,
+	lineCost,
+	NO_ROOM,
+	paintOrder,
+	renderBlock,
+	screenStatus,
+} from "@bottega/core/render.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { Frame, FrameWindow } from "@bottega/core/trajectory.ts";
 import {
@@ -47,7 +56,7 @@ interface Recorded {
 	body: string[];
 }
 
-const recorded = new WeakMap<WindowState, Recorded>();
+const drawn = new WeakMap<WindowState, Recorded>();
 const patched = new Set<string>();
 
 /**
@@ -59,9 +68,9 @@ function patch(app: AppDef): void {
 	if (patched.has(app.name)) return;
 	patched.add(app.name);
 	const real = { status: app.status, chrome: app.chrome, body: app.body, collapsed: app.collapsed };
-	app.status = (win, ctx) => recorded.get(win)?.holding ?? real.status?.(win, ctx) ?? "";
-	if (real.chrome) app.chrome = (win) => recorded.get(win)?.chrome ?? [];
-	if (real.body && app.name !== "editor") app.body = (win) => recorded.get(win)?.body ?? [];
+	app.status = (win, ctx) => drawn.get(win)?.holding ?? real.status?.(win, ctx) ?? "";
+	if (real.chrome) app.chrome = (win) => drawn.get(win)?.chrome ?? [];
+	if (real.body && app.name !== "editor") app.body = (win) => drawn.get(win)?.body ?? [];
 	if (real.collapsed) {
 		const own = real.collapsed;
 		app.collapsed = (win, ctx) => {
@@ -381,9 +390,38 @@ export interface Block {
 
 export interface Painted {
 	step: WorldStep;
+	/** The header, the apps and the windows, in paint order. */
 	screen: string;
+	/** The screen as a model would be sent it: with the status line under the windows, warnings left out. */
+	prompt: string;
 	tokens: number;
 	blocks: Map<string, Block>;
+}
+
+/** The screen budget a step is painted at. */
+export type Budget = (frame: Frame) => number;
+
+/** Each step at the budget it was recorded at. */
+export const recorded: Budget = (frame) => frame.viewport.budget;
+
+const overheads = new Map<string, number>();
+
+/**
+ * Each step at what a `--context` setting leaves for windows: the context, less
+ * the system prompt and tool schemas for that step's apps as the code now
+ * counts them — the same subtraction a live run makes.
+ */
+export function atContext(context: number): Budget {
+	return (frame) => {
+		const apps = frame.apps ?? [];
+		const key = apps.join(",");
+		let overhead = overheads.get(key);
+		if (overhead === undefined) {
+			overhead = overheadTokens(apps);
+			overheads.set(key, overhead);
+		}
+		return Math.max(MIN_WINDOW_BUDGET, context - overhead);
+	};
 }
 
 /** What a run of the replay keeps per window between steps: what the live workspace keeps. */
@@ -424,7 +462,7 @@ function live(world: WorldWindow, carried: Carried | undefined): WindowState {
 		// A window seen for the first time keeps the step it opened at, as `openWindow` sets it.
 		changedAt: carried?.changedAt ?? rec.changedAt,
 	};
-	recorded.set(win, { holding: rec.holding, chrome: world.chrome, body: world.body });
+	drawn.set(win, { holding: rec.holding, chrome: world.chrome, body: world.body });
 	return win;
 }
 
@@ -445,7 +483,7 @@ export function paintSession(
 	worlds: WorldStep[],
 	ws: Workspace,
 	policy: Policy,
-	budget: number | "recorded",
+	budget: Budget,
 	visit: (painted: Painted) => void,
 ): void {
 	const carried = new Map<string, Carried>();
@@ -463,7 +501,7 @@ export function paintSession(
 		ws.data.focus = world.focus;
 		ws.data.step = world.frame.step;
 		ws.data.config.apps = world.frame.apps ?? [];
-		ws.data.viewport.budget = budget === "recorded" ? world.frame.viewport.budget : budget;
+		ws.data.viewport.budget = budget(world.frame);
 		// Damage is stamped before the screen is painted, as the fresh context does:
 		// a window that changed since the last screen paints last on this one.
 		policy(ws, { lastUsed });
@@ -496,7 +534,12 @@ export function paintSession(
 			carried.set(win.id, { collapsed: Boolean(win.collapsed), block: text, changedAt: win.changedAt });
 		}
 		const screen = `${[...header(world.frame), texts.join("\n\n")].join("\n\n")}\n`;
-		visit({ step: world, screen, tokens: estimateTokens(screen), blocks });
+		// The status line as the live screen draws it, with the idle and stall
+		// warnings left out: they are read off an action history a frame does not keep.
+		ws.data.recent = [];
+		ws.data.lastChangeStep = ws.data.step;
+		const prompt = `${screen.trimEnd()}\n\n${screenStatus(ws, order, true).join("\n")}\n`;
+		visit({ step: world, screen, prompt, tokens: estimateTokens(screen), blocks });
 	}
 }
 

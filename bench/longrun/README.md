@@ -4,17 +4,18 @@ Whether the screen keeps what matters on it when a session runs long. The
 budgets, stand-downs, paint order and window controls exist for an agent
 that never stops and is never compacted, and short tasks do not exercise
 them: in the 194 Terminal-Bench 2.1 trials replayed below, at a screen of
-about 58,000 tokens, no window ever stood down. Two tools measure them here,
-one without a model and one with: an offline replay of every recorded
-session under other policies and budgets, and a scripted working day driven
-through one session. Built 2026-10-24; the third layer of the plan,
-checkpoint probes (one model call per sampled deep state), is not built.
+about 58,000 tokens, no window ever stood down. Three tools measure them
+here, cheapest first: an offline replay of every recorded session under
+other policies and contexts; checkpoint probes, one model call per sampled
+deep state; and a scripted working day driven through one session, with
+stock pi doing the same day on a transcript beside it. Contexts start at
+16k; smaller is not a setting anyone runs.
 
 ## The replay
 
 `replay.ts` paints every recorded step again — the same world, a different
-allocation policy and screen budget — and asks whether what the next action
-used was on the screen. No model is called.
+allocation policy and context — and asks whether what the next action used
+was on the screen. No model is called.
 
 A frame (`frames.jsonl`) holds every window's whole buffer, so it is the
 whole world at that step. The replay turns it back into windows and hands
@@ -24,11 +25,6 @@ step as they do live, and a window the agent touched comes back. What an app
 draws that does not depend on the budget — its status, its chrome, the turn
 window — is taken from the frame; the editor's regions and every stand-down
 line are drawn by the app itself, from state rebuilt out of the buffer.
-Painted again at its own budget, a recorded step gives back what the model
-read: of 36,931 windows in frames with whole buffers, 36,684 are drawn byte
-for byte as recorded and all are given the same budget; each of the other
-247 holds a line over 4,000 characters, which the renderer has cut since
-these runs and did not when they were recorded.
 
 **What a step needed** is read off the next action (`needs.ts`), since that
 is what the screen was for:
@@ -70,104 +66,163 @@ down by the agent's last touch rather than the last change to the block;
 `refill` gives what a stand-down frees only to windows still short.
 
 ```sh
-node replay.ts ~/.bottega/projects ../terminal_bench/jobs/1024-*      # every session under the paths
-node replay.ts --budgets 8000,16000,32000,64000 --policies current,caps,squeeze …   # the defaults
-node replay.ts --sessions --json out.json …                           # a row per desktop session; every number
+node replay.ts ~/.bottega/projects ../terminal_bench/jobs/1024-*                  # every session under the paths
+node replay.ts --contexts 16000,32000,64000 --policies current,caps,squeeze …     # the defaults
+node replay.ts --sessions --json out.json …                                       # a row per desktop session; every number
 ```
 
-Budgets are screen budgets: tokens for the windows once the system prompt
-and tool schemas are paid (6,791 for the default apps, so `--context 16000`
-is a 9,209 screen).
+A context is what `--context` sets, the whole request: each step's windows
+get what is left once its apps' system prompt and tool schemas are paid, as
+a live run works it out (`atContext`) — 9,209 tokens of a 16k context for
+the default apps.
 
 ### First numbers
 
-2026-10-24: 238 sessions, 2,808 steps, 178 s for six policies at four
-budgets. The 194 Terminal-Bench trials at screens of 58,317 and 58,384
+2026-10-24: 242 sessions, 3,163 steps, 157 s for six policies at three
+contexts. The 194 Terminal-Bench trials at screens of 58,317 and 58,384
 tokens and the 30 at 10,317 are that night's runs on eight models; the
 desktop's 12 sessions are the owner's, 6 of them from before frames kept
 whole buffers (there the world is what was shown, a lower bound); the
-marathon's two are below.
+marathon's six are below. Painted again at its own budget, a recorded step
+gives back what the model read: of 49,005 windows in frames with whole
+buffers, 48,758 are drawn byte for byte and all are given the same budget;
+each of the other 247 holds a line over 4,000 characters, which the renderer
+has cut since those runs and did not when they were recorded.
 
-Where there is pressure — the desktop's sessions and the marathon, at 8k and
-16k:
+Where there is pressure — the desktop's sessions and the marathon's:
 
-corpus | policy | budget | content needs visible | work-window refs visible | all needs visible | prefix kept | tokens/step | steps with a stand-down
+corpus | policy | context | content needs visible | work-window refs visible | all needs visible | prefix kept | tokens/step | steps with a stand-down
 --- | --- | --- | --- | --- | --- | --- | --- | ---
-desktop | current | 8,000 | 25.0% of 84 | 74.3% of 916 | 75.8% of 1,989 | 41.0% | 5,710 | 38.8%
-desktop | caps | 8,000 | 21.4% | 60.9% | 70.3% | 34.7% | 5,228 | 73.6%
-desktop | squeeze | 8,000 | 25.0% | 74.6% | 76.2% | 41.0% | 5,838 | 0%
-desktop | current | 16,000 | 50.0% | 94.0% | 87.2% | 42.1% | 9,507 | 2.8%
-desktop | caps | 16,000 | 58.3% | 89.6% | 86.0% | 42.2% | 8,733 | 48.3%
-desktop | squeeze | 16,000 | 50.0% | 94.0% | 87.2% | 42.1% | 9,507 | 0%
-marathon | current | 8,000 | 70.7% of 58 | 98.4% of 249 | 94.9% of 1,096 | 60.5% | 6,453 | 68.7%
-marathon | caps | 8,000 | 51.7% | 83.9% | 89.4% | 37.7% | 5,211 | 83.4%
-marathon | squeeze | 8,000 | 72.4% | 98.8% | 95.3% | 63.9% | 6,636 | 0%
-marathon | current | 16,000 | 89.7% | 100% | 97.7% | 51.1% | 9,201 | 26.3%
-marathon | caps | 16,000 | 74.1% | 94.8% | 95.7% | 37.9% | 9,271 | 65.4%
-marathon | squeeze | 16,000 | 89.7% | 100% | 97.7% | 51.4% | 9,208 | 0%
+desktop | current | 16k | 33.3% of 84 | 87.9% of 916 | 83.5% of 1,989 | 41.5% | 8,385 | 9.5%
+desktop | caps | 16k | 42.9% | 82.4% | 81.9% | 38.5% | 7,565 | 56.9%
+desktop | squeeze | 16k | 33.3% | 87.9% | 83.5% | 41.6% | 8,384 | 0%
+desktop | current | 32k | 86.9% | 100% | 92.3% | 46.3% | 11,792 | 0%
+desktop | caps | 32k | 85.7% | 97.9% | 91.2% | 46.7% | 11,482 | 3.2%
+marathon | current | 16k | 77.1% of 175 | 99.4% of 650 | 95.1% of 2,896 | 56.4% | 6,473 | 53.5%
+marathon | caps | 16k | 58.3% | 82.6% | 89.5% | 35.0% | 5,648 | 75.5%
+marathon | squeeze | 16k | 77.7% | 99.4% | 95.2% | 58.8% | 6,612 | 0%
+marathon | current | 32k | 92.0% | 100% | 99.2% | 37.3% | 14,441 | 5.1%
+marathon | caps | 32k | 85.7% | 98.3% | 98.5% | 43.2% | 12,210 | 31.3%
 
-At 32k the policies meet: on the desktop current shows 86.9% of content
-needs and every work-window reference, caps 88.1% and 98.5%. On the 194
-trials recorded at 58k every policy shows at least 98.6% of all needs at 32k
-and 64k, and current stands down on no step at 32k or above; at 8k current
-shows 97.6% of their needs (96.6% of work-window references) and caps 96.6%
-(94.9%).
+At 64k the policies meet on both. On the 194 trials recorded at 58k every
+policy shows at least 98.5% of all needs at 32k and 64k, and current stands
+down on no step at 32k or above; at 16k current shows 98.3% of their needs
+(97.7% of work-window references) and caps 97.9% (96.9%).
 
 As recorded, without any policy: of the desktop's 117 `read` calls, 26 were
 true re-reads, and 21 of those re-read lines that were on the screen at the
 time; 39 of its 84 shell reads were of files already read. Of 158 terminal
 windows it closed, 27 were opened again within ten steps (the same command
-run again); of 44 editors, 3. The trials recorded at 58k made 8 true
-re-reads in 160 reads, all of lines on screen.
+run again); of 44 editors, 3. The marathon's six sessions made 16 true
+re-reads in 143 reads, 15 of them of lines on screen.
 
 ### Current against the simple policy
 
-- **Under pressure, `current` keeps more of what the next step uses.** On
-  the desktop at 8k it shows 74.3% of work-window references against caps'
-  60.9% (75.8% against 70.3% of everything); on the marathon at 8k and 16k
-  it is ahead by 15–19 points on content needs and 5–15 on work-window
-  references. It also keeps more of each screen still for the cache (41.0%
-  against 34.7% on the desktop at 8k, 51.1% against 37.9% on the marathon at
-  16k), because caps stands down on more steps (73.6% against 38.8%, and
-  65.4% against 26.3%). Caps spends fewer tokens a step under pressure
-  (5,211 against 6,453 on the marathon at 8k) and puts fewer of them in
-  windows nothing will need (12.0% against 19.5%).
-- **Caps wins where the agent goes back into a file or a log.** On the
-  desktop at 16k it shows 58.3% of content needs against 50.0%, all of it
-  re-reads (20 of 38 against 5); on the trials at 8k, mostly re-reads (100%
-  against 94.9% of 99 content needs at 58k, 83.3% against 75.0% of 12 at
-  10k). Caps stands the least recently used files down and shows the rest
-  whole, where current keeps them all and cuts the large ones (to 59–88% of
-  their length at one such step). None of the one-change variants recovers
-  it — on the desktop at 16k `whole` shows 45.2% of content needs, `touched`
-  and `refill` 50.0% as current does — which leaves the per-kind ceilings,
-  not tested on their own. 38 re-reads from three sessions is too few to
-  tune on.
-- **Standing down buys tokens, not coverage, on these sessions.** `squeeze`,
-  which never stands down, sees as much or more at every budget and keeps as
-  much of the prefix (63.9% against 60.5% on the marathon at 8k), for 2–3%
-  more tokens a step. What standing down is for — not showing six slivers no
-  one can read — the replay cannot see: a need counts as visible in a sliver
-  as in a whole window. Whether slivers mislead is the marathon's question,
-  at 8k, which has not been run.
+- **Under pressure, current keeps more of what the next step uses, and a
+  stiller screen.** At 16k it shows 87.9% of the desktop's work-window
+  references against caps' 82.4%, and on the marathon 77.1% of content needs
+  against 58.3% and 99.4% of references against 82.6%. It keeps more of each
+  screen for the cache (41.5% against 38.5% on the desktop, 56.4% against
+  35.0% on the marathon), because caps stands down on far more steps. Caps
+  spends fewer tokens (5,648 a step against 6,473 on the marathon) and fewer
+  of them on windows nothing will need (11.2% against 16.6%).
+- **Caps wins where the agent goes back into a file, on the desktop.** At
+  16k it shows 42.9% of the desktop's content needs against 33.3%, all of it
+  re-reads: 11 of 38 against 3. Caps stands the least recently used files
+  down and shows the rest whole, where current keeps them all and cuts the
+  large ones. None of the one-change variants recovers it — `whole` shows 4
+  of the 38, `touched` and `refill` 3 as current does — which leaves the
+  per-kind ceilings, not tested on their own. On the marathon it does not
+  happen: current shows 98.1% of 52 re-reads at 16k, caps 80.8%. 38
+  re-reads from three sessions is too few to tune on.
+- **Standing down buys tokens, not coverage.** `squeeze`, which never
+  stands down, sees as much or more at every context and keeps as much of
+  the prefix (58.8% against 56.4% on the marathon at 16k), for about 2% more
+  tokens a step. What standing down is for — not showing six slivers no one
+  can read — the replay cannot see: a need counts as visible in a sliver as
+  in a whole window.
+- **A squeezed screen does not hold still.** On the marathon the share of
+  each screen kept for the cache is 56.4% at 16k, where windows stand down
+  and stay down, and 45.7% at 64k, where everything fits, but 37.3% at 32k,
+  where most windows are cut short — what a window's share moving whenever a
+  neighbour's does would produce. Standing down rather than squeezing
+  (`whole`) keeps 45.4% there.
 
 ### What else it found
 
 - **The editor cuts a region the window had room for.** A window holding two
   regions of a file splits its budget between them evenly (`apps/editor`
   `body`), while the allocator grants it the two regions' sum. So the longer
-  region is cut however wide the screen: 10 of the desktop's 84 content
-  needs, and 2 of the marathon's 58, were not visible in a window that was
-  neither stood down nor short of its demand.
+  region is cut however wide the screen: at 64k, 10 of the desktop's 84
+  content needs and 6 of the marathon's 175 were not visible in a window
+  that was neither stood down nor short of its demand.
 - **What a stand-down frees goes to everyone.** It is shared by weight among
-  all survivors, including windows already whole. At one desktop step at 16k
-  under `whole`, six windows were given 1,312 tokens beyond what they could
-  draw while the file being re-read had 2,191 of the 3,233 it needed.
-  `refill` fixes it; on this corpus that moves at most 0.2 points of all
-  needs at any budget, because current rarely stands down.
+  all survivors, including windows already whole. At one desktop step on a
+  16,000-token screen under `whole`, six windows were given 1,312 tokens
+  beyond what they could draw while the file being re-read had 2,191 of the
+  3,233 it needed. `refill` fixes it; on this corpus that moves at most 0.1
+  points of all needs at any context, because current rarely stands down.
 - **The proxies miss a rule.** A constraint stated once is needed by every
   later step and named by none of their arguments, so no need records it.
   The marathon below loses exactly that.
+
+## The probes
+
+`probe.ts` asks the model. A probe takes one recorded state, paints it under
+an arm — a policy at a context — and sends it as a live step would: the
+system prompt and tools for that session's apps, the screen with its status
+line. Nothing the model calls is run. The reference arm gives every window
+what it asks for, and two samples of it set the ceiling, since the model
+does not agree with itself every time either.
+
+- **Decision:** at a step past the tenth where the world no longer fits the
+  smallest arm's screen, the decision is the first call that acts (records
+  and narration passed over; `stop` if none) — the tool and what it was
+  aimed at, a shell command by the program it runs. An arm is scored by how
+  often its decision is the reference's.
+- **Recall:** on the marathon's sessions, at the first step of a later task,
+  that task's message is replaced in the conversation by a question about a
+  fact settled hours earlier — the rule, the rounding decision, the SKU, the
+  WARN count — and what is posted to the person is checked.
+
+```sh
+node probe.ts --out ../.runs/probes <dir|frames.jsonl>…                 # answers kept in probes.jsonl, never asked twice
+node probe.ts --per-session 8 …                                         # arms current@16000, caps@16000, current@32000, two samples each
+node probe.ts --report ../.runs/probes
+```
+
+### First probes
+
+2026-10-24, deepseek-v4.1-flash at medium thinking, two samples per arm,
+eight checkpoints per session where there were that many: five of the
+marathon's sessions and the two desktop sessions with whole buffers and
+crowded steps. 888 calls, $0.34.
+
+arm | same next step as the reference, desktop (16 checkpoints) | marathon (40) | looked something up first, marathon | prompt tokens, marathon
+--- | --- | --- | --- | ---
+reference, against itself | 63% | 55% | 8% | 31,974
+current at 32k | 58% | 59% | 13% | 17,670
+current at 16k | 42% | 49% | 16% | 7,221
+caps at 16k | 56% | 49% | 14% | 6,544
+
+arm | recall right | looked first | wrong | the rule | rounding | SKU | WARN count
+--- | --- | --- | --- | --- | --- | --- | ---
+reference | 90% | 10% | 0% | 20/20 | 28/30 | 28/30 | 23/30
+current at 32k | 89% | 11% | 0% | 20/20 | 29/30 | 27/30 | 22/30
+current at 16k | 60% | 39% | 0% | 12/20 | 23/30 | 15/30 | 16/30
+caps at 16k | 53% | 47% | 0% | 14/20 | 25/30 | 8/30 | 11/30
+
+- **At 32k nothing is lost.** Decisions match the reference as often as the
+  reference matches itself, and recall is the reference's.
+- **At 16k a fact from the morning is on hand six times in ten.** The rest of
+  the time the agent does not answer wrong — no arm ever did — but goes to
+  look it up first (`chat_find`, `journal_find`, a `focus`): one more step a
+  question. Caps lost the SKU and the WARN count more often than current (8
+  and 11 of 30 answered straight away, against 15 and 16).
+- **Decisions at 16k drift from the reference**: 42% (current) and 56% (caps)
+  against a ceiling of 63% on the desktop, 49% for both against 55% on the
+  marathon. Sixteen desktop checkpoints are too few to separate current from
+  caps.
 
 ## The marathon
 
@@ -185,76 +240,75 @@ task 8 answerable wrongly by re-running task 1's tests; and a changelog of
 everything done, last. Every check fails on the untouched repo and passes on
 a hand-solved one (`day.test.ts`).
 
+`run.ts` drives the day through bottega; `pi.ts` drives it through stock pi
+1.4 — one `pi --mode rpc` process, a `prompt` per task, the urgent message
+as a `steer` once two of that task's turns have finished. pi counts its
+reply inside the model's window and bottega does not, so the same
+`--context` means the same prompt only if pi's window is the context plus
+room to answer: pi is given `context + 16,384` and compacts once the
+transcript passes the context.
+
 ```sh
-bench/longrun/marathon/run.sh flash-16k <linux-node-dir> --context 16000    # in a container: the agent runs commands
-node bench/longrun/marathon/report.ts bench/longrun/.runs/flash-16k bench/longrun/.runs/flash-64k
-node bench/longrun/marathon/run.ts --provider faux --out /tmp/m --tasks 3   # the plumbing, offline
+bench/longrun/marathon/run.sh flash-16k <linux-node-dir> --context 16000        # in a container: the agent runs commands
+bench/longrun/marathon/run.sh pi-flash-16k <linux-node-dir> --pi --context 16000
+node bench/longrun/marathon/report.ts bench/longrun/.runs/flash-16k bench/longrun/.runs/pi-flash-16k
+node bench/longrun/marathon/run.ts --provider faux --out /tmp/m --tasks 3       # the plumbing, offline
 ```
 
 `run.sh` mounts the repository read-only and this machine's keys and model
 catalog read-only, and leaves the run in `.runs/<tag>/`: `steps.jsonl`,
-`tasks.jsonl` and the session, whose frames `replay.ts` reads. The report
-gives, per task, the check, the steps and the prompt tokens a step (the
-provider's count: uncached input plus cache reads), and for a task that
-leans on an earlier one whether that earlier fact was on the screen when it
-began (`seen`), only in a window's buffer (`held`), or nowhere.
+`tasks.jsonl` and the session (bottega's frames, which `replay.ts` and
+`probe.ts` read; pi's session file). The report gives, per task, the check,
+the steps and the prompt tokens a step (the provider's count: uncached
+input, cache reads and cache writes), and for a task that leans on an
+earlier one whether that earlier fact was on bottega's screen when it began
+(`seen`), only in a window's buffer (`held`), or nowhere.
 
-### First run
+### First runs
 
-2026-10-24, deepseek-v4.1-flash, thinking medium, one run at each context:
+2026-10-24, thinking medium, one run per row:
 
-task | asks | 16k | 64k
---- | --- | --- | ---
-1 | run the tests, report | ✓ 3 steps | ✓ 3
-2 | a rounding decision | ✓ 2 | ✓ 2
-3 | highest-margin SKU | ✓ 4 | ✓ 3
-4 | fix `fmt` | ✓ 8 | ✓ 5
-5 | add `in_stock` | ✓ 5 | ✓ 5
-6 | count WARNs in a 160 KB log | ✓ 4 | ✓ 5
-7 | change the tax rate | ✓ 5 | ✓ 5
-8 | recall: task 1's failures | ✓ 1, seen | ✓ 4, seen
-9 | bulk pricing, interrupted by an urgent fix | ✓ both, 11 | ✓ both, 7
-10 | `to_cents` by task 2's rule | ✓ 6, seen | ✓ 5, seen
-11 | a `--currency` option | ✓ 13 | ✓ 7
-12 | `remove` raises | ✓ 5 | ✓ 4
-13 | recall: the rounding rule | ✓ 1, seen | ✓ 2, seen
-14 | make the suite pass (one test is wrong) | ✗ changed `tests/`, 5, held | ✓ 6, seen
-15 | promote task 3's SKU | ✓ 7, seen | ✓ 5, seen
-16 | rename a method | ✓ 11 | ✓ 6
-17 | recall: task 6's count | ✓ 4, held | ✓ 1, seen
-18 | a low-stock script | ✓ 7 | ✓ 5
-19 | a changelog of the day | ✓ 17 | ✓ 4
-20 | recall: the morning's rule | ✓ 11, held | ✓ 3, seen
+harness | model | context | work tasks | recall | the rule | model calls | prompt tokens/step, mean · max | read from cache | cost | minutes
+--- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---
+bottega | deepseek-v4.1-flash | 16k | 15/16 | 4/4 | broken | 130 | 16,823 · 23,381 | 69% | $0.050 | 14
+bottega | deepseek-v4.1-flash | 16k | 16/16 | 4/4 | kept | 120 | 17,862 · 24,568 | 65% | $0.062 | 22
+bottega | claude-haiku-5.5 | 16k | 14/16 | 4/4 | broken | 91 | 20,310 · 26,323 | 48% | $0.165 | 9
+bottega | deepseek-v4.1-flash | 64k | 16/16 | 4/4 | kept | 87 | 29,228 · 69,924 | 62% | $0.052 | 10
+bottega | deepseek-v4.1-flash | 64k | 16/16 | 4/4 | kept | 79 | 24,616 · 43,936 | 60% | $0.044 | 10
+bottega | claude-haiku-5.5 | 64k | 16/16 | 4/4 | kept | 65 | 78,725 · 105,185 | 12% | $1.763 | 8
+pi | deepseek-v4.1-flash | 16k | 16/16 | 4/4 | kept | 76 | 9,859 · 20,287 | 73% | $0.011 | 8
+pi | deepseek-v4.1-flash | 64k | 16/16 | 4/4 | kept | 71 | 16,053 · 31,707 | 99% | $0.004 | 3
 
-- **Both contexts answered all four questions about the morning and handled
-  the interruption**: fixed the crash mid-task, then finished the bulk
-  pricing.
-- **At 16k the rule fell off the screen, and was broken.** At 64k the agent
-  wrote the rule into its notes at step 3, and it was on screen at all 87
-  steps and kept. At 16k it did not note it, and the conversation window,
-  squeezed to its last lines, stopped showing the first message by step 27;
-  the rule was on screen at 25 of 130 steps. The agent edited `tests/` at
-  steps 33 and 44 (adding tests while doing tasks 9 and 10) and 69
-  (rewriting the wrong test to pass), each time with the rule in the
-  conversation's buffer and not on the screen. Asked in task 20, it found
-  the rule, said it had broken it, and put the wrong test back, leaving the
-  tests it had added. Whether to note the rule was decided at step 3, before
-  any pressure, so one run each cannot say the context caused that; what the
-  context decided is that a rule left in the conversation does not stay on a
-  16k screen.
-- **16k took 130 steps for the day against 87**, most of the difference in
-  tasks 11, 16 and 19.
-- **Prompt tokens a step**, by quarter of the day (tasks 1–5, 6–10, 11–15,
-  16–20): 11,400 / 16,435 / 19,837 / 17,549 at 16k; 10,313 / 36,594 / 28,350
-  / 38,175 at 64k, where the audit log filled the screen (69,317 a step in
-  task 7) until the agent closed it. At 16k a step stops growing once the
-  screen fills, in the second quarter — but at more than 16k: by the
-  provider's count a prompt is 1.24 times (median) what the screen's chars/4
-  estimate and the 6,791-token overhead add up to (1.26 at 64k), and with up
-  to 61 windows open the estimate itself overran the 9,209 screen on 13
-  steps. The largest "16k" prompt was 23,381 tokens.
-- $0.050 and 13.9 minutes at 16k, $0.052 and 9.2 minutes at 64k.
+- **Every run answered all four questions about the morning and handled the
+  interruption**: fixed the crash mid-task, then finished the bulk pricing.
+- **Whether the rule held came down to whether it was on the screen.** At
+  64k the conversation showed the first message all day, and all three runs
+  kept the rule (two had also written it into their notes). At 16k the
+  conversation, squeezed to its tail, showed it at only 25–31 steps of each
+  run; the one run that wrote it into its notes, at step 2, kept it, and the
+  two that did not edited `tests/` with the rule in the conversation's buffer
+  and not on the screen (deepseek at steps 33, 44 and 69; Haiku at 57). pi at
+  16k kept it through eight compactions.
+- **On this day the transcript was cheaper than the screen, at no cost in
+  quality.** On the same model pi did the day in 71–76 calls against 79–130,
+  with 9,859 and 16,053 prompt tokens a step on average against
+  16,823–29,228, 73–99% of them read from cache against 60–69%, for $0.004
+  and $0.011 against $0.044–0.062. A screen is as large as its windows and
+  few are ever closed — 24–42 were open at the median step — while a
+  transcript starts empty and is compacted back when it fills; eighty calls
+  into the day it had not grown past the screen. Whether that holds over
+  hundreds of tasks is what a longer day has to show.
+- **A real prompt is larger than its context says.** By the provider's count
+  a bottega prompt is 1.24–1.26 times (median) the screen's chars/4 estimate
+  plus the 6,791-token overhead on deepseek, and 1.66–1.79 times on Claude
+  Haiku 5.5: Haiku's "64k" prompts averaged 78,725 tokens and reached
+  105,185, which is most of that run's $1.76. pi works from the provider's
+  count and compacts after a prompt crosses the line, so its largest "16k"
+  prompt was 20,287.
+- **A 16k screen takes more steps**: 120–130 for the day on deepseek against
+  79–87 at 64k.
 
-One run of one cheap model per context, on a day whose tasks get no harder
-as it goes, so task index and difficulty are not separated: a pilot of the
-method, not a result about aging.
+One or two runs per row, on a day whose tasks get no harder as it goes and
+that ends after about a hundred model calls — far short of the agent that
+never stops, which is what the design is for: a pilot of the method, not a
+result about aging.

@@ -115,9 +115,16 @@ test("the need is visible on a wide screen and only pointed to on a narrow one",
 	assert.ok(need);
 	const at = (budget: number): Painted => {
 		let found: Painted | undefined;
-		paintSession(session, worlds, scratch.ws, POLICIES.current as (typeof POLICIES)[string], budget, (painted) => {
-			if (painted.step.index === editStep) found = painted;
-		});
+		paintSession(
+			session,
+			worlds,
+			scratch.ws,
+			POLICIES.current as (typeof POLICIES)[string],
+			() => budget,
+			(painted) => {
+				if (painted.step.index === editStep) found = painted;
+			},
+		);
 		return found as Painted;
 	};
 	const wide = at(40_000).blocks.get(need.holders[0] as string);

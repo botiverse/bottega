@@ -39,6 +39,15 @@ The paint order and the context strategy, replayed offline over every
 recorded session and then run live. Where the renderer's order stands
 against alternatives, and what the incremental context costs.
 
+## longrun
+
+Whether the screen keeps what matters on it when a session runs long — the
+question the budgets, stand-downs and window controls exist for, and the one
+short tasks never ask. An offline replay of every recorded session under
+other policies and budgets, scored against what each next step used; and a
+scripted working day driven through one session, with dependencies across
+tasks, an interruption, a rule stated once and questions about the morning.
+
 ## The host contract
 
 A benchmark drives a host through four environment variables and reads

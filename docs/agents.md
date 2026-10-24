@@ -144,13 +144,39 @@ inbox is still where it lands.
 
 ## The desktop
 
-The rail lists a project's agents and topics instead of its chats. An agent's
-row says whether it is working and whether it is waiting for the person; it
-opens the agent's chat and its screen, as a chat opens now. A topic's row
-opens the channel, where the person writes as themself. *Needs you* gathers,
-across every agent, what is addressed to the person and unanswered: an
-agent's last message in its chat, a mention of `@user`, a chain stopped at
-its hop limit.
+The rail lists a project's agents, its topics and its plain chats, under a
+*needs you* entry that counts what is waiting for the person. An agent's row
+says what it is for, whether it is working, and whether it is waiting for
+the person; it opens as a chat opens now — the person's screen holds the
+board, whose items name their owners, and the agent's chat, and the agent's
+screen beside it shows what that agent sees, its charter first. A topic's row
+opens the channel, where the person writes as themself, and the composer says
+whom the message will wake before it is sent. *Needs you* gathers, across
+every agent, what is addressed to the person and unread: an agent's last
+message in its chat, a mention of `@user`, a chain stopped at its hop limit —
+which the person may read, or let go on. Starting an agent asks for a name
+and a charter; its model is chosen as a new chat's is.
+
+## How it is measured
+
+Each piece has the number it must move before it is kept.
+
+- **The charter**: standing rules kept over a long run. On the marathon
+  (`bench/longrun`) at a 16k context a rule stated in the opening message is
+  broken once that message falls off the conversation window; the same day,
+  with the rule in the agent's charter instead, it must be kept in every run,
+  with no task lost.
+- **Agents and topics**: a multi-agent scenario set — a handoff, routing a
+  request to the agent that owns its matter, two agents near the same work,
+  a decision only the person can make — run two ways: one agent doing
+  everything, every request in its own chat and every matter on one screen;
+  and an agent per matter, talking in topics. Scored as `bench/turns` scores:
+  the outcome over the final world, a judge on what the person was told, and
+  economy — model calls, cost, and agents woken for nothing. Kept if the
+  agents pass more scenarios than the one agent, or as many for less, on two
+  inexpensive models.
+- **The desktop**: anything a person sees is shown to the owner first, as a
+  mockup, and built only once approved.
 
 ## What exists
 
@@ -159,4 +185,4 @@ the three stops above, bottega's crew, and `bottega agents` and `bottega
 topics` — start agents, run them, and talk to them in topics from the
 command line. Not yet: owners and claims on the board, and the desktop's
 rail and *needs you*; until then the person stops a crew by stopping the
-process that runs it.
+process that runs it. Nothing above has been measured yet.

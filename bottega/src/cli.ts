@@ -7,8 +7,9 @@
  * `solve` creates a workspace, posts the task and steps until the agent stops
  * calling things. Everything else is instrumentation: `render` prints the exact
  * prompt the model will get, `budget` prices every window, `trace` and `replay`
- * read what a run left behind, and `wm` lets a person drive the workspace by
- * hand. The person's front end is the desktop.
+ * read what a run left behind, `wm` lets a person drive the workspace by
+ * hand, and `notify` is how a script tells a session something happened. The
+ * person's front end is the desktop.
  */
 
 import { spawnSync } from "node:child_process";
@@ -17,7 +18,8 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type ParseArgsConfig, parseArgs } from "node:util";
 import { applyAction, openWindow, toolsFor } from "@bottega/core/actions.ts";
-import { ctxOf, type JsonObject } from "@bottega/core/app.ts";
+import { ctxOf, type JsonObject, type Urgency } from "@bottega/core/app.ts";
+import { notify } from "@bottega/core/inbox.ts";
 import { overheadTokens, systemPrompt } from "@bottega/core/prompt.ts";
 import { summarize, traceMeta, writeResult } from "@bottega/core/record.ts";
 import { composited, costs, estimateTokens, paintOrder, renderWorkspace, slice } from "@bottega/core/render.ts";
@@ -57,6 +59,7 @@ await installApps();
 const store = bottegaStore();
 
 const ORDERS = ["stable", "spatial"] as const;
+const URGENCIES = ["ambient", "notice", "wake"] as const satisfies readonly Urgency[];
 
 class UsageError extends Error {}
 
@@ -551,6 +554,45 @@ const COMMANDS: Record<string, Command> = {
 		},
 	},
 
+	notify: {
+		summary: "tell a session something happened: a line on its screen, windows drawn again, a turn",
+		usage:
+			'bottega notify <session> "<line>" [--app name] [--subject s] [--urgency ambient|notice|wake] ' +
+			"[--refresh w3,w7] [--from who] [--id id]",
+		options: {
+			app: { type: "string" },
+			subject: { type: "string" },
+			urgency: { type: "string" },
+			refresh: { type: "string" },
+			from: { type: "string" },
+			id: { type: "string" },
+			text: { type: "string" },
+			file: { type: "string" },
+		},
+		run(values, positionals) {
+			const ws = requireWorkspace(positionals);
+			const line = readText(values, positionals.slice(1).join(" ") || undefined).trim();
+			if (!line) throw new UsageError('say what happened: bottega notify <session> "<line>"');
+			// Signed `notify` unless it says who it is, and one subject per sender
+			// unless it says otherwise, so a script's latest word replaces its last.
+			const app = str(values, "app") ?? "notify";
+			const urgency = choice(values, "urgency", URGENCIES, "notice");
+			const refresh = str(values, "refresh")
+				?.split(",")
+				.map((id) => id.trim())
+				.filter(Boolean);
+			notify(ws.root, app, {
+				subject: str(values, "subject") ?? app,
+				line,
+				urgency,
+				...(refresh?.length ? { refresh } : {}),
+				...(str(values, "from") ? { from: str(values, "from") } : {}),
+				...(str(values, "id") ? { id: str(values, "id") } : {}),
+			});
+			console.log(`${ws.name} ← ${app}: ${line} (${urgency})`);
+		},
+	},
+
 	script: {
 		summary: "queue one scripted turn for the offline `faux` provider",
 		usage: "bottega script <workspace> '<think:/text:/action: lines>'",
@@ -720,6 +762,7 @@ const GROUPS: [string, string[]][] = [
 	["running it in batch", ["solve"]],
 	["looking inside", ["render", "windows", "budget", "wm", "set", "script"]],
 	["what a run left behind", ["trace", "replay"]],
+	["from outside", ["notify"]],
 	["apps on this machine", ["app"]],
 ];
 

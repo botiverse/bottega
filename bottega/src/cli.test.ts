@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -78,4 +78,29 @@ test("solve leaves the marker line and the result file a bench reads", () => {
 	const trace = readFileSync(join(traceDir, "trace.jsonl"), "utf8").trim().split("\n");
 	assert.equal(trace.length, 1);
 	assert.equal(JSON.parse(trace[0] as string).step, 1);
+});
+
+test("notify reaches a session from outside it, and the session's screen points at it", () => {
+	const home = mkdtempSync(join(tmpdir(), "bottega-home-"));
+	// Real, because a session is found from the directory a command runs in, as the system names it.
+	const workdir = realpathSync(mkdtempSync(join(tmpdir(), "bottega-work-")));
+	const env = { ...process.env, BOTTEGA_HOME: home };
+	const cli = (...args: string[]) =>
+		spawnSync(process.execPath, [join(import.meta.dirname, "cli.ts"), ...args], {
+			encoding: "utf8",
+			env,
+			cwd: workdir,
+		});
+
+	const solved = cli("solve", "--provider", "faux", "--model", "faux", "--steps", "1", "--workdir", workdir, "--", "x");
+	assert.equal(solved.status, 0, solved.stderr);
+	const project = readdirSync(join(home, "projects")).map((slug) => join(home, "projects", slug))[0] as string;
+	const session = readdirSync(project).find((entry) => existsSync(join(project, entry, "workspace.json")));
+	assert.ok(session, "solve left no session");
+
+	const told = cli("notify", session, "run 4812 failed — `sh gh run view 4812`", "--app", "ci", "--urgency", "wake");
+	assert.equal(told.status, 0, told.stderr);
+	assert.match(told.stdout, /← ci: run 4812 failed .* \(wake\)/);
+	assert.match(cli("render", session).stdout, /\nci: run 4812 failed — `sh gh run view 4812`\nyou/);
+	assert.equal(cli("notify", session, "x", "--urgency", "loud").status, 2, "an urgency it does not know is refused");
 });

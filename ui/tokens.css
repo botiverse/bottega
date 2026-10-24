@@ -20,6 +20,9 @@
 	--focus: #7f6552;
 	/* What the page uses to say "this one": a ring, a fill, a tint. */
 	--accent: #6d5747;
+	/* Where the keyboard is. The accent, at 5.8:1 or more on every background
+	   in both themes. */
+	--ring: var(--accent);
 	/* An app's hue, drawn as text, keeps its hue and has its lightness held in
 	   this range, so every app's name reads at 4.5:1 on the panel. */
 	--hue-text-lo: 0;

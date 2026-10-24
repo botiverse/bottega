@@ -12,6 +12,14 @@ button {
 	padding: 0;
 }
 
+/* One ring for whatever the keyboard reaches, in the page's colour rather than
+   the system accent the platform draws with. A component that shows its
+   focus another way says so where it is drawn. */
+:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+
 /* Chrome is drawn, not written: a control that sits there all day is an icon,
    and the words are kept for the buttons that commit to something. */
 .icon {
@@ -176,10 +184,8 @@ button {
 	min-width: 0;
 	text-align: left;
 }
-.control:focus,
-.control:focus-visible,
+/* Open, a select says so in its edge; focused, a field has the ring. */
 .control[data-popup-open] {
-	outline: none;
 	border-color: var(--accent);
 }
 .control::placeholder {
@@ -415,10 +421,6 @@ textarea.control {
 	stroke-width: 2;
 	stroke-linecap: round;
 	stroke-linejoin: round;
-}
-.chip-box:focus-visible {
-	outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-	outline-offset: 1px;
 }
 
 /* A tag: a small word in a pill, beside the thing it is about. */

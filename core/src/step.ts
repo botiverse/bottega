@@ -208,6 +208,13 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 			counted: usage.input + usage.cacheRead + usage.cacheWrite,
 		});
 	}
+	// What of a screen sent whole no window was budgeted for: the next screen is
+	// handed that much less. Under an incremental context the messages are not
+	// one screen, and the last whole one stands.
+	if (ws.data.tokens && contextOf(ws).mode === "fresh") {
+		const windows = frame.windows.reduce((sum, win) => sum + (win.onScreen ? win.tokens : 0), 0);
+		ws.data.tokens = { ...ws.data.tokens, chrome: Math.max(0, begun.total - windows) };
+	}
 	ws.save();
 	if (usage) ws.recordUsage(usage);
 	const reusablePrefixTokens = begun.reused;

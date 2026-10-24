@@ -16,7 +16,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { DEFAULT_APPS, installStandardApps } from "@bottega/apps/index.ts";
 import { toolsFor } from "@bottega/core/actions.ts";
-import { STALL_STOP } from "@bottega/core/render.ts";
+import { overheadTokens } from "@bottega/core/prompt.ts";
+import { estimateTokens, STALL_STOP } from "@bottega/core/render.ts";
+import { counted } from "@bottega/core/tokens.ts";
+import { familyRatios } from "@bottega/host/tokens.ts";
 import extension from "./bottega.ts";
 
 installStandardApps();
@@ -456,4 +459,45 @@ test("an agent repeating one call with one result is stopped, the way bottega st
 	const stopped = await result(fake, ctx);
 	assert.match(stopped.outcome, new RegExp(`^looping: ls\\(.*×${STALL_STOP}$`));
 	assert.equal(stopped.steps, STALL_STOP);
+});
+
+test("the screen is the context in the tokens pi's model counts, and each turn's count resizes it", async () => {
+	const fake = fakePi();
+	extension(fake.pi as never);
+	const model = {
+		provider: "openrouter",
+		id: "anthropic/claude-haiku-5.5",
+		contextWindow: 1_000_000,
+		maxTokens: 32_000,
+	};
+	const ctx = {
+		...fakeCtx(mkdtempSync(join(tmpdir(), "bottega-work-"))),
+		model,
+		sessionManager: { getSessionId: () => "counting" },
+	};
+	const budget = () => Number(/screen \d+\/(\d+)/.exec(ctx.status.at(-1) ?? "")?.[1]);
+	process.env.BOTTEGA_CONTEXT = "32000";
+	try {
+		await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
+		const overhead = overheadTokens(DEFAULT_APPS);
+		const claude = familyRatios("openrouter/anthropic/claude-haiku-5.5");
+		const first = budget();
+		assert.ok(Math.abs(counted(claude, overhead, first) - 32_000) <= 2, `a 32k context bought a ${first}-token screen`);
+
+		// The provider counts twice what the estimate does, and says so in the turn's usage.
+		await fake.handlers.get("before_agent_start")?.(
+			{ type: "before_agent_start", messageType: "user", prompt: "go", systemPrompt: "pi's own" },
+			ctx,
+		);
+		const sent = textOf(await content(fake, ctx));
+		const twice = 2 * (overhead + estimateTokens(sent));
+		const usage = { input: twice, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: twice, cost: { total: 0 } };
+		await fake.handlers.get("turn_end")?.(
+			{ type: "turn_end", message: { role: "assistant", content: [{ type: "text", text: "" }], usage } },
+			ctx,
+		);
+		assert.ok(budget() < first * 0.9, `counted at twice the estimate, the screen went from ${first} to ${budget()}`);
+	} finally {
+		delete process.env.BOTTEGA_CONTEXT;
+	}
 });

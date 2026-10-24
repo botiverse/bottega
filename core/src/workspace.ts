@@ -148,9 +148,11 @@ export function screenBudget(
 	const context = scale.ceiling ? Math.min(asked, scale.ceiling) : asked;
 	const policy = screenFromContext(context, overheadTokens, scale);
 	const affordable = affordableScreen(run.model, overheadTokens, scale);
-	if (affordable) return Math.min(policy, affordable);
 	const reserve = Math.min(UNKNOWN_MODEL_RESERVE, Math.floor(context * 0.25));
-	return screenFromContext(context - reserve, overheadTokens, scale);
+	const screen = affordable
+		? Math.min(policy, affordable)
+		: screenFromContext(context - reserve, overheadTokens, scale);
+	return Math.max(MIN_WINDOW_BUDGET, screen - (scale.chrome ?? 0));
 }
 
 /** Window content a screen shows when nothing has worked out a real budget. */

@@ -34,10 +34,17 @@ export interface TokenRatios {
 	screen: number;
 }
 
-/** What a budget is converted by: the ratios, and a ceiling the provider has set by refusing. */
+/** What a budget is converted by: the ratios, a ceiling the provider has set by refusing, and the screen's chrome. */
 export interface TokenScale extends TokenRatios {
 	/** The most the provider will take, in its own tokens, learned from a request it refused. */
 	ceiling?: number;
+	/**
+	 * Estimated tokens of the screen that no window's budget pays for: the
+	 * header, the apps block, a title bar per window. The allocator shares out
+	 * window content only, so this comes off what it is handed. 880 of a 6,471
+	 * screen with 43 windows open (2026-10-24), and growing with every window.
+	 */
+	chrome?: number;
 }
 
 /** A session's evidence of how its model counts. Kept in the workspace, so a session reopened resumes it. */
@@ -55,6 +62,8 @@ export interface TokenCount {
 	/** Steps observed. */
 	steps: number;
 	ceiling?: number;
+	/** The chrome of the last screen sent whole. */
+	chrome?: number;
 }
 
 /** The estimate taken at its word: what a budget means with nothing learned. */
@@ -120,7 +129,11 @@ export function scaleOf(count: TokenCount): TokenScale {
 	// Only a provider reporting nonsense for several steps running could get
 	// here, and then the prior is a better guess than a negative token.
 	const ratios = overhead > 0.2 && screen > 0.2 && overhead < 5 && screen < 5 ? { overhead, screen } : count.prior;
-	return count.ceiling ? { ...ratios, ceiling: count.ceiling } : ratios;
+	return {
+		...ratios,
+		...(count.ceiling ? { ceiling: count.ceiling } : {}),
+		...(count.chrome ? { chrome: count.chrome } : {}),
+	};
 }
 
 /** What the provider will count for a request of these estimated parts. */

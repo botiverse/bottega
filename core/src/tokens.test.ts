@@ -100,6 +100,13 @@ describe("the screen budget in the model's tokens", () => {
 		assert.ok(counted(CLAUDE, OVERHEAD, screen) <= 200_000 - 32_000);
 	});
 
+	test("the screen's chrome, which no window's budget pays for, comes off what the windows are handed", () => {
+		const bare = screenBudget({ contextBudget: 64_000, model, tokens: CLAUDE }, OVERHEAD);
+		const chromed = screenBudget({ contextBudget: 64_000, model, tokens: { ...CLAUDE, chrome: 880 } }, OVERHEAD);
+		assert.equal(chromed, bare - 880);
+		assert.ok(counted(CLAUDE, OVERHEAD, chromed + 880) <= 64_000);
+	});
+
 	test("a request the provider refused is a ceiling the session keeps", () => {
 		const count = refused(startCount("acme/model", CLAUDE), OVERHEAD, 60_000, 16_000);
 		const scale = scaleOf(count);
@@ -158,11 +165,12 @@ describe("a step", () => {
 		// One equation cannot say which part was undercounted, only by how much.
 		const scale = scaleOf(ws.data.tokens as TokenCount);
 		near(counted(scale, overhead, screen), counted(CLAUDE, overhead, screen), 0.01, "the request it was taught");
-		assert.equal(
-			ws.frames<Frame>().at(-1)?.usage?.cacheWrite,
-			written,
-			"the frame dropped what was written to the cache",
-		);
+		const frame = ws.frames<Frame>().at(-1);
+		assert.equal(frame?.usage?.cacheWrite, written, "the frame dropped what was written to the cache");
+		// The header and the title bars, which the next screen's windows are handed less by.
+		const bodies = frame?.windows.reduce((sum, win) => sum + (win.onScreen ? win.tokens : 0), 0) ?? 0;
+		assert.equal(ws.data.tokens?.chrome, screen - bodies);
+		assert.ok((ws.data.tokens?.chrome ?? 0) > 0);
 	});
 
 	test("teaches nothing to a session that is not counting", async () => {

@@ -471,14 +471,33 @@ function scrollWindow(ws: Workspace, win: WindowState, by: number | undefined, t
 	return `${win.id} scrolled (offset ${win.scroll})`;
 }
 
+/**
+ * The names a `target` holds: one, or a list. A list sometimes arrives written
+ * out as a string, `'["w8", "w10"]'` — DeepSeek V4.1 Flash did that in 20 of
+ * its 26 closes in one marathon day at 16k, and every one was refused as a
+ * single name nothing was called, then sent again. A string that is a JSON
+ * list of names is that list.
+ */
+function namesOf(given: unknown): string[] {
+	let list: unknown[] = Array.isArray(given) ? given : [given];
+	if (typeof given === "string" && given.trim().startsWith("[")) {
+		try {
+			const parsed: unknown = JSON.parse(given);
+			if (Array.isArray(parsed)) list = parsed;
+		} catch {
+			// Not a list after all: a name that starts with a bracket.
+		}
+	}
+	return list.map((name) => String(name ?? "").trim()).filter(Boolean);
+}
+
 /** What `close` says of a locked window it was asked for. */
 export const KEPT_LOCKED = "cannot be closed and was kept";
 
 async function closeWindows(ws: Workspace, args: Record<string, unknown>, actor: Actor): Promise<string> {
 	// A list, or one name; never a name that gets split, because a filename may
 	// contain a space. Splitting is a parser, and a parser here closes the wrong file.
-	const given = args.target ?? args.window;
-	const named = (Array.isArray(given) ? given : [given]).map((name) => String(name ?? "").trim()).filter(Boolean);
+	const named = namesOf(args.target ?? args.window);
 	if (!named.length) throw new Error("close needs a target: a window id, what a window is showing, or an app name");
 	const raw = named.join(", ");
 

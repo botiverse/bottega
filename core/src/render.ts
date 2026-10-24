@@ -84,8 +84,16 @@ function chromeOf(win: WindowState, ctx: Ctx): string[] {
 }
 
 export function slice(win: WindowState, ctx: Ctx): Slice {
+	return sliceUnder(win, chromeOf(win, ctx));
+}
+
+/**
+ * The slice a window shows under these fixed lines. For an app whose chrome
+ * depends on what the content leaves out of sight, so it can ask before
+ * deciding what to draw.
+ */
+export function sliceUnder(win: WindowState, chrome: string[]): Slice {
 	const total = win.lines.length;
-	const chrome = chromeOf(win, ctx);
 	const overhead = chrome.reduce((sum, line) => sum + lineCost(line), 0) + TITLE_BAR_ALLOWANCE;
 	const budget = Math.max(MIN_CONTENT_TOKENS, win.budget - overhead);
 

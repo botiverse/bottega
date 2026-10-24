@@ -1,0 +1,207 @@
+/** The inbox: what the world did while the agent was not looking.
+ *
+ * A session used to move only when the person typed a line or acted on a
+ * panel. An event is how anything else says "look" — a server whose resource
+ * changed, a CI run that failed, a script — and it keeps the screen's rule: an
+ * event changes *when* the agent looks, never *what* it sees. It may have
+ * windows drawn again from their state before the next step, leave one
+ * pointer line in the turn window, and wake an idle session. Content never
+ * rides in it; the window it points at holds that.
+ *
+ * The inbox is a file, `inbox.jsonl` beside the session, appended to by
+ * whoever has something to say, in this process or another (`bottega
+ * notify`). A record is one short line written in one call, which an append
+ * keeps whole, so writers take no lock. The workspace keeps two offsets into
+ * it: how far it has been settled — its windows drawn again — and how far the
+ * agent has seen, meaning a step was taken from a screen that showed it. The
+ * person's own acts arrive here too, so the turn window reads one record of
+ * everything that happened since the agent's last step.
+ */
+
+import { appendFileSync, closeSync, existsSync, type FSWatcher, openSync, readSync, statSync, watch } from "node:fs";
+import { join } from "node:path";
+import { type AppEvent, ctxOf, getApp } from "./app.ts";
+import type { Workspace } from "./workspace.ts";
+
+const FILE = "inbox.jsonl";
+/** The longest a field is kept: a record stays one short write. */
+const FIELD_LIMIT = 1000;
+const REFRESH_LIMIT = 20;
+/** Ids remembered after they are seen, to know the same event said again. */
+const IDS_KEPT = 200;
+
+/** An event as the inbox keeps it: which app said it, and when (epoch ms). */
+export interface Arrival extends AppEvent {
+	app: string;
+	at: number;
+}
+
+/** The workspace's place in its inbox, in bytes. */
+export interface InboxState {
+	/** Everything before this has had its windows drawn again. */
+	settled: number;
+	/** Everything before this was on a screen the agent took a step from. */
+	seen: number;
+	/** Ids of events already seen, newest last. */
+	ids?: string[];
+}
+
+/** In-process listeners, by session directory: a notification wakes a session here without waiting on the file system. */
+const listeners = new Map<string, Set<() => void>>();
+
+const cut = (text: string) => text.replace(/\s*\n\s*/g, " ").slice(0, FIELD_LIMIT);
+
+/**
+ * Tell a session something happened. `root` is the session's directory, so a
+ * process that has only its name can say it, and `app` signs it.
+ */
+export function notify(root: string, app: string, event: AppEvent): void {
+	const record: Arrival = {
+		app: cut(app),
+		at: Date.now(),
+		subject: cut(event.subject),
+		line: cut(event.line),
+		urgency: event.urgency,
+		...(event.refresh?.length ? { refresh: event.refresh.slice(0, REFRESH_LIMIT).map(cut) } : {}),
+		...(event.from ? { from: cut(event.from) } : {}),
+		...(event.id ? { id: cut(event.id) } : {}),
+	};
+	appendFileSync(join(root, FILE), `${JSON.stringify(record)}\n`);
+	for (const heard of listeners.get(root) ?? []) heard();
+}
+
+/**
+ * Be told when something lands in a session's inbox, from this process or
+ * another. Returns the way to stop listening. The listener is a doorbell: it
+ * says that something came, and the inbox says what.
+ */
+export function listen(root: string, heard: () => void): () => void {
+	const mine = listeners.get(root) ?? new Set();
+	mine.add(heard);
+	listeners.set(root, mine);
+	let watcher: FSWatcher | undefined;
+	try {
+		watcher = watch(root, (_kind, name) => {
+			if (!name || name === FILE) heard();
+		});
+		watcher.on("error", () => {});
+	} catch {
+		// A directory that cannot be watched still hears this process.
+	}
+	return () => {
+		mine.delete(heard);
+		if (!mine.size) listeners.delete(root);
+		watcher?.close();
+	};
+}
+
+/** Whole records from byte `from` on, each with where it starts, and where the last one ends. */
+function readFrom(root: string, from: number): { records: { at: number; arrival: Arrival }[]; end: number } {
+	const path = join(root, FILE);
+	if (!existsSync(path)) return { records: [], end: from };
+	const size = statSync(path).size;
+	if (size <= from) return { records: [], end: from };
+	const buffer = Buffer.alloc(size - from);
+	const fd = openSync(path, "r");
+	try {
+		readSync(fd, buffer, 0, buffer.length, from);
+	} finally {
+		closeSync(fd);
+	}
+	const records: { at: number; arrival: Arrival }[] = [];
+	let offset = from;
+	let start = 0;
+	for (let newline = buffer.indexOf(10); newline >= 0; newline = buffer.indexOf(10, start)) {
+		const line = buffer.subarray(start, newline).toString("utf8");
+		try {
+			const arrival = JSON.parse(line) as Arrival;
+			if (typeof arrival.app === "string" && typeof arrival.line === "string") records.push({ at: offset, arrival });
+		} catch {
+			// Not a record: skipped, and the rest still read.
+		}
+		offset += newline - start + 1;
+		start = newline + 1;
+	}
+	// A line still being written has no newline yet, and is read next time.
+	return { records, end: offset };
+}
+
+function stateOf(ws: Workspace): InboxState {
+	ws.data.inbox ??= { settled: 0, seen: 0 };
+	return ws.data.inbox;
+}
+
+/** Events from byte `from` on, less any whose id was already said — read from what was seen, so those ids are known. */
+function arrivals(ws: Workspace, from: number): { events: Arrival[]; end: number } {
+	const state = stateOf(ws);
+	const { records, end } = readFrom(ws.root, state.seen);
+	const known = new Set(state.ids ?? []);
+	const events: Arrival[] = [];
+	for (const { at, arrival } of records) {
+		if (arrival.id) {
+			if (known.has(arrival.id)) continue;
+			known.add(arrival.id);
+		}
+		if (at >= from) events.push(arrival);
+	}
+	return { events, end: Math.max(end, from) };
+}
+
+/**
+ * Bring the screen up to date with what arrived: every window an event named
+ * is drawn again by its app, once, with the events that named it. Called at
+ * the start of a step, before the screen is drawn. Returns where the inbox
+ * ended, which the step marks as seen once it is taken.
+ */
+export function settle(ws: Workspace): number {
+	const state = stateOf(ws);
+	const { events, end } = arrivals(ws, state.settled);
+	const named = new Map<string, AppEvent[]>();
+	for (const event of events) {
+		for (const id of event.refresh ?? []) named.set(id, [...(named.get(id) ?? []), event]);
+	}
+	for (const [id, said] of named) {
+		const win = ws.windows.find((entry) => entry.id === id);
+		if (!win) continue;
+		try {
+			const app = getApp(win.app);
+			app.redraw?.(win, said, ctxOf(ws, "agent", app));
+		} catch {
+			// A window that cannot be drawn again keeps what it had; the pointer still stands.
+		}
+	}
+	state.settled = end;
+	return end;
+}
+
+/** A step was taken from a screen that showed everything before `mark`. */
+export function seen(ws: Workspace, mark: number): void {
+	const state = stateOf(ws);
+	if (mark <= state.seen) return;
+	const ids = state.ids ?? [];
+	const known = new Set(ids);
+	for (const { at, arrival } of readFrom(ws.root, state.seen).records) {
+		// What came after the mark was not on that screen, and is still news.
+		if (at >= mark) break;
+		if (arrival.id && !known.has(arrival.id)) {
+			known.add(arrival.id);
+			ids.push(arrival.id);
+		}
+	}
+	if (ids.length) state.ids = ids.slice(-IDS_KEPT);
+	state.seen = mark;
+	state.settled = Math.max(state.settled, mark);
+}
+
+/** Everything that arrived since the agent's last step, oldest first. */
+export function unseen(ws: Workspace): Arrival[] {
+	return arrivals(ws, stateOf(ws).seen).events;
+}
+
+/**
+ * The events that should wake an idle session: `wake`, not yet seen, and not
+ * the person's own — what they do wakes the agent through their own door.
+ */
+export function waking(ws: Workspace): Arrival[] {
+	return unseen(ws).filter((event) => event.urgency === "wake" && event.from !== "user");
+}

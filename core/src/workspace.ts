@@ -28,6 +28,7 @@ import { join, resolve } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { KeptContext } from "./context.ts";
 import type { Feature } from "./features.ts";
+import type { InboxState } from "./inbox.ts";
 import { allocateBudgets } from "./layout.ts";
 import type { Store } from "./store.ts";
 
@@ -288,17 +289,12 @@ export interface ActionRecord {
 	note: string;
 }
 
-/** One thing the user did through the door, as the turn window reports it. */
-export interface UserAction {
-	step: number;
-	tool: string;
-	note: string;
-}
-
 export interface WorkspaceData {
 	config: WorkspaceConfig;
-	/** What the user did by hand, by step: the turn window reports what came since the agent's last step. */
-	fromUser?: UserAction[];
+	/** The step the person last acted at by hand, through a panel or `/act`; what the agent did since is measured from it. */
+	lastAct?: number;
+	/** How far this session has read its inbox (`inbox.ts`). Absent until something arrives. */
+	inbox?: InboxState;
 	/** The sequence, in order. */
 	windows: WindowState[];
 	/**
@@ -510,6 +506,13 @@ export class Workspace {
 		data.recent ??= [];
 		data.lastChangeStep ??= null;
 		data.spoke ??= false;
+		// The person's acts were a list here, every one kept for good; the inbox
+		// holds them now, and the workspace only the step of the last.
+		const legacy = data as { fromUser?: { step: number }[] };
+		if (legacy.fromUser) {
+			data.lastAct ??= legacy.fromUser.at(-1)?.step;
+			delete legacy.fromUser;
+		}
 		for (const win of data.windows) {
 			win.locked ??= false;
 			// weight seeds from whatever fixed budget the window used to carry.

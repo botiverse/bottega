@@ -25,6 +25,7 @@ import {
 import { applyAction, recordStep, yieldsTurn } from "./actions.ts";
 import type { Action } from "./app.ts";
 import { contextOf, type Shown } from "./context.ts";
+import { seen, settle } from "./inbox.ts";
 import { systemPrompt } from "./prompt.ts";
 import { traceStep } from "./record.ts";
 import { estimateTokens, STALL_STOP, stall } from "./render.ts";
@@ -128,6 +129,8 @@ export function splitAssistant(content: AssistantMessage["content"]): {
 /** What `beginStep` produced, and `finishStep` completes: what the model is shown, and the step's bookkeeping. */
 export interface BegunStep extends Shown {
 	step: number;
+	/** Where the inbox ended when the screen was drawn: what the step, once taken, has seen. */
+	inbox: number;
 	systemPrompt: string;
 	frame: ReturnType<typeof captureFrame>;
 	startedAt: number;
@@ -140,21 +143,24 @@ export interface BegunStep extends Shown {
  * extension, say, where pi owns the model call — takes a step the same way this
  * loop does. The two halves share one record of what a step is: the screen the
  * model saw, what changed since the last one, where the cache marks went, and
- * the frame the trajectory keeps. Mutates the workspace (damage stamps, the cache
- * mark) but does not save it; `finishStep` does, so an inference that fails
- * leaves the workspace exactly where it was.
+ * the frame the trajectory keeps. Mutates the workspace (what arrived in the
+ * inbox, damage stamps, the cache mark) but does not save it; `finishStep`
+ * does, so an inference that fails leaves the workspace exactly where it was.
  */
 export function beginStep(ws: Workspace): BegunStep {
 	const config = ws.data.config;
 	const stepNumber = ws.data.step + 1;
 	ws.stepSoFar = [];
+	// What arrived since the last step is drawn into its windows first, so the
+	// screen the model decides on is the world as it now stands.
+	const inbox = settle(ws);
 	const shown = contextOf(ws).begin(ws, stepNumber);
 	// Captured before anything is applied: this is the screen the model decided on.
 	const frame = captureFrame(ws, stepNumber);
 	const system = systemPrompt(config.apps, config.instructions ?? undefined, config.features);
 	frame.promptTokens = shown.total;
 	frame.systemTokens = estimateTokens(system);
-	return { ...shown, step: stepNumber, systemPrompt: system, frame, startedAt: Date.now() };
+	return { ...shown, step: stepNumber, inbox, systemPrompt: system, frame, startedAt: Date.now() };
 }
 
 /** What the model did with the screen: its answer as the provider returned it, and the calls as applied or rejected. */
@@ -188,6 +194,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 	// What the next step should be shown again, kept before the save so a
 	// transcript and the step it belongs to land in the store together.
 	contextOf(ws).finish(ws, begun, outcome);
+	seen(ws, begun.inbox);
 	ws.data.step = stepNumber;
 	ws.save();
 	if (usage) ws.recordUsage(usage);

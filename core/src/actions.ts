@@ -33,6 +33,7 @@ import {
 	toolOf,
 	type Verb,
 } from "./app.ts";
+import { notify } from "./inbox.ts";
 import { REFUSED, STALL_REFUSE, slice, stall } from "./render.ts";
 import { memoryApp } from "./roles.ts";
 import "./turn.ts";
@@ -656,8 +657,19 @@ export async function applyAction(ws: Workspace, call: ToolCall, actor: Actor = 
  */
 export async function personActs(ws: Workspace, call: ToolCall): Promise<ActionResult> {
 	const result = await applyAction(ws, call, "user");
-	ws.data.fromUser ??= [];
-	ws.data.fromUser.push({ step: ws.data.step, tool: call.name, note: result.note });
+	ws.data.lastAct = ws.data.step;
+	// Into the inbox, as anything else that happened while the agent was not
+	// looking: the turn window reads one record of all of it.
+	const owner =
+		call.name === "app"
+			? String(call.arguments?.app ?? "app")
+			: (verbIndex(ws.data.config.apps).get(call.name)?.app.name ?? "screen");
+	notify(ws.root, owner, {
+		subject: call.name,
+		line: `${call.name} → ${result.note}`,
+		urgency: "wake",
+		from: "user",
+	});
 	await recordStep(ws, ws.data.step, "", [
 		{ name: call.name, arguments: call.arguments as Record<string, unknown>, note: result.note, actor: "user" },
 	]);

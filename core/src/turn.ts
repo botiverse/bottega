@@ -8,6 +8,11 @@
  * small model does not make the inference; it answers, is shown the screen
  * again, and answers again. Stated, the facts end the turn.
  *
+ * What the rest of the world did since the last step — a server, a CI run, a
+ * script — comes from the same place the person's acts do, the session's
+ * inbox (`inbox.ts`), as one pointer line per app and subject after the
+ * user's lines. The window it points at holds the news; this only says where.
+ *
  * Built in rather than registered: a session cannot be without it, as it
  * cannot be without a screen. Locked, painted last, and never collapsed.
  *
@@ -25,11 +30,15 @@
  */
 
 import { type AppDef, registerApps, type WindowState } from "./app.ts";
+import { type Arrival, unseen } from "./inbox.ts";
 import { conversationApp } from "./roles.ts";
 import type { Workspace } from "./workspace.ts";
 
 /** Silent steps after which the window says so. */
 const SILENT_AFTER = 3;
+/** How many of the world's pointers the window shows, and how long each may be. */
+const POINTERS = 5;
+const POINTER_WIDTH = 120;
 /** How many recent results the `you` line carries, and how long each may be. */
 const RESULTS = 4;
 const RESULT_WIDTH = 70;
@@ -41,12 +50,11 @@ function lastInput(ws: Workspace): { step: number; unanswered: number; anySaid: 
 	let unanswered = 0;
 	for (let i = turns.length - 1; i >= 0 && turns[i]?.who === "user"; i -= 1) unanswered += 1;
 	const lastUser = [...turns].reverse().find((turn) => turn.who === "user");
-	const acted = ws.data.fromUser ?? [];
-	const lastAct = acted[acted.length - 1];
+	const lastAct = ws.data.lastAct;
 	return {
-		step: Math.max(lastUser?.step ?? -1, lastAct?.step ?? -1),
+		step: Math.max(lastUser?.step ?? -1, lastAct ?? -1),
 		unanswered,
-		anySaid: turns.length > 0 || acted.length > 0,
+		anySaid: turns.length > 0 || lastAct !== undefined,
 	};
 }
 
@@ -66,21 +74,51 @@ function actedOn(ws: Workspace): boolean {
 	return last?.who === "agent" && last.step >= step;
 }
 
+/**
+ * What the rest of the world did since the agent's last step: one line per
+ * app and subject, the latest of what each said, newest last. A pointer, not
+ * the thing — the window it names holds that — and a few of them, since a
+ * busy channel must not crowd the facts the window exists to state.
+ */
+function pointers(news: Arrival[]): string[] {
+	const said = new Map<string, { app: string; line: string; times: number }>();
+	for (const event of news) {
+		if (event.from === "user" || event.urgency === "ambient") continue;
+		const key = `${event.app}\n${event.subject}`;
+		const before = said.get(key);
+		// Deleted and set again, so the map's order is the order of the latest word.
+		said.delete(key);
+		said.set(key, { app: event.app, line: event.line, times: (before?.times ?? 0) + 1 });
+	}
+	const all = [...said.values()];
+	const shown = all.slice(-POINTERS);
+	const out = shown.map(
+		(entry) =>
+			`${entry.app}: ${entry.line.length > POINTER_WIDTH ? `${entry.line.slice(0, POINTER_WIDTH - 1)}…` : entry.line}` +
+			`${entry.times > 1 ? ` (×${entry.times})` : ""}`,
+	);
+	const hidden = all.slice(0, all.length - shown.length);
+	if (hidden.length) {
+		out.push(`… and ${hidden.length} more from ${[...new Set(hidden.map((entry) => entry.app))].join(", ")}`);
+	}
+	return out;
+}
+
 function lines(ws: Workspace): string[] {
 	const out: string[] = [];
 	const input = lastInput(ws);
 
 	// user: what arrived since the agent's last step
+	const news = unseen(ws);
 	if (input.unanswered) out.push(`user: ${input.unanswered} unanswered message(s) in the chat`);
-	for (const act of (ws.data.fromUser ?? []).filter((act) => act.step >= ws.data.step)) {
-		out.push(`user: ${act.tool} → ${act.note}`);
-	}
+	for (const act of news.filter((event) => event.from === "user")) out.push(`user: ${act.line}`);
 	const nobody = !conversationApp(ws.data.config.apps);
 	if (!out.length) {
 		if (nobody)
 			out.push("user: not here — the assignment on the screen is the whole request, and no message will come");
 		else out.push(input.anySaid ? "user: nothing new" : "user: nothing yet — no message, nothing on the board");
 	}
+	out.push(...pointers(news));
 
 	// you: what happened since, and when you last spoke
 	const mine = input.step >= 0 ? ws.data.recent.filter((entry) => entry.step > input.step) : ws.data.recent;

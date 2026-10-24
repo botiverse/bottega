@@ -28,6 +28,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type Static, type Tool, type TSchema, Type } from "@earendil-works/pi-ai";
+import { notify } from "./inbox.ts";
 import { setMaxContentSource, setMinContentSource } from "./layout.ts";
 import { configVar, type Store } from "./store.ts";
 import { type Anchor, type WindowState, Workspace } from "./workspace.ts";
@@ -70,6 +71,45 @@ export interface Ctx<C = Record<string, unknown>> {
 	 * runtime here sees them. Not created until something is written.
 	 */
 	dataDir(scope: Scope): string;
+	/**
+	 * Tell this session something happened, signed as this app. Safe to keep
+	 * and call later, from outside any step — a server's notification, a
+	 * watcher — which is what it is for: it writes to the session's inbox and
+	 * touches nothing else.
+	 */
+	emit(event: AppEvent): void;
+}
+
+/* ── events ──────────────────────────────────────────────────────────────── */
+
+/**
+ * How much an event asks of the agent. `ambient`: the windows it names are
+ * drawn again before the next step, and nothing is said. `notice`: and one
+ * line in the turn window points at it. `wake`: and an idle session starts a
+ * turn to look.
+ */
+export type Urgency = "ambient" | "notice" | "wake";
+
+/**
+ * Something that happened while the agent was not looking, said by an app or
+ * by anything that can write to a session's inbox (`core/src/inbox.ts`).
+ *
+ * It changes *when* the agent looks, never *what* it sees: content stays in
+ * the windows, and an event only names which to draw again and leaves a
+ * pointer to them.
+ */
+export interface AppEvent {
+	/** What it is about, and what events coalesce on: `#eng`, `run 4812`, `counter://count`. */
+	subject: string;
+	/** The pointer the turn window shows, a short line naming where to look: `build failed — w7`. */
+	line: string;
+	/** Windows to draw again before the next step, by id; the app's `redraw` does it. */
+	refresh?: string[];
+	urgency: Urgency;
+	/** Who did it, when that is somebody: `user`, `agent:researcher`, `slack:U024…`. */
+	from?: string;
+	/** The source's own id for it, so the same event said twice is taken once. */
+	id?: string;
 }
 
 /** The slice of a window's buffer the model was shown this turn, for a snapshot to mark. */
@@ -220,6 +260,7 @@ export function ctxOf(ws: Workspace, actor: Actor = "agent", app?: Pick<AppDef, 
 		actor,
 		step: ws.data.step,
 		config: app ? resolveConfig(ws.store, app) : {},
+		emit: (event) => notify(ws.root, owner, event),
 		dataDir: (scope) => {
 			if (scope === "session") return join(ws.root, "apps", owner);
 			const base = { ...ws.store, root: ws.store.shared ?? ws.store.root };
@@ -433,6 +474,13 @@ export interface AppDef<
 	 * step waits for every window's at once, so ten cost what the slowest does.
 	 */
 	onStep?(win: WindowState<S>, event: StepEvent, ctx: Ctx<Settings<K>>): void | Promise<void>;
+	/**
+	 * Draw a window again because of events that named it, oldest first. Called
+	 * at the step boundary, before the screen is drawn, and the step does not
+	 * wait on it: whatever is slow — reading the resource that changed — the
+	 * producer did before it said so, and left where this can reach it at once.
+	 */
+	redraw?(win: WindowState<S>, events: AppEvent[], ctx: Ctx<Settings<K>>): void;
 	/**
 	 * A picture the window holds, for a model that can look at one: the image
 	 * file open in an editor. Sent beside the screen, after the text, with the

@@ -110,11 +110,14 @@ export const fresh: ContextStrategy = {
 		// question the paint order exists to answer, so measure it directly rather
 		// than inferring it from which windows were marked damaged.
 		const previous = existsSync(ws.promptPath) ? readFileSync(ws.promptPath, "utf8") : "";
+		// Stamped first, so a window that changed since the last prompt paints last
+		// in this one. Stamped after, it moved a step late: still in front, where
+		// its change threw away everything behind it, and then moved — which threw
+		// that away a second time.
+		const damaged = trackDamage(ws, step);
 		const prompt = renderWorkspace(ws);
 		writeFileSync(ws.promptPath, prompt);
 		const shared = commonPrefix(previous, prompt);
-		// Stamp what changed since the last prompt, so the next one paints it last.
-		const damaged = trackDamage(ws, step);
 		// The mark is sticky: it stays where it was for as long as the screen still
 		// agrees with it, which is exactly the condition for a hit — see `cacheMarks`.
 		const marks = cacheMarks(ws.data.cacheMark ?? 0, shared, prompt.length);

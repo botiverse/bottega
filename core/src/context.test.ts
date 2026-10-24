@@ -194,6 +194,15 @@ describe("the fresh context", () => {
 		assert.equal(ws.data.context, undefined);
 		assert.ok(begun.painted);
 	});
+
+	test("paints a window that changed last in the very next screen", async () => {
+		const ws = await workspace([]);
+		await step(ws, "twist");
+		const { begun } = await step(ws);
+		const knob = begun.sent.indexOf(" knob ");
+		const stone = begun.sent.indexOf(" stone ");
+		assert.ok(stone >= 0 && knob > stone, "the twisted knob should follow the stone that held still");
+	});
 });
 
 describe("the incremental context", () => {

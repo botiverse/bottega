@@ -136,8 +136,8 @@ from a Google Cloud project in Settings › Apps, then `bottega app auth`.
 ## Built in
 
 The `turn` window is core's own, in every session: what the user did since
-the agent's last step, what the agent did since, and `wait`, the verb that
-ends a turn. It is an app in shape and part of the harness in fact.
+the agent's last step and what else told the session something meanwhile,
+what the agent did since, and `wait`, the verb that ends a turn. It is an app in shape and part of the harness in fact.
 
 ## Libraries
 

@@ -22,10 +22,17 @@ core turns them into tools and applies each call to the workspace. The person
 acts through the same door.
 
 A **step** is two halves around a model call that is not here: `beginStep`
-renders and stamps what changed, `finishStep` records what the model did.
+draws in what arrived since the last step, renders and stamps what changed,
+`finishStep` records what the model did.
 A host puts its own inference between them — bottega its loop, the pi
 extension pi's — and leaves the same record either way: the journal, one
 frame per step, the trace a benchmark reads.
+
+A session's **inbox** is how anything but the agent says something
+happened — an app, another process, the person's hands. An event names
+windows to draw again, may leave a line in the turn window, and may ask to
+wake the session; it never carries content into the prompt. Whether an
+event starts a turn is the host's to decide.
 
 Imported as `@bottega/core/<file>.ts`; the sources run on Node's type
 stripping, with no build. The contract an app meets is `src/app.ts`; how the

@@ -34,6 +34,7 @@ solve                        one task, run until the agent stops
 render · windows · budget    the exact prompt this turn; the windows in paint order; what each costs
 wm · set · script            drive the window manager by hand; change a session's knobs; queue a faux turn
 trace · replay               a run as an animated window manager (HTML); re-run a recording and diff it
+notify                       tell a session something happened, from a script: a line on its screen, or a turn
 app                          the apps on this machine: add from a path, a repository or a URL; list, update, remove; check to write one
 ```
 

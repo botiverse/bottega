@@ -33,7 +33,10 @@ scrubs back through what the agent saw, and *as the model saw it* shows the
 last request and answer verbatim.
 
 Chats are listed on the left by what was said in them. A chat you switch
-away from keeps running. A chat has no reason to end — there is no
+away from keeps running, and something other than you can wake it — an MCP
+server whose resource changed, `bottega notify` from a script — in which
+case the chat says what woke it. After you stop the agent, nothing wakes it
+until you say something. A chat has no reason to end — there is no
 compaction — so a project is usually one long conversation.
 
 ## Run it

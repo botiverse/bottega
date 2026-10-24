@@ -9,7 +9,7 @@ divided so that it stays that. Why it is designed this way is
 
 | package | what it holds |
 | --- | --- |
-| `core/` | The world: a workspace of windows, the token budget they share, the render that composes them into one screen for the model, the tools it makes of the apps' verbs and the window controls, the two halves of a step around the model call, and the recording of steps. Owns one app, the turn (`turn.ts`), whose state is the world itself — what the user did since the last step, what the agent did since, and `wait`, the verb that ends a turn — in every session and never chosen. Otherwise names no app, reaches no model, and reads nothing of the environment but the host contract (`BOTTEGA_RESULT_FILE`, `BOTTEGA_TRACE_DIR`, `BOTTEGA_TRACE_GIT`). The switches a person may turn on are `features.ts`, each documented there with what it measured; a workspace carries the names it turned on. |
+| `core/` | The world: a workspace of windows, the token budget they share, the render that composes them into one screen for the model, the tools it makes of the apps' verbs and the window controls, the two halves of a step around the model call, the recording of steps, and each session's inbox (`inbox.ts`), where what happens while the agent is not looking arrives. Owns one app, the turn (`turn.ts`), whose state is the world itself — what the user and the rest of the world did since the last step, what the agent did since, and `wait`, the verb that ends a turn — in every session and never chosen. Otherwise names no app, reaches no model, and reads nothing of the environment but the host contract (`BOTTEGA_RESULT_FILE`, `BOTTEGA_TRACE_DIR`, `BOTTEGA_TRACE_GIT`). The switches a person may turn on are `features.ts`, each documented there with what it measured; a workspace carries the names it turned on. |
 | `ui/` | What a window is drawn with for a person: the view contract an app's `view.tsx` meets (`view.ts`), the components, the palette. React, loaded only by a host that has a page. |
 | `framework/*` | What turns a declaration into an app, and a package into an installed one. `cli` and `mcp` make an app of a manifest — a command-line program on this machine, an MCP server; `channels` and `tracker` are an app written once over a backend — a chat service, a list of work; `install` fetches a package from a path, a repository or a URL, keeps it under `~/.bottega/apps/` and loads it ([`spec/agent-app.md`](../spec/agent-app.md), and why in [`spec/rationale.md`](../spec/rationale.md)); `host` is what every host on a machine shares — the home, the key file and the apps' settings as a `Store`, and the whole set of apps assembled once. |
 | `apps/*` | The apps that ship, and nothing else. One that is code is a package: `chat`, `files`, `editor`, `terminal`, `notes`, `tasks`, `journal`, `board`, `problem`, `browser`, `slack`, `discord`. One that is a manifest is `apps/<name>/agent-app.json` and no other file: git, GitHub, Linear, Notion, Jira, Calendar, Gmail. `@bottega/apps` (`apps/standard`) is the standard set, where the shipped manifests are found, and the tests that need apps to render. |
@@ -98,7 +98,8 @@ prompt; why there are two doors is in
 
 The person reaches the same verb through `personActs`: a panel calls the tool
 by name (`board_add {text}`), pi's `/act board add …` goes through
-`callFromText`, and either lands in the journal as `[user]`. Which app holds
+`callFromText`, and either lands in the journal as `[user]` and in the
+session's inbox, from which the turn window reports it. Which app holds
 the conversation, and which keeps findings, core finds by role
 (`core/src/roles.ts`), not by name.
 
@@ -130,6 +131,21 @@ it. It is never beside the app's code, which an update replaces.
 `shared(path, make)` is a JSON document written under a lock and by rename,
 with a `stamp` a window compares in `onStep`. The scopes and the reasons are
 §9 of the specification and [`spec/rationale.md`](../spec/rationale.md).
+
+## What happens while the agent is not looking
+
+Anything else that changes the world tells a session through its inbox: an
+`AppEvent` appended to `inbox.jsonl` beside the session. An app writes one
+with `ctx.emit`, which it may keep and call from outside a step — the MCP app
+does, for a resource its server says changed; anything that knows only the
+session's directory writes one with core's `notify` — `bottega notify` does;
+the person's acts are written by `personActs`. Core settles the inbox at the
+top of `beginStep` — each window an event names is drawn again by its app's
+`redraw`, which must not wait — and the turn window points at every event
+that asked to be said.
+Starting a turn for an event is the host's: bottega's `Session` does, core
+never does, and the pi extension does not. Why an event may change when the
+agent looks and never what it sees is in [`design.md`](design.md#an-event-changes-when-the-agent-looks-never-what-it-sees).
 
 ## What a host is
 

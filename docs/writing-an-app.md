@@ -244,6 +244,12 @@ Why each of these is so is in [`spec/rationale.md`](../spec/rationale.md).
   `ctx.dataDir("session" | "project" | "machine")` — and `shared(path, make)`
   is a JSON document several sessions write safely and whose `stamp` a
   window compares in `onStep`: the agent is told nothing, it looks.
+- **Saying something changed.** `ctx.emit({ subject, line, urgency,
+  refresh })` puts an event in the session's inbox, and may be kept and
+  called from outside a step; `redraw(win, events)` draws a window an event
+  named before the next step, without waiting. `urgency` is how much it
+  asks: drawn again only, a line in the turn window, or an idle session
+  woken. An MCP app does this for a resource its server says changed.
 - **Tests without the world.** `setExec` stands in for every program an
   app runs, and the assertion is the rendered screen; an MCP app is tested
   against a small server of its own on stdio.

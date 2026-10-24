@@ -360,6 +360,41 @@ turn.
 Input was already asynchronous — a line typed mid-work is posted into the `chat`
 window and read at the next step. Only the output was blocking.
 
+### An event changes when the agent looks, never what it sees
+
+Until the inbox, only the person could move an idle session. A server whose
+resource changed, a CI run that failed, a script that finished had no way to
+say "look", and the conventional way to give them one — append what they
+said to the transcript — is the one thing this design does not have. So an
+event carries no content into the prompt. It does up to three things: names
+windows to draw again from their state before the next step, leaves one
+pointer line in the turn window, and wakes an idle session. Which of them is
+its urgency: `ambient`, `notice`, `wake`. The screen stays bounded and
+stays the only context, and what the event was about is in the window it
+points at, drawn from the world as it is when the agent looks.
+
+That makes the person, a server and a script the same kind of thing to the
+agent: something changed a window and left a signed line saying so. The
+person's acts were already that, in the turn window's `user:` lines; they
+now arrive through the same inbox, and the window's wording for them did not
+change, because it was measured. A busy source cannot crowd it: one line per
+app and subject, the latest word, five at most.
+
+The pointer belongs to the step that showed it. An event that lands while
+the model is being asked was not on the screen it decided from, so it is
+news at the next step; and when that was the turn's last step, the session
+starts another turn, because nothing else would ever show it.
+
+Waking is a cost the person did not ask for, so it is fenced: a burst is
+gathered for a moment and is one turn; after the person stops the agent, or
+a turn fails, nothing wakes it until they speak; and the world may start
+only so many turns in a row with nothing from the person. Routing is half
+done. A redraw goes by window — every session showing a resource is told —
+which is safe because drawing again is idempotent. Attention should go by
+identity, as the Slack section argues: which session a mention wakes is a
+choice somebody makes, and today it is one setting on the app, `updates` in
+an MCP manifest, not a route a session declares.
+
 ### The window is the state, the tool call is not
 
 A conventional harness answers "what is in solver.py?" with the transcript of

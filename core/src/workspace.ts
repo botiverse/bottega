@@ -295,6 +295,13 @@ export interface WorkspaceData {
 	lastAct?: number;
 	/** How far this session has read its inbox (`inbox.ts`). Absent until something arrives. */
 	inbox?: InboxState;
+	/**
+	 * How many agent-to-agent steps separate the turn under way from the
+	 * person's last word: 0 for a turn the person started, the hops of what
+	 * woke it otherwise. Set by the host that starts the turn; what the agent
+	 * says to another agent goes out one hop further.
+	 */
+	depth?: number;
 	/** The sequence, in order. */
 	windows: WindowState[];
 	/**

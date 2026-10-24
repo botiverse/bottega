@@ -110,6 +110,13 @@ export interface AppEvent {
 	from?: string;
 	/** The source's own id for it, so the same event said twice is taken once. */
 	id?: string;
+	/**
+	 * How many agent-to-agent steps separate it from the person's last word:
+	 * 0, or absent, for what the person or the world did. A host stops waking
+	 * for an event too many hops out, so two agents cannot wake each other
+	 * forever.
+	 */
+	hops?: number;
 }
 
 /** The slice of a window's buffer the model was shown this turn, for a snapshot to mark. */
@@ -771,6 +778,7 @@ export function shared<T>(path: string, make: () => T): Shared<T> {
 }
 
 export { childEnv, type Exec, ExecError, type ExecOptions, run, setExec } from "./exec.ts";
+export { notify } from "./inbox.ts";
 export { NO_ROOM, takeWithin } from "./render.ts";
 export { configVar, keyVar, type Store } from "./store.ts";
 export { type Anchor, push, replaceBuffer, type WindowState, type Workspace } from "./workspace.ts";

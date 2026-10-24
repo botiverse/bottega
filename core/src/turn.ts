@@ -30,7 +30,7 @@
  */
 
 import { type AppDef, registerApps, type WindowState } from "./app.ts";
-import { type Arrival, unseen } from "./inbox.ts";
+import { type Arrival, BY_HAND, unseen } from "./inbox.ts";
 import { conversationApp } from "./roles.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -83,7 +83,7 @@ function actedOn(ws: Workspace): boolean {
 function pointers(news: Arrival[]): string[] {
 	const said = new Map<string, { app: string; line: string; times: number }>();
 	for (const event of news) {
-		if (event.from === "user" || event.urgency === "ambient") continue;
+		if (event.app === BY_HAND || event.urgency === "ambient") continue;
 		const key = `${event.app}\n${event.subject}`;
 		const before = said.get(key);
 		// Deleted and set again, so the map's order is the order of the latest word.
@@ -111,7 +111,7 @@ function lines(ws: Workspace): string[] {
 	// user: what arrived since the agent's last step
 	const news = unseen(ws);
 	if (input.unanswered) out.push(`user: ${input.unanswered} unanswered message(s) in the chat`);
-	for (const act of news.filter((event) => event.from === "user")) out.push(`user: ${act.line}`);
+	for (const act of news.filter((event) => event.app === BY_HAND)) out.push(`user: ${act.line}`);
 	const nobody = !conversationApp(ws.data.config.apps);
 	if (!out.length) {
 		if (nobody)

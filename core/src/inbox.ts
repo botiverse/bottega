@@ -48,6 +48,14 @@ export interface InboxState {
 	ids?: string[];
 }
 
+/**
+ * What the person's own acts are signed with. A person who writes in a topic
+ * is `from` the person too, and wakes whoever it was addressed to; an act by
+ * hand wakes the agent through its own door, and the turn window lists it as
+ * the user's.
+ */
+export const BY_HAND = "user";
+
 /** In-process listeners, by session directory: a notification wakes a session here without waiting on the file system. */
 const listeners = new Map<string, Set<() => void>>();
 
@@ -67,6 +75,7 @@ export function notify(root: string, app: string, event: AppEvent): void {
 		...(event.refresh?.length ? { refresh: event.refresh.slice(0, REFRESH_LIMIT).map(cut) } : {}),
 		...(event.from ? { from: cut(event.from) } : {}),
 		...(event.id ? { id: cut(event.id) } : {}),
+		...(event.hops ? { hops: event.hops } : {}),
 	};
 	appendFileSync(join(root, FILE), `${JSON.stringify(record)}\n`);
 	for (const heard of listeners.get(root) ?? []) heard();
@@ -225,8 +234,8 @@ export function unseen(ws: Workspace): Arrival[] {
 
 /**
  * The events that should wake an idle session: `wake`, not yet seen, and not
- * the person's own — what they do wakes the agent through their own door.
+ * the person's acts by hand — those wake the agent through their own door.
  */
 export function waking(ws: Workspace): Arrival[] {
-	return unseen(ws).filter((event) => event.urgency === "wake" && event.from !== "user");
+	return unseen(ws).filter((event) => event.urgency === "wake" && event.app !== BY_HAND);
 }

@@ -33,7 +33,7 @@ import {
 	toolOf,
 	type Verb,
 } from "./app.ts";
-import { notify } from "./inbox.ts";
+import { BY_HAND, notify } from "./inbox.ts";
 import { REFUSED, STALL_REFUSE, slice, stall } from "./render.ts";
 import { memoryApp } from "./roles.ts";
 import "./turn.ts";
@@ -659,12 +659,10 @@ export async function personActs(ws: Workspace, call: ToolCall): Promise<ActionR
 	const result = await applyAction(ws, call, "user");
 	ws.data.lastAct = ws.data.step;
 	// Into the inbox, as anything else that happened while the agent was not
-	// looking: the turn window reads one record of all of it.
-	const owner =
-		call.name === "app"
-			? String(call.arguments?.app ?? "app")
-			: (verbIndex(ws.data.config.apps).get(call.name)?.app.name ?? "screen");
-	notify(ws.root, owner, {
+	// looking: the turn window reads one record of all of it. Signed by the
+	// person rather than an app, which is how both the turn window and a host
+	// tell their hands from anything the world said.
+	notify(ws.root, BY_HAND, {
 		subject: call.name,
 		line: `${call.name} → ${result.note}`,
 		urgency: "wake",

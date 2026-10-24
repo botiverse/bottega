@@ -8,7 +8,7 @@
  */
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -103,4 +103,55 @@ test("notify reaches a session from outside it, and the session's screen points 
 	assert.match(told.stdout, /← ci: run 4812 failed .* \(wake\)/);
 	assert.match(cli("render", session).stdout, /\nci: run 4812 failed — `sh gh run view 4812`\nyou/);
 	assert.equal(cli("notify", session, "x", "--urgency", "loud").status, 2, "an urgency it does not know is refused");
+});
+
+test("agents and topics from the command line: a mention in a topic wakes the agent, and its answer lands there", async () => {
+	const home = mkdtempSync(join(tmpdir(), "bottega-home-"));
+	const workdir = realpathSync(mkdtempSync(join(tmpdir(), "bottega-work-")));
+	const env = { ...process.env, BOTTEGA_HOME: home };
+	const cli = (...args: string[]) =>
+		spawnSync(process.execPath, [join(import.meta.dirname, "cli.ts"), ...args], {
+			encoding: "utf8",
+			env,
+			cwd: workdir,
+		});
+	const ok = (run: ReturnType<typeof cli>) => {
+		assert.equal(run.status, 0, run.stderr || run.stdout);
+		return run.stdout;
+	};
+
+	assert.match(
+		ok(cli("agents", "start", "lead", "--charter", "Own the release.", "--provider", "faux")),
+		/^@lead started in session agent-lead/,
+	);
+	ok(cli("topics", "create", "release", "--members", "lead"));
+	ok(cli("script", "agent-lead", 'action: topics_post {"channel": "#release", "text": "all green, ready to tag"}'));
+	assert.match(ok(cli("agents", "list")), /^@lead — Own the release\. · idle/m);
+
+	const crew = spawn(process.execPath, [join(import.meta.dirname, "cli.ts"), "agents", "run"], { env, cwd: workdir });
+	let printed = "";
+	crew.stdout.on("data", (chunk) => {
+		printed += chunk;
+	});
+	try {
+		await new Promise<void>((ready) => crew.stdout.once("data", () => ready()));
+		assert.match(ok(cli("topics", "post", "#release", "@lead are we ready?")), /posted to #release — for @lead/);
+		for (
+			let waited = 0;
+			waited < 15_000 && !/ready to tag/.test(cli("topics", "show", "release").stdout);
+			waited += 200
+		) {
+			await new Promise<void>((resolve) => setTimeout(resolve, 200));
+		}
+		const shown = ok(cli("topics", "show", "release"));
+		assert.match(shown, /\d\d:\d\d user: @lead are we ready\?\n\d\d:\d\d lead: all green, ready to tag\n/);
+		// The crew's own output arrives on this process's loop, which spawnSync held.
+		for (let waited = 0; waited < 5_000 && !/woken by/.test(printed); waited += 50) {
+			await new Promise<void>((resolve) => setTimeout(resolve, 50));
+		}
+		assert.match(printed, /\[@lead\] \(woken by topics: #release: @user mentioned you/);
+	} finally {
+		crew.kill("SIGINT");
+		await new Promise<void>((done) => crew.once("exit", () => done()));
+	}
 });

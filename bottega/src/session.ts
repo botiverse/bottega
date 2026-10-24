@@ -286,9 +286,13 @@ export class Session {
 		if (this.quit || this.queue.length || this.acts.length) return;
 		const events = this.called();
 		if (!events.length) return;
+		// One hop from the person — an agent acting on their word — is as good as
+		// their word for the run of turns; a chain further out keeps counting.
+		if (events.some((event) => event.hops === 1)) this.woken = 0;
 		this.woken += 1;
 		this.view.note(`(woken by ${heading(events)})`);
-		await this.turn();
+		// As close to the person as the nearest thing that woke it.
+		await this.turn(Math.min(...events.map((event) => event.hops ?? 0)));
 	}
 
 	/** Apply what the person did, and say so where they can see it. */
@@ -453,15 +457,18 @@ export class Session {
 	}
 
 	/**
-	 * The agent's turn: steps until it yields, is stopped, or runs out.
+	 * The agent's turn: steps until it yields, is stopped, or runs out. `depth`
+	 * is how many agent-to-agent hops it is from the person's last word: 0 when
+	 * they started it.
 	 *
 	 * Lines and acts that arrive during it are applied at each step boundary,
 	 * and what the turn amounted to is said at the end — before the status goes
 	 * idle, because a front end that takes "idle" as "the turn is over" would
 	 * print a note after it.
 	 */
-	private async turn(): Promise<void> {
+	private async turn(depth = 0): Promise<void> {
 		this.running = true;
+		this.ws.data.depth = depth;
 		// "Did it say anything" is a question about the conversation, so ask the
 		// conversation rather than counting callbacks.
 		const before = transcript(this.ws).length;

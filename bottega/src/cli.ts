@@ -30,10 +30,12 @@ import {
 	type Order,
 	screenFromContext,
 	Workspace,
+	type WorkspaceConfig,
 	WorkspaceError,
 } from "@bottega/core/workspace.ts";
 import { addApp, authApp, installApps, signOutApp } from "@bottega/host/apps.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
+import { Hub, PERSON } from "@bottega/hub/index.ts";
 import {
 	appsDir,
 	check,
@@ -47,11 +49,13 @@ import {
 } from "@bottega/install/index.ts";
 import { refreshCatalog } from "./catalog.ts";
 import { ConfigError, createWorkspace, newWorkspaceConfig, screenFor } from "./config.ts";
+import { Crew, openAgent } from "./crew.ts";
 import { runSession } from "./loop.ts";
 import { allModels, FAUX_PROVIDER, ModelError } from "./models.ts";
 import { routeThroughEnvProxy } from "./proxy.ts";
 import { replayTrace } from "./replay.ts";
 import { THINKING_LEVELS } from "./runtime.ts";
+import type { Presenter } from "./session.ts";
 import { readSettings } from "./settings.ts";
 import { renderTraceHtml } from "./trace.ts";
 
@@ -192,6 +196,45 @@ async function workspaceFromFlags(name: string, values: Values): Promise<Workspa
 		{ contextBudget: DEFAULT_CONTEXT_BUDGET, thinking: "off" },
 	);
 	return createWorkspace(name, config, { bare: flag(values, "bare") });
+}
+
+/**
+ * How a new agent's session is configured: the flags, then the settings, and a
+ * working desk of a context — an agent lives for months, and the screen it
+ * keeps is the point. `lenient` is for a host that may never need it: every
+ * agent already opened has its own, and one an agent starts takes its starter's.
+ */
+function agentConfig(values: Values, workdir: string, lenient = false): WorkspaceConfig {
+	try {
+		return newWorkspaceConfig(
+			{
+				provider: str(values, "provider"),
+				model: str(values, "model"),
+				thinking:
+					str(values, "thinking") === undefined ? undefined : choice(values, "thinking", THINKING_LEVELS, "off"),
+				workdir,
+				contextBudget: str(values, "context") === undefined ? undefined : num(values, "context", 64_000),
+			},
+			readSettings(),
+			{ contextBudget: 64_000, thinking: "off" },
+		);
+	} catch (error) {
+		if (!lenient) throw error;
+		return { provider: FAUX_PROVIDER, model: FAUX_PROVIDER, workdir, apps: [], order: "stable" };
+	}
+}
+
+/** What `agents run` prints for each agent: what it said to the person, what it did, and the session's own notes. */
+function printed(name: string): Presenter {
+	const say = (text: string) => console.log(`[@${name}] ${text.replace(/\s*\n\s*/g, " ⏎ ")}`);
+	return {
+		turn: (turn) => {
+			if (turn.who === "agent") say(`→ you: ${turn.text}`);
+		},
+		action: (entry) => say(`${entry.tool} → ${entry.note.slice(0, 160)}`),
+		note: say,
+		show: () => {},
+	};
 }
 
 const COMMANDS: Record<string, Command> = {
@@ -554,6 +597,139 @@ const COMMANDS: Record<string, Command> = {
 		},
 	},
 
+	agents: {
+		summary: "the project's agents: start one with a charter, list them, stop one, or run them all here",
+		usage:
+			'bottega agents list | start <name> (--charter "<text>" | --charter-file f) [--provider id --model id] | ' +
+			'stop <name> | charter <name> (--charter "<text>" | --charter-file f) | run',
+		options: {
+			charter: { type: "string" },
+			"charter-file": { type: "string" },
+			provider: { type: "string" },
+			model: { type: "string" },
+			thinking: { type: "string" },
+			context: { type: "string" },
+			workdir: { type: "string" },
+		},
+		async run(values, positionals) {
+			const [verb, name = ""] = positionals;
+			const workdir = resolve(str(values, "workdir") ?? process.cwd());
+			const hub = new Hub(Workspace.projectDir(store, workdir));
+			const charterText = () => {
+				const file = str(values, "charter-file");
+				const text = file ? readFileSync(file, "utf8") : str(values, "charter");
+				if (!text?.trim()) throw new UsageError('say what it is for: --charter "<text>" or --charter-file <file>');
+				return text;
+			};
+			if (verb === "list" || verb === undefined) {
+				const all = hub.agents();
+				if (!all.length) console.log('no agents here — bottega agents start <name> --charter "…"');
+				for (const agent of all) {
+					const state = agent.stopped ? "stopped" : agent.session ? (agent.state ?? "idle") : "asleep";
+					console.log(`@${agent.name} — ${agent.charter.split("\n")[0]} · ${state}`);
+				}
+				return;
+			}
+			if (verb === "start") {
+				const agent = hub.addAgent(name, charterText(), PERSON);
+				const ws = await openAgent(hub, agent, agentConfig(values, workdir));
+				console.log(`@${agent.name} started in session ${ws.name} — \`bottega agents run\` keeps it listening`);
+				return;
+			}
+			if (verb === "stop") {
+				console.log(`@${hub.setAgent(name, { stopped: true }).name} stopped`);
+				return;
+			}
+			if (verb === "charter") {
+				const agent = hub.setAgent(name, { charter: charterText().trim() });
+				const root = hub.rootOf(agent.name);
+				// Its window is the hub's and shows the change anyway; this says that it changed.
+				if (root)
+					notify(root, "charter", { subject: "charter", line: "the person changed your charter", urgency: "notice" });
+				console.log(`@${agent.name}'s charter changed`);
+				return;
+			}
+			if (verb === "run") {
+				const crew = new Crew(agentConfig(values, workdir, true), printed, { maxSteps: 30 });
+				crew.watch();
+				console.log(`running the agents of ${workdir} — ctrl-c to stop`);
+				await new Promise<void>((done) => {
+					process.once("SIGINT", done);
+					process.once("SIGTERM", done);
+				});
+				await crew.stop();
+				return;
+			}
+			throw new UsageError(`bottega agents has no '${verb}': ${this.usage}`);
+		},
+	},
+
+	topics: {
+		summary: "the project's topics, as the person: list, create, show one, and post — a mention wakes who it names",
+		usage: 'bottega topics list | create <name> [--members a,b] | show <topic> | post <topic> "<text>"',
+		options: {
+			members: { type: "string" },
+			workdir: { type: "string" },
+			text: { type: "string" },
+			file: { type: "string" },
+		},
+		run(values, positionals) {
+			const [verb, named = ""] = positionals;
+			const hub = new Hub(Workspace.projectDir(store, resolve(str(values, "workdir") ?? process.cwd())));
+			const topicOf = () => {
+				const topic = hub.topic(named.replace(/^#/, ""));
+				if (!topic || topic.direct) {
+					throw new UsageError(
+						`no topic ${named} — the topics are ${
+							hub
+								.visible(PERSON)
+								.filter((t) => !t.direct)
+								.map((t) => `#${t.name}`)
+								.join(", ") || "none yet"
+						}`,
+					);
+				}
+				return topic;
+			};
+			if (verb === "list" || verb === undefined) {
+				const all = hub.visible(PERSON);
+				if (!all.length) console.log("no topics here — bottega topics create <name>");
+				for (const topic of all) {
+					const who = topic.members.map((member) => `@${member}`).join(" ");
+					const count = hub.history(topic.id).length;
+					console.log(`${topic.direct ? who.replace(" ", " ↔ ") : `#${topic.name} — ${who}`} · ${count} message(s)`);
+				}
+				return;
+			}
+			if (verb === "create") {
+				const members = (str(values, "members") ?? "").split(/[\s,]+/).filter(Boolean);
+				for (const member of members) if (!hub.agent(member)) throw new UsageError(`no agent ${member}`);
+				const topic = hub.create(named, PERSON, members);
+				console.log(`#${topic.name} — ${topic.members.map((member) => `@${member}`).join(" ")}`);
+				return;
+			}
+			if (verb === "show") {
+				const topic = topicOf();
+				for (const said of hub.history(topic.id)) {
+					const at = new Date(said.at * 1000).toTimeString().slice(0, 5);
+					console.log(`${at} ${said.who}: ${said.text}`);
+				}
+				return;
+			}
+			if (verb === "post") {
+				const topic = topicOf();
+				const text = readText(values, positionals.slice(2).join(" ") || undefined);
+				const said = hub.post(topic.id, PERSON, text);
+				const woke = [...hub.addressed(topic, said)].filter((name) => name !== PERSON);
+				console.log(
+					`posted to #${topic.name}${woke.length ? ` — for ${woke.map((name) => `@${name}`).join(", ")}` : ""}`,
+				);
+				return;
+			}
+			throw new UsageError(`bottega topics has no '${verb}': ${this.usage}`);
+		},
+	},
+
 	notify: {
 		summary: "tell a session something happened: a line on its screen, windows drawn again, a turn",
 		usage:
@@ -762,6 +938,7 @@ const GROUPS: [string, string[]][] = [
 	["running it in batch", ["solve"]],
 	["looking inside", ["render", "windows", "budget", "wm", "set", "script"]],
 	["what a run left behind", ["trace", "replay"]],
+	["agents and topics", ["agents", "topics"]],
 	["from outside", ["notify"]],
 	["apps on this machine", ["app"]],
 ];

@@ -85,6 +85,9 @@ interface Score {
 	tokens: number;
 	collapsed: number;
 	stepsWithCollapse: number;
+	/** Steps whose windows' content came to more than the screen budget, and the most it ever came to, as a share of it. */
+	over: number;
+	peak: number;
 }
 
 function emptyScore(): Score {
@@ -101,6 +104,8 @@ function emptyScore(): Score {
 		tokens: 0,
 		collapsed: 0,
 		stepsWithCollapse: 0,
+		over: 0,
+		peak: 0,
 	};
 }
 
@@ -125,9 +130,11 @@ function merge(into: Score, from: Score): void {
 		"tokens",
 		"collapsed",
 		"stepsWithCollapse",
+		"over",
 	] as const) {
 		into[key] += from[key];
 	}
+	into.peak = Math.max(into.peak, from.peak);
 }
 
 function commonPrefix(a: string, b: string): number {
@@ -166,6 +173,8 @@ function scoreRun(needs: Need[][], paint: (visit: (painted: Painted) => void) =>
 		const i = painted.step.index;
 		score.steps += 1;
 		score.tokens += painted.tokens;
+		if (painted.content > painted.budget) score.over += 1;
+		score.peak = Math.max(score.peak, painted.content / painted.budget);
 		let collapsed = 0;
 		let total = 0;
 		let idle = 0;
@@ -292,9 +301,9 @@ function report(): void {
 				"over 4,000 characters, which the renderer now cuts and did not when they were recorded\n",
 		);
 		console.log(
-			"| policy | context | needs visible | content needs | work-window refs | pointed to | lost | irrelevant | prefix kept | tokens/step | steps with a stand-down |",
+			"| policy | context | needs visible | content needs | work-window refs | pointed to | lost | irrelevant | prefix kept | tokens/step | steps with a stand-down | steps over budget | peak |",
 		);
-		console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+		console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 		for (const key of Object.keys(members[0]?.scores ?? {})) {
 			const total = totalOf(members, key);
 			const [policy, budget] = key.split("@");
@@ -302,7 +311,7 @@ function report(): void {
 				`| ${policy} | ${budget} | ${share(total.all)} | ${share(total.content)} | ${share(total.work)} | ` +
 					`${pct(total.all.pointed, total.all.needs)} | ${pct(total.all.lost, total.all.needs)} | ` +
 					`${pct(total.irrelevant, total.steps)} | ${pct(total.prefix, total.prefixSteps)} | ${Math.round(total.tokens / Math.max(1, total.steps))} | ` +
-					`${pct(total.stepsWithCollapse, total.steps)} |`,
+					`${pct(total.stepsWithCollapse, total.steps)} | ${pct(total.over, total.steps)} | ${total.peak.toFixed(2)}× |`,
 			);
 		}
 		const keys = Object.keys(members[0]?.scores ?? {}).filter((key) => !key.endsWith("@recorded"));

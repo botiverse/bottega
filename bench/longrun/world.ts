@@ -395,6 +395,10 @@ export interface Painted {
 	/** The screen as a model would be sent it: with the status line under the windows, warnings left out. */
 	prompt: string;
 	tokens: number;
+	/** The windows' content, title bars left out: what the allocator divides `budget` into. */
+	content: number;
+	/** The screen budget it was painted at. */
+	budget: number;
 	blocks: Map<string, Block>;
 }
 
@@ -539,7 +543,16 @@ export function paintSession(
 		ws.data.recent = [];
 		ws.data.lastChangeStep = ws.data.step;
 		const prompt = `${screen.trimEnd()}\n\n${screenStatus(ws, order, true).join("\n")}\n`;
-		visit({ step: world, screen, prompt, tokens: estimateTokens(screen), blocks });
+		const content = [...blocks.values()].reduce((sum, block) => sum + estimateTokens(block.body.join("\n")), 0);
+		visit({
+			step: world,
+			screen,
+			prompt,
+			tokens: estimateTokens(screen),
+			content,
+			budget: ws.data.viewport.budget,
+			blocks,
+		});
 	}
 }
 

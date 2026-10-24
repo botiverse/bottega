@@ -68,3 +68,36 @@ describe("what a stand-down frees", () => {
 		assert.ok(big.budget >= 2000 - 300 - 40 - 2, `the cut window got ${big.budget} of what was freed`);
 	});
 });
+
+describe("the floor every window is given", () => {
+	test("is paid for by standing the oldest windows down, not by running past the screen", () => {
+		// Seventy windows of 120 lines on a screen that holds twenty-one of them
+		// at the floor: each share is under a hundred, the floor three hundred.
+		const windows = Array.from({ length: 70 }, (_, i) => window(`w${i + 1}`, "plain", 120, i + 1));
+		const ws = workspace(6400, windows);
+		ws.allocateBudgets();
+		const drawn = windows.reduce((sum, win) => sum + (win.collapsed ? 40 : win.budget), 0);
+		assert.ok(drawn <= 6400, `the screen came to ${drawn} of 6400`);
+		const open = windows.filter((win) => !win.collapsed);
+		assert.ok(open.length > 1, `only ${open.length} windows were left open`);
+		assert.ok(
+			open.every((win) => win.budget >= 300),
+			"a window left open was given less than the floor",
+		);
+		assert.ok(
+			open.every((win) => win.changedAt > Math.max(...windows.filter((w) => w.collapsed).map((w) => w.changedAt))),
+			"the windows that stood down are the least recently changed",
+		);
+	});
+
+	test("never stands down a locked window or the one in focus", () => {
+		const windows = Array.from({ length: 40 }, (_, i) => window(`w${i + 1}`, "plain", 120, i + 1));
+		const memory = windows[0] as WindowState;
+		memory.locked = true;
+		const ws = workspace(3000, windows);
+		ws.data.focus = "w2";
+		ws.allocateBudgets();
+		assert.ok(!memory.collapsed, "a locked window stood down");
+		assert.ok(!windows[1]?.collapsed, "the focused window stood down");
+	});
+});

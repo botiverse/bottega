@@ -50,7 +50,9 @@ references a memory window also holds, or that no window holds any more.
 Each run also reports the share of screen tokens in windows that hold
 nothing needed in the next ten steps (memory and focused windows count as
 needed), the share of each screen byte-identical to the previous one (the
-prefix a cache can reuse), tokens a step, and steps with a stand-down. And,
+prefix a cache can reuse), tokens a step, steps with a stand-down, and how
+often and how far the windows' content ran past the screen budget (steps
+over budget, peak). And,
 from the recording alone: *true re-reads* (a `read` of lines an earlier read
 returned, unchanged, split by whether they were on screen, held off screen,
 or in no window), files read again through the shell, stand-downs brought

@@ -40,8 +40,10 @@ export function setMaxContentSource(fn: (win: WindowState) => number): void {
  */
 function demand(win: WindowState): number {
 	const content = win.lines.reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length + 1) / 4)), 0);
-	return content + 40;
+	return content + HEADROOM;
 }
+
+const HEADROOM = 40;
 
 /**
  * Share the context budget across the visible windows, writing each one's
@@ -56,6 +58,52 @@ function demand(win: WindowState): number {
  * and as large as the whole budget when nothing else competes.
  */
 export function allocateBudgets(ws: Workspace): void {
+	// The floor gives every window kept open at least MIN_WINDOW_BUDGET, which its
+	// share did not always pay for: with seventy windows open on a 6,437-token
+	// screen each share was under a hundred tokens, the floor made it three
+	// hundred, and the screen came to 11,370. So when what the open windows will
+	// draw is more than the screen, the least recently changed ones that may stand
+	// down do — not locked, not the one in focus, not one too small to free
+	// anything — until it is `MARGIN` of the screen, and the screen is divided
+	// again. Past that are the floors of the windows that may not stand down,
+	// which the screen owes them whatever it holds.
+	const screen = ws.data.viewport.budget;
+	for (;;) {
+		divide(ws);
+		const open = ws.onScreen();
+		const drawn = open.reduce((sum, win) => sum + draws(win), 0);
+		if (drawn <= screen) return;
+		const excess = drawn - screen * MARGIN;
+		const yielding = open
+			.filter((win) => win.fixed == null && !win.collapsed && !win.locked && win.id !== ws.data.focus)
+			.filter((win) => draws(win) > 2 * COLLAPSED_BUDGET)
+			.sort((a, b) => a.changedAt - b.changedAt);
+		if (!yielding.length) return;
+		let freed = 0;
+		for (const win of yielding) {
+			if (freed >= excess) break;
+			freed += draws(win) - COLLAPSED_BUDGET;
+			win.collapsed = true;
+		}
+	}
+}
+
+/**
+ * How far below the screen a stand-down for the floors goes: room for the next
+ * few windows to open before another one has to stand down. Each stand-down
+ * rewrites a window near the front of the paint order, where the oldest
+ * windows are, so they are better done a few at a time than one every step:
+ * on the marathon at 16k, standing down to exactly the screen kept 52.0% of
+ * each screen for the cache, to 80% of it 56.9%, against 57.6% before.
+ */
+const MARGIN = 0.8;
+
+/** What a window will draw at its budget: no more than its content, nothing past its title when stood down. */
+function draws(win: WindowState): number {
+	return win.collapsed ? COLLAPSED_BUDGET : Math.min(win.budget, demand(win) - HEADROOM);
+}
+
+function divide(ws: Workspace): void {
 	const visible = ws.onScreen();
 	const fixed = visible.filter((win) => win.fixed != null);
 	const dynamic = visible.filter((win) => win.fixed == null);

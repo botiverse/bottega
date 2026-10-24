@@ -1,7 +1,7 @@
 # bench
 
 How the hosts are measured. One comparison against other harnesses, and
-four smaller benchmarks the design was tuned on. Every number in the READMEs
+the smaller benchmarks the design was tuned on. Every number in the READMEs
 under here was measured by the code beside it; the runs themselves are kept
 out of the repository.
 
@@ -47,6 +47,12 @@ short tasks never ask. An offline replay of every recorded session under
 other policies and budgets, scored against what each next step used; and a
 scripted working day driven through one session, with dependencies across
 tasks, an interruption, a rule stated once and questions about the morning.
+
+## tokens
+
+Whether a context setting holds in the provider's tokens: the screen's
+estimate against what eight models counted, replayed offline through the
+ratio a session learns, and the local tokenizers that were the alternative.
 
 ## The host contract
 

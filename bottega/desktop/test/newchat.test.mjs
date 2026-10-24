@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { registerApps, Type } from "@bottega/core/app.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
+import { counted } from "@bottega/core/tokens.ts";
 import { runtimeOf } from "../../src/runtime.ts";
 import { catalog, createWorkspace, DEFAULT_CONTEXT, screenFor } from "../main/workspaces.js";
 
@@ -52,11 +53,15 @@ describe("＋", () => {
 		);
 		assert.ok(plain.data.viewport.budget > 0, "a fresh workspace has no screen budget");
 		// A catalogued model needs nothing held back: what the reply costs is charged
-		// against the model's own window, not against the screen.
-		assert.equal(
-			plain.data.viewport.budget,
-			DEFAULT_CONTEXT - overheadFor(plain.data.config),
-			`a ${DEFAULT_CONTEXT / 1000}k default should buy ${DEFAULT_CONTEXT - overheadFor(plain.data.config)}, not ${plain.data.viewport.budget}`,
+		// against the model's own window, not against the screen. What is left is
+		// the context in the model's own tokens, as its family was measured to count.
+		const tokens = plain.data.tokens;
+		assert.ok(tokens, "the new chat is not counting");
+		assert.equal(tokens.model, `${plain.data.config.provider}/${plain.data.config.model}`);
+		const request = counted(tokens.prior, overheadFor(plain.data.config), plain.data.viewport.budget);
+		assert.ok(
+			request <= DEFAULT_CONTEXT && request > DEFAULT_CONTEXT - 3,
+			`a ${DEFAULT_CONTEXT / 1000}k default should buy a ${DEFAULT_CONTEXT}-token request, not ${request}`,
 		);
 		assert.ok(
 			plain.windows.some((win) => win.app === "chat"),

@@ -11,12 +11,25 @@ runs. Why an app is packaged and installed the way it is: [`spec/rationale.md`](
 
 ### What a context setting buys
 
-`--context 32000` asks the request to cost about 32,000 tokens, and that is all
-it means. What is left for windows is that minus the fixed parts — the system
-prompt and every tool schema, 7,282 tokens between them for the default apps
-(3,051 prompt and 4,231 schemas, measured 2026-09-09; held under an 8,000
-ceiling by `bottega/src/overhead.test.ts`, which prints who is spending when it is
-breached) — so a 32k session gets a screen of 24,718.
+`--context 32000` asks the request to cost about 32,000 tokens as the provider
+counts them, and that is all it means. What is left for windows is that minus
+the fixed parts — the system prompt and every tool schema, 6,791 tokens between
+them for the default apps by the estimate everything is budgeted in, four
+characters to a token (2,389 prompt and 4,402 schemas, measured 2026-10-24;
+held under an 8,000 ceiling by `bottega/src/overhead.test.ts`, which prints who
+is spending when it is breached).
+
+The estimate is not what providers count. Over 1,412 recorded steps of
+2026-10-23 and 24, Claude counted the fixed parts 1.43 times the estimate and
+the screen 1.87 times, DeepSeek 1.09 and 1.35, GPT-6 0.86 and 1.26; taken at
+its word, the estimate let a "64k" Claude Haiku session average 78,725 tokens a
+request and reach 105,185. So a session learns both ratios from the usage the
+provider reports, starting from what the machine last learned of the model or
+else its family's (`core/src/tokens.ts`), and its screen is what the context
+leaves in the model's tokens: at 32k, 11,919 estimated tokens on Claude, 18,220
+on DeepSeek and 20,761 on GPT-6, where all three used to get 25,209. Replayed
+over those steps, the learned count was within 0.4% of the provider's at the
+median step (`bench/tokens`).
 
 It used to get about 18k: a quarter of the context was held back for the
 model's reply. With no transcript that is space kept against an accumulation

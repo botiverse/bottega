@@ -31,6 +31,7 @@ import type { Feature } from "./features.ts";
 import type { InboxState } from "./inbox.ts";
 import { allocateBudgets } from "./layout.ts";
 import type { Store } from "./store.ts";
+import { ESTIMATED, type TokenCount, type TokenRatios, type TokenScale } from "./tokens.ts";
 
 /**
  * How much *context* a run is meant to occupy, all in — a policy, not a limit.
@@ -72,9 +73,18 @@ export const UNKNOWN_MODEL_RESERVE = 32_000;
  * it hurt: at 32k it spent 8,000 tokens guarding against a 32k model that does
  * not exist, and a screen asked to be small is the case the whole experiment is
  * about. `--context 32000` now means the request costs about 32,000 tokens.
+ *
+ * Tokens as the provider counts them: the context and what is left of it are
+ * the provider's, the overhead and the screen are estimates, and `ratios`
+ * converts between them (`tokens.ts`). Taken at its word, the estimate let a
+ * "64k" request on Claude cost 105,185 (2026-10-24).
  */
-export function screenFromContext(contextTokens: number, overheadTokens: number): number {
-	return Math.max(MIN_WINDOW_BUDGET, Math.floor(contextTokens - overheadTokens));
+export function screenFromContext(
+	contextTokens: number,
+	overheadTokens: number,
+	ratios: TokenRatios = ESTIMATED,
+): number {
+	return Math.max(MIN_WINDOW_BUDGET, Math.floor((contextTokens - ratios.overhead * overheadTokens) / ratios.screen));
 }
 
 /** What a runtime knows of the model's window, in the shape pi-ai's `Model` carries it. */
@@ -98,10 +108,14 @@ export interface ModelWindow {
  * hands each window only what it can use, so a large ceiling costs nothing until
  * there is genuinely that much to show.
  */
-export function affordableScreen(model: ModelWindow | null | undefined, overheadTokens: number): number | null {
+export function affordableScreen(
+	model: ModelWindow | null | undefined,
+	overheadTokens: number,
+	ratios: TokenRatios = ESTIMATED,
+): number | null {
 	const context = model?.contextWindow;
 	if (!model || !context) return null;
-	const room = context - (model.maxTokens ?? 0) - overheadTokens;
+	const room = (context - (model.maxTokens ?? 0) - ratios.overhead * overheadTokens) / ratios.screen;
 	// A model whose metadata leaves no room at all is metadata to distrust, not a
 	// reason to render nothing.
 	return room > 2000 ? Math.floor(room) : null;
@@ -120,16 +134,23 @@ export function affordableScreen(model: ModelWindow | null | undefined, overhead
  * a runtime passes what it knows of the model, and nothing when it knows
  * nothing. Only then, with no physics to clamp against, is anything held back
  * for the reply.
+ *
+ * `tokens` is how the model counts, as far as anyone knows: what a session has
+ * learned from the provider, or a host's prior for the model before it has.
+ * Absent, the estimate is taken at its word.
  */
 export function screenBudget(
-	run: { contextBudget?: number | null; model?: ModelWindow | null },
+	run: { contextBudget?: number | null; model?: ModelWindow | null; tokens?: TokenScale | null },
 	overheadTokens: number,
 ): number {
-	const context = run.contextBudget ?? DEFAULT_CONTEXT_BUDGET;
-	const policy = screenFromContext(context, overheadTokens);
-	const affordable = affordableScreen(run.model, overheadTokens);
+	const scale: TokenScale = run.tokens ?? ESTIMATED;
+	const asked = run.contextBudget ?? DEFAULT_CONTEXT_BUDGET;
+	const context = scale.ceiling ? Math.min(asked, scale.ceiling) : asked;
+	const policy = screenFromContext(context, overheadTokens, scale);
+	const affordable = affordableScreen(run.model, overheadTokens, scale);
 	if (affordable) return Math.min(policy, affordable);
-	return Math.max(MIN_WINDOW_BUDGET, policy - Math.min(UNKNOWN_MODEL_RESERVE, Math.floor(context * 0.25)));
+	const reserve = Math.min(UNKNOWN_MODEL_RESERVE, Math.floor(context * 0.25));
+	return screenFromContext(context - reserve, overheadTokens, scale);
 }
 
 /** Window content a screen shows when nothing has worked out a real budget. */
@@ -325,6 +346,12 @@ export interface WorkspaceData {
 	recent: ActionRecord[];
 	/** The last step on which something with consequences happened. */
 	lastChangeStep: number | null;
+	/**
+	 * How this session's model counts tokens, learned from what the provider
+	 * reported step by step (`tokens.ts`). Absent where the host started no
+	 * count: the offline provider, whose usage is made up.
+	 */
+	tokens?: TokenCount;
 	/** Consecutive provider failures on the step now being retried, and the last message; absent once a step succeeds. */
 	inferenceFailures?: { count: number; last: string; step: number };
 	/** The run's time budget, when the runtime was told one: when it is up (epoch ms) and how long it was; the turn window shows the time left. */

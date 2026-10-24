@@ -24,6 +24,7 @@ import { overheadTokens, systemPrompt } from "@bottega/core/prompt.ts";
 import { summarize, traceMeta, writeResult } from "@bottega/core/record.ts";
 import { composited, costs, estimateTokens, paintOrder, renderWorkspace, slice } from "@bottega/core/render.ts";
 import { conversationApp, openingLine, personSays, transcript } from "@bottega/core/roles.ts";
+import { counted, ESTIMATED, scaleOf, type TokenScale } from "@bottega/core/tokens.ts";
 import { captureFrame, type Frame } from "@bottega/core/trajectory.ts";
 import {
 	DEFAULT_CONTEXT_BUDGET,
@@ -46,7 +47,7 @@ import {
 	update,
 } from "@bottega/install/index.ts";
 import { refreshCatalog } from "./catalog.ts";
-import { ConfigError, createWorkspace, newWorkspaceConfig, screenFor } from "./config.ts";
+import { ConfigError, createWorkspace, fitScreen, newWorkspaceConfig } from "./config.ts";
 import { runSession } from "./loop.ts";
 import { allModels, FAUX_PROVIDER, ModelError } from "./models.ts";
 import { routeThroughEnvProxy } from "./proxy.ts";
@@ -142,15 +143,26 @@ function human(tokens: number): string {
 	return String(tokens);
 }
 
-/** The setting that was asked for, and the screen it actually bought. */
+/**
+ * The setting that was asked for, and the screen it actually bought. The
+ * context is in the model's tokens and the rest in estimated ones, so the line
+ * says what one is worth in the other.
+ */
 function budgetLine(ws: Workspace): string {
 	const asked = ws.data.config.contextBudget;
 	const screen = ws.data.viewport.budget;
 	const overhead = overheadTokens(ws.data.config.apps, ws.data.config.instructions, ws.data.config.features);
-	const capped = asked && screenFromContext(asked, overhead) > screen ? ", capped by the model" : "";
+	const scale: TokenScale = ws.data.tokens ? scaleOf(ws.data.tokens) : ESTIMATED;
+	const held =
+		scale.ceiling && asked && scale.ceiling < asked ? `, held under ${human(scale.ceiling)} by a refusal` : "";
+	const capped = !held && asked && screenFromContext(asked, overhead, scale) > screen ? ", capped by the model" : "";
+	const counted = ws.data.tokens
+		? `; the model counts ×${scale.overhead.toFixed(2)} for those and ×${scale.screen.toFixed(2)} for the screen, ` +
+			`learned over ${ws.data.tokens.steps} step(s)`
+		: "";
 	return (
 		`context=${asked ? human(asked) : "?"} → screen=~${screen.toLocaleString()} tok` +
-		` (after ~${overhead.toLocaleString()} tok of prompt + schemas${capped})`
+		` (after ~${overhead.toLocaleString()} tok of prompt + schemas${held}${capped}${counted})`
 	);
 }
 
@@ -377,7 +389,7 @@ const COMMANDS: Record<string, Command> = {
 			if (values.order) config.order = choice<Order>(values, "order", ORDERS, "stable");
 			if (values.context) {
 				config.contextBudget = num(values, "context", DEFAULT_CONTEXT_BUDGET);
-				ws.data.viewport.budget = screenFor(config);
+				fitScreen(ws, { asked: true });
 			}
 			ws.save();
 			console.log(`order=${config.order} ${budgetLine(ws)}`);
@@ -481,9 +493,14 @@ const COMMANDS: Record<string, Command> = {
 			);
 			const tools = toolsFor(ws.data.config.apps);
 			const schemas = estimateTokens(JSON.stringify(tools));
+			// Estimated, as everything here is; what the provider will count for it
+			// is what the session has learned of the model.
+			const billed = ws.data.tokens
+				? `, which ${ws.data.tokens.model} counts as ~${counted(scaleOf(ws.data.tokens), sys + schemas, report.rendered)}`
+				: "";
 			console.log(
 				`\nprompt this turn: ~${report.rendered} tok workspace + ~${sys} tok system + ` +
-					`~${schemas} tok schemas (${tools.length} tools) = ~${report.rendered + sys + schemas}`,
+					`~${schemas} tok schemas (${tools.length} tools) = ~${report.rendered + sys + schemas}${billed}`,
 			);
 			console.log(`fixed overhead, paid every request: ~${sys + schemas} tok`);
 			// A lower bound on the message-list equivalent: it would also carry every

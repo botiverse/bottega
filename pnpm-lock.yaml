@@ -24,6 +24,22 @@ importers:
         specifier: ^2.2.2
         version: 2.2.2
 
+  apps/agents:
+    dependencies:
+      '@bottega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@bottega/hub':
+        specifier: workspace:*
+        version: link:../../framework/hub
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   apps/board:
     dependencies:
       '@bottega/core':
@@ -54,6 +70,22 @@ importers:
       '@bottega/core':
         specifier: workspace:*
         version: link:../../core
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  apps/charter:
+    dependencies:
+      '@bottega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@bottega/hub':
+        specifier: workspace:*
+        version: link:../../framework/hub
     devDependencies:
       '@types/node':
         specifier: ^26.6.5
@@ -222,9 +254,15 @@ importers:
 
   apps/standard:
     dependencies:
+      '@bottega/app-agents':
+        specifier: workspace:*
+        version: link:../agents
       '@bottega/app-board':
         specifier: workspace:*
         version: link:../board
+      '@bottega/app-charter':
+        specifier: workspace:*
+        version: link:../charter
       '@bottega/app-chat':
         specifier: workspace:*
         version: link:../chat
@@ -246,12 +284,18 @@ importers:
       '@bottega/app-terminal':
         specifier: workspace:*
         version: link:../terminal
+      '@bottega/app-topics':
+        specifier: workspace:*
+        version: link:../topics
       '@bottega/channels':
         specifier: workspace:*
         version: link:../../framework/channels
       '@bottega/core':
         specifier: workspace:*
         version: link:../../core
+      '@bottega/hub':
+        specifier: workspace:*
+        version: link:../../framework/hub
       '@bottega/ui':
         specifier: workspace:*
         version: link:../../ui
@@ -316,6 +360,25 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  apps/topics:
+    dependencies:
+      '@bottega/channels':
+        specifier: workspace:*
+        version: link:../../framework/channels
+      '@bottega/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@bottega/hub':
+        specifier: workspace:*
+        version: link:../../framework/hub
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   bench:
     dependencies:
       '@bottega/apps':
@@ -358,6 +421,9 @@ importers:
       '@bottega/app-slack':
         specifier: workspace:*
         version: link:../apps/slack
+      '@bottega/app-topics':
+        specifier: workspace:*
+        version: link:../apps/topics
       '@bottega/apps':
         specifier: workspace:*
         version: link:../apps/standard
@@ -373,6 +439,9 @@ importers:
       '@bottega/host':
         specifier: workspace:*
         version: link:../framework/host
+      '@bottega/hub':
+        specifier: workspace:*
+        version: link:../framework/hub
       '@bottega/install':
         specifier: workspace:*
         version: link:../framework/install
@@ -485,6 +554,19 @@ importers:
       '@bottega/mcp':
         specifier: workspace:*
         version: link:../mcp
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  framework/hub:
+    dependencies:
+      '@bottega/core':
+        specifier: workspace:*
+        version: link:../../core
     devDependencies:
       '@types/node':
         specifier: ^26.6.5

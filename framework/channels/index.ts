@@ -95,6 +95,14 @@ function kindOf<K extends Schema | undefined>(backend: Backend<K>, win: WindowSt
 	return kind === "channel" || kind === "thread" ? kind : "list";
 }
 
+/**
+ * A channel as a person writes it: `#eng`, or `@ci` for one whose name says
+ * it is a person or an agent — a direct conversation, which no `#` names.
+ */
+function tag(name: string): string {
+	return name.startsWith("@") ? name : `#${name}`;
+}
+
 /* ── the service ──────────────────────────────────────────────────────────── */
 
 /**
@@ -166,7 +174,7 @@ async function find<K extends Schema | undefined>(
 	throw noSuch(
 		"channel",
 		named,
-		known.map((ch) => `#${ch.name}`),
+		known.map((ch) => tag(ch.name)),
 	);
 }
 
@@ -249,7 +257,7 @@ function renderList<K extends Schema | undefined>(backend: Backend<K>, ctx: Ctx<
 				// is not a property of the channel but of what this token may do with
 				// it, and an agent that reads it here does not spend a call finding out.
 				const shut = ch.member === false ? " · not joined" : "";
-				return `#${ch.name}${ch.topic ? ` — ${ch.topic}` : ""}${shut}${where ? ` → ${where}` : ""}`;
+				return `${tag(ch.name)}${ch.topic ? ` — ${ch.topic}` : ""}${shut}${where ? ` → ${where}` : ""}`;
 			})
 			.join("\n"),
 	);
@@ -284,7 +292,7 @@ function day(at?: number): string {
  * agent would have to copy exactly, once per message, at a cost of about a
  * hundred tokens a screen. The window keeps the mapping; the agent counts.
  */
-function render(win: WindowState, messages: Message[], who: Record<string, string>, more = false): void {
+export function render(win: WindowState, messages: Message[], who: Record<string, string>, more = false): void {
 	win.state.ids = messages.map((m) => m.ts);
 	if (!messages.length) {
 		replaceBuffer(win, empty("nothing said here yet"));
@@ -357,7 +365,7 @@ async function channelWindow<K extends Schema | undefined>(
 	}
 	const win = await ctx.windowFor(
 		(win) => kindOf(backend, win) === "channel" && stateString(win, "channel") === channel.id,
-		`#${channel.name}`,
+		tag(channel.name),
 	);
 	win.state.channel = channel.id;
 	return win;
@@ -377,11 +385,11 @@ async function threadWindow<K extends Schema | undefined>(
 			stateString(win, "root") === ts,
 	);
 	if (found) return found;
-	const win = await ctx.open(`#${channel.name}`);
+	const win = await ctx.open(tag(channel.name));
 	win.state.kind = "thread";
 	win.state.channel = channel.id;
 	win.state.root = ts;
-	win.title = `#${channel.name} thread`;
+	win.title = `${tag(channel.name)} thread`;
 	return win;
 }
 
@@ -453,7 +461,7 @@ function shown<K extends Schema | undefined>(
 	);
 	if (!win) {
 		throw new Error(
-			`#${channel.name} is not open — ${hint(backend, "open", `#${channel.name}`)} first, then point at a message`,
+			`${tag(channel.name)} is not open — ${hint(backend, "open", tag(channel.name))} first, then point at a message`,
 		);
 	}
 	return win;
@@ -496,7 +504,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 		const win = await channelWindow(backend, ctx, channel);
 		await project(backend, ctx, at, win);
 		ctx.focus(win);
-		const where = backend.solo ? "sent" : `sent to #${channel.name}`;
+		const where = backend.solo ? "sent" : `sent to ${tag(channel.name)}`;
 		return `${where} (${message.length} chars) — ${win.id}`;
 	};
 
@@ -508,7 +516,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 		const wanted = query.toLowerCase();
 		const deep = await fetchMessages(backend, ctx, at, channel.id, undefined, REACH);
 		const hits = deep.filter((message) => message.text.toLowerCase().includes(wanted));
-		const label = backend.solo ? `${backend.name} "${query}"` : `#${channel.name} "${query}"`;
+		const label = backend.solo ? `${backend.name} "${query}"` : `${tag(channel.name)} "${query}"`;
 		// A window of its own, so the conversation stays where it was.
 		// Filtering it in place would hide the last thing anyone said, which is
 		// usually the part being answered.
@@ -585,7 +593,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				win.scroll = 0;
 				renderList(backend, ctx, at);
 				ctx.focus(win);
-				return `#${channel.name}: ${messages.length} message(s) in ${win.id}`;
+				return `${tag(channel.name)}: ${messages.length} message(s) in ${win.id}`;
 			},
 		}),
 		verb({
@@ -600,7 +608,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				// The directory holds `member`, and it just changed.
 				await fetchChannels(backend, ctx, at);
 				renderList(backend, ctx, at);
-				return `joined #${channel.name} — ${hint(backend, "open", `#${channel.name}`)} to read it`;
+				return `joined ${tag(channel.name)} — ${hint(backend, "open", tag(channel.name))} to read it`;
 			},
 		}),
 		verb({
@@ -633,7 +641,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				render(win, messages, names(at), moreBehind(messages));
 				win.scroll = 0;
 				ctx.focus(win);
-				return `#${channel.name} thread: ${messages.length} message(s) in ${win.id}`;
+				return `${tag(channel.name)} thread: ${messages.length} message(s) in ${win.id}`;
 			},
 		}),
 		verb({
@@ -659,7 +667,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				// nothing about it looks stale.
 				await project(backend, ctx, at, shown(backend, ctx, channel));
 				ctx.focus(win);
-				return `replied in #${channel.name} [${n}] — ${count} message(s) in ${win.id}`;
+				return `replied in ${tag(channel.name)} [${n}] — ${count} message(s) in ${win.id}`;
 			},
 		}),
 		verb({
@@ -749,7 +757,7 @@ export function channelsApp<K extends Schema | undefined = undefined>(backend: B
 			}
 			win.state.kind = "channel";
 			win.state.name = named.replace(/^#/, "");
-			win.title = `#${named.replace(/^#/, "")}`;
+			win.title = tag(named.replace(/^#/, ""));
 			replaceBuffer(win, empty("not read yet"));
 		},
 

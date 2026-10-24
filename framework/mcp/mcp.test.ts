@@ -16,7 +16,9 @@ import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { applyAction, bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { ctxOf, getApp, registerApps, Type } from "@bottega/core/app.ts";
+import { waking } from "@bottega/core/inbox.ts";
 import { imagesOf, renderWorkspace } from "@bottega/core/render.ts";
+import { beginStep } from "@bottega/core/step.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { Workspace } from "@bottega/core/workspace.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -48,7 +50,9 @@ const few: McpSpec = {
 	tools: { get_note: { window: "note {id}" }, add: {} },
 	offer: "listed",
 };
-registerApps(mcpApp(counter), mcpApp(noted), mcpApp(prefixed), mcpApp(few));
+/** The same server, whose every change is worth waking for. */
+const loud: McpSpec = { ...counter, name: "loud", updates: "wake" };
+registerApps(mcpApp(counter), mcpApp(noted), mcpApp(prefixed), mcpApp(few), mcpApp(loud));
 
 const roots: string[] = [];
 after(async () => {
@@ -56,6 +60,7 @@ after(async () => {
 	await disconnect("noted");
 	await disconnect("prefixed");
 	await disconnect("few");
+	await disconnect("loud");
 	for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
@@ -69,6 +74,27 @@ async function workspace(app: string): Promise<Workspace> {
 		{ provider: "faux", model: "faux", workdir, apps: [app], order: "stable" },
 		{ store: envStore(root), cwd: root },
 	);
+}
+
+/** Sessions in one project: separate stores, one working directory — so one connection between them. */
+async function sharing(app: string, count: number): Promise<Workspace[]> {
+	const project = mkdtempSync(join(tmpdir(), "bottega-mcp-"));
+	roots.push(project);
+	const workdir = join(project, "project");
+	mkdirSync(workdir, { recursive: true });
+	const sessions: Workspace[] = [];
+	for (let n = 0; n < count; n += 1) {
+		const root = mkdtempSync(join(tmpdir(), "bottega-mcp-"));
+		roots.push(root);
+		sessions.push(
+			await bootstrapWorkspace(
+				"m",
+				{ provider: "faux", model: "faux", workdir, apps: [app], order: "stable" },
+				{ store: envStore(root), cwd: root },
+			),
+		);
+	}
+	return sessions;
 }
 
 const say = async (ws: Workspace, app: string, input: string) =>
@@ -231,20 +257,7 @@ describe("a server started here", () => {
 
 describe("two sessions in one project", () => {
 	test("share one server, and each is drawn again when it says a resource changed", async () => {
-		// Two stores, one working directory: the one connection a project gets.
-		const workdir = join(mkdtempSync(join(tmpdir(), "bottega-mcp-")), "project");
-		roots.push(join(workdir, ".."));
-		mkdirSync(workdir, { recursive: true });
-		const open = async () => {
-			const root = mkdtempSync(join(tmpdir(), "bottega-mcp-"));
-			roots.push(root);
-			return bootstrapWorkspace(
-				"m",
-				{ provider: "faux", model: "faux", workdir, apps: ["counter"], order: "stable" },
-				{ store: envStore(root), cwd: root },
-			);
-		};
-		const sessions = [await open(), await open()];
+		const sessions = await sharing("counter", 2);
 		for (const ws of sessions) await say(ws, "counter", "resource counter://count");
 		// The first session acts, which draws its own windows again, and is the
 		// first to step after it; the second hears of the change only from the server.
@@ -260,6 +273,35 @@ describe("two sessions in one project", () => {
 			);
 		}
 		for (const ws of sessions) assert.match(renderWorkspace(ws), /\nresource says 4\n/);
+	});
+});
+
+describe("a resource the server says changed", () => {
+	test("is drawn again before the next step's screen, saying nothing, by default", async () => {
+		const [ws, other] = (await sharing("counter", 2)) as [Workspace, Workspace];
+		await say(ws, "counter", "resource counter://count");
+		// Changed behind the session's back: by the other session, on the same server.
+		await say(other, "counter", "add 3");
+		await new Promise((done) => setTimeout(done, 200));
+		beginStep(ws);
+		const screen = renderWorkspace(ws);
+		assert.match(screen, /\nresource says 3\n/);
+		assert.doesNotMatch(screen, /counter:\/\/count changed/);
+		assert.deepEqual(waking(ws), []);
+	});
+
+	test("is pointed at from the turn window, and wakes the session, when the manifest says so", async () => {
+		const ws = await workspace("loud");
+		await say(ws, "loud", "resource counter://count");
+		const win = titled(ws, "loud", "counter://count");
+		assert.ok(win);
+		await say(ws, "loud", "add 2");
+		await new Promise((done) => setTimeout(done, 200));
+		assert.match(renderWorkspace(ws), new RegExp(`\nloud: counter://count changed — ${win.id}\n`));
+		assert.deepEqual(
+			waking(ws).map((event) => [event.app, event.subject, event.refresh]),
+			[["loud", "counter://count", [win.id]]],
+		);
 	});
 });
 

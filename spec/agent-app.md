@@ -227,6 +227,7 @@ verb uses.
 | `mcp` | yes | object | One entry of an `mcpServers` configuration, as it stands there: `{ "url", "headers"? }` for a remote server over streamable HTTP, or `{ "command", "args"?, "env"? }` for one run here on stdio. A `type` is accepted and not needed. `headers` and `env` values are templates over `config` (§6.2). A remote entry MAY also carry `port`, the local port an OAuth redirect comes back to. |
 | `tools` | no | object | What the manifest says of a tool, by the server's name for it or by the verb it becomes (below): `{ "get_issue": { "window": "issue {id}" } }`. |
 | `offer` | no | `"all"` or `"listed"` | Which tools a session is offered: all the server lists, the default, or only those listed in `tools` — `"search": {}` lists one as it is. A server offers sixty; a session wants fifteen. |
+| `updates` | no | `"ambient"`, `"notice"` or `"wake"` | What a resource the server says has changed is to the agent: its window drawn again before the next step, the default; and a line pointing at it where the agent reads what happened since its last step; and an idle session woken to look. |
 
 An entry of `tools`, whose fields mean what they mean on a CLI verb (§5.1):
 
@@ -250,8 +251,10 @@ An entry of `tools`, whose fields mean what they mean on a CLI verb (§5.1):
   can look at one, beside the screen, for as long as the window is on it; the
   window's text says a picture is there, so a model that cannot look still
   knows what it is not seeing.
-- A resource is a window, titled `resource <uri>`; when the server supports
-  subscriptions, the window is drawn again when the server says it changed.
+- A resource is a window, titled with its URI; when the server supports
+  subscriptions, the window is drawn again when the server says it changed —
+  in every session that shows it, before that session's next step — and
+  `updates` says whether the agent is also told, or woken.
 - A remote server is authorized with OAuth in the person's browser, once.
   Tokens are the host's to keep, with its other secrets; they MUST NOT be
   written into the package. A server that takes a key instead declares it as

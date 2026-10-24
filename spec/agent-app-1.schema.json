@@ -139,6 +139,10 @@
 			"enum": ["all", "listed"],
 			"description": "MCP: which tools a session is offered — all the server lists (the default), or only those listed in `tools`."
 		},
+		"updates": {
+			"enum": ["ambient", "notice", "wake"],
+			"description": "MCP: what a resource the server says has changed is to the agent — its window drawn again before the next step (`ambient`, the default), and a line in the turn window pointing at it (`notice`), and an idle session woken to look (`wake`)."
+		},
 		"module": {
 			"type": "object",
 			"description": "Module: code loaded into the host's process.",

@@ -10,6 +10,7 @@ export function Row({
 	open,
 	note,
 	bad,
+	detail,
 	dim,
 }: {
 	name: ReactNode;
@@ -20,6 +21,8 @@ export function Row({
 	note?: string;
 	/** The note is a problem, and reads as one. Default: it is not. */
 	bad?: boolean;
+	/** What takes more than the row's one line, drawn under it at full width. */
+	detail?: ReactNode;
 	dim?: boolean;
 }) {
 	return (
@@ -28,6 +31,7 @@ export function Row({
 			<span className={`item-what${dim ? " dim" : ""}`}>{what}</span>
 			<span className="item-do">{actions}</span>
 			{note ? <span className={`item-note${bad ? " error" : ""}`}>{note}</span> : null}
+			{detail ? <div className="item-detail">{detail}</div> : null}
 		</div>
 	);
 }

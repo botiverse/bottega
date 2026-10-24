@@ -552,8 +552,8 @@ body.empty .status {
 	overflow: auto;
 	max-height: 40vh;
 }
-.usage {
-	margin: 6px 0 0;
+.plain.usage {
+	margin: 0;
 	padding: 0;
 	color: var(--ink3);
 	font-size: 11px;

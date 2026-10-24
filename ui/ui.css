@@ -565,6 +565,10 @@ textarea.control {
 .item-note.error {
 	color: var(--bad);
 }
+.item-detail {
+	grid-column: 2 / -1;
+	min-width: 0;
+}
 .item-add {
 	grid-template-columns: 1fr;
 	padding-top: 2px;

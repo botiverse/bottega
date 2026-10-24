@@ -158,12 +158,22 @@ export function allocateBudgets(ws: Workspace): void {
 		spare += Math.max(0, share(win) - COLLAPSED_BUDGET);
 		budget.set(win.id, COLLAPSED_BUDGET);
 	}
-	if (spare > 0) {
-		const survivors = dynamic.filter((win) => !win.collapsed);
-		const totalW = survivors.reduce((sum, win) => sum + Math.max(1, win.weight), 0) || 1;
-		for (const win of survivors) {
-			budget.set(win.id, share(win) + (spare * Math.max(1, win.weight)) / totalW);
+	// What standing down freed goes to the windows still short of what they can
+	// use, by weight, none past its want. Shared among every survivor, it gave
+	// windows already whole more than they could draw while the one that was cut
+	// stayed cut.
+	let hungry = dynamic.filter((win) => !win.collapsed && share(win) < (want.get(win.id) ?? 0) - 1);
+	while (spare > 1 && hungry.length) {
+		const totalW = hungry.reduce((sum, win) => sum + Math.max(1, win.weight), 0);
+		let handed = 0;
+		for (const win of hungry) {
+			const take = Math.min((spare * Math.max(1, win.weight)) / totalW, (want.get(win.id) ?? 0) - share(win));
+			budget.set(win.id, share(win) + take);
+			handed += take;
 		}
+		spare -= handed;
+		if (handed < 1) break;
+		hungry = hungry.filter((win) => share(win) < (want.get(win.id) ?? 0) - 1);
 	}
 	for (const win of dynamic) {
 		win.budget = win.collapsed ? COLLAPSED_BUDGET : clampBudget(budget.get(win.id) ?? MIN_WINDOW_BUDGET, screen);

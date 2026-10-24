@@ -185,6 +185,20 @@ describe("actions create the window their result belongs in", () => {
 		assert.equal(ws.windows.filter((w) => w.app === "editor").length, 1);
 	});
 
+	test("two regions the window has room for are both drawn whole", async () => {
+		// The allocator grants the window what its regions add up to; split evenly,
+		// the long one was cut however much room there was.
+		const { ws, workdir } = await fixture();
+		const body = Array.from({ length: 400 }, (_, i) => `line ${i + 1} of a file long enough to matter`);
+		writeFileSync(join(workdir, "long.txt"), body.join("\n"));
+		await act(ws, "read", { path: "long.txt", offset: 1, limit: 5 });
+		await act(ws, "read", { path: "long.txt", offset: 200, limit: 180 });
+		const editor = block(renderWorkspace(ws), editorFor(ws));
+		assert.match(editor, /line 5 of a file/);
+		assert.match(editor, /line 379 of a file/, "the long region was cut in a window with room for it");
+		assert.doesNotMatch(editor, /line\(s\) below, not shown/);
+	});
+
 	test("re-reading around the same place merges rather than duplicating", async () => {
 		const { ws } = await fixture();
 		await act(ws, "read", { path: "data.py", offset: 1, limit: 4 });

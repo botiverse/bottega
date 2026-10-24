@@ -771,6 +771,6 @@ export function shared<T>(path: string, make: () => T): Shared<T> {
 }
 
 export { childEnv, type Exec, ExecError, type ExecOptions, run, setExec } from "./exec.ts";
-export { NO_ROOM, takeWithin } from "./render.ts";
+export { lineCost, NO_ROOM, takeWithin } from "./render.ts";
 export { configVar, keyVar, type Store } from "./store.ts";
 export { type Anchor, push, replaceBuffer, type WindowState, type Workspace } from "./workspace.ts";

@@ -30,7 +30,8 @@ function typing(target: EventTarget | null): boolean {
 
 /**
  * Esc closes what is up — or stops the agent, when nothing is up. ← and →
- * walk the steps, when nothing that takes typing has the focus.
+ * walk the steps. Neither the stop nor the steps happen while something that
+ * takes typing has the focus.
  * The listener is subscribed once and reads the page through a ref, so a tick
  * of the state does not tear it down and put it back.
  */
@@ -55,7 +56,9 @@ export function useShortcuts(at: Shortcuts): void {
 			if (event.key !== "Escape") return;
 			if (page.inspecting) return page.closeInspect();
 			if (page.doc) return page.closeDoc();
-			if (page.busy) void window.bottega.interrupt();
+			// In a field, Esc is the typing's — it is how an input method puts its
+			// candidates away — and a stopped turn cannot be taken back.
+			if (page.busy && !typing(event.target)) void window.bottega.interrupt();
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);

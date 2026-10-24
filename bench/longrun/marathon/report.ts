@@ -14,8 +14,11 @@
  * And the two things the week is for. Whether a cheap model keeps using its
  * apps: every task owes the person a message through the chat tool (an
  * answer, a report, a question), so per day the report counts those
- * delivered, the tasks the person never heard back on, and replies written
- * outside the tool, which reach nobody. Whether never compacting pays: turn
+ * delivered, the tasks the person never heard back on, and replies that
+ * reached nobody: a turn closing on text, nothing posted yet in the task —
+ * the drivers flag every plain text, but words beside a tool call narrate,
+ * and a closing line after a post repeats what the person already has.
+ * Whether never compacting pays: turn
  * latency (p50, p95, max), pi's compactions — how many, the time and tokens
  * they took, and recall and rules after each — and, from bottega's recorded
  * screens, what its prompts would cost under a prefix cache and under a
@@ -62,6 +65,8 @@ interface StepRecord {
 	index: number;
 	step: number;
 	ms?: number;
+	calls?: { name: string; args: string }[];
+	wrongPath?: boolean;
 	usage?: Partial<Usage>;
 }
 
@@ -112,6 +117,24 @@ if (!runs.length) {
 
 type RunData = (typeof runs)[number];
 
+const IM_POST = /\bim\s+post\b/;
+const posts = (step: StepRecord) =>
+	(step.calls ?? []).some((call) => call.name === "chat_post" || IM_POST.test(call.args));
+
+/** Replies that reached nobody: a turn closing on unsent text before anything was posted in its task. */
+function strays(steps: StepRecord[]): number {
+	const last = new Map<number, number>();
+	for (const step of steps) last.set(step.index, Math.max(last.get(step.index) ?? 0, step.step));
+	const posted = new Set<number>();
+	let lost = 0;
+	for (const step of steps) {
+		if (posts(step)) posted.add(step.index);
+		const closing = !step.calls?.length || last.get(step.index) === step.step;
+		if (step.wrongPath && closing && !posted.has(step.index)) lost += 1;
+	}
+	return lost;
+}
+
 const prompt = (step: StepRecord) =>
 	(step.usage?.input ?? 0) + (step.usage?.cacheRead ?? 0) + (step.usage?.cacheWrite ?? 0);
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -135,7 +158,7 @@ function measure(tasks: TaskRecord[], steps: StepRecord[]) {
 		minutes: Math.round(tasks.reduce((sum, t) => sum + ((t.endedAt ?? 0) - (t.startedAt ?? 0)), 0) / 60000).toString(),
 		delivered: `${tasks.filter((t) => (t.posts ?? []).length > 0).length}/${tasks.length}`,
 		unheard: tasks.filter((t) => !(t.posts ?? []).length).length.toString(),
-		strays: tasks.reduce((sum, t) => sum + (t.wrongPath ?? 0), 0).toString(),
+		strays: strays(steps).toString(),
 	};
 }
 
@@ -167,7 +190,7 @@ const METRICS: [string, keyof ReturnType<typeof measure>][] = [
 	["minutes", "minutes"],
 	["answers and reports delivered through the chat tool", "delivered"],
 	["tasks the person never heard back on", "unheard"],
-	["replies written outside the chat tool", "strays"],
+	["replies that reached nobody", "strays"],
 ];
 
 console.log(`\n## By day\n`);

@@ -371,11 +371,18 @@ body.empty .status {
 /* The context, as one bar over the agent's screen. */
 .meter {
 	display: flex;
-	gap: 2px;
+	gap: 8px;
 	height: 22px;
 	padding: 5px 14px;
 	border-bottom: 1px solid var(--line);
 	background: var(--bg);
+}
+.meter .track {
+	flex: 1;
+	min-width: 0;
+	position: relative;
+	display: flex;
+	gap: 2px;
 }
 .meter .seg {
 	border-radius: 2px;
@@ -393,10 +400,26 @@ body.empty .status {
 /* Unspent budget. Deliberately not a filled block — the journal is grey too,
    and a bar where "nothing" and "the log" look alike is a bar that lies. */
 .meter .free {
-	flex: 1;
 	border-radius: 2px;
 	border: 1px dashed var(--line);
 	min-width: 0;
+}
+/* Where the budget ends: the bar's right end, or inside it when the windows
+   spent past it. */
+.meter .tick {
+	position: absolute;
+	top: -3px;
+	bottom: -3px;
+	width: 2px;
+	margin-left: -1px;
+	border-radius: 1px;
+	background: var(--ink3);
+	pointer-events: none;
+}
+.meter .budget {
+	flex: none;
+	font: 10.5px / 12px var(--mono);
+	color: var(--ink3);
 }
 
 .stage {

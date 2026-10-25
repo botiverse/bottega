@@ -98,6 +98,21 @@ export function allocateBudgets(ws: Workspace): void {
  */
 const MARGIN = 0.8;
 
+/**
+ * A cut window's budget, down to the power of two below it.
+ *
+ * A share moves whenever any window's does — one opens, one grows a line —
+ * and a cut window drawn at a new share rewrites text the model was already
+ * shown, though nothing in the window changed: on a Haiku marathon through
+ * OpenRouter, a 17,000-token terminal re-cut on every step as the chat and the
+ * journal grew wrote 72% of each screen to the cache and read 4% of it back.
+ * On a power of two the cut moves only when the share has halved or doubled.
+ */
+function snap(tokens: number): number {
+	if (tokens <= MIN_WINDOW_BUDGET) return tokens;
+	return Math.max(MIN_WINDOW_BUDGET, 2 ** Math.floor(Math.log2(tokens)));
+}
+
 /** What a window will draw at its budget: no more than its content, nothing past its title when stood down. */
 function draws(win: WindowState): number {
 	return win.collapsed ? COLLAPSED_BUDGET : Math.min(win.budget, demand(win) - HEADROOM);
@@ -222,6 +237,30 @@ function divide(ws: Workspace): void {
 		spare -= handed;
 		if (handed < 1) break;
 		hungry = hungry.filter((win) => share(win) < (want.get(win.id) ?? 0) - 1);
+	}
+	// Every cut window snaps (`snap`) but the one in focus, the window being
+	// worked on: it changes anyway, and it is where the next step looks. What the
+	// snapping leaves over makes cut windows whole, the nearest to whole first,
+	// because a whole window draws the same at any budget from then on; what is
+	// left after that stays unspent. Replayed over every corpus, the screen's
+	// cost under Anthropic's cache fell 9–22% and under DeepSeek's 8–19%, and the
+	// needs shown held or rose.
+	const isCut = (win: WindowState) => !win.collapsed && share(win) < (want.get(win.id) ?? 0) - 1;
+	let left = 0;
+	for (const win of dynamic) {
+		if (!isCut(win) || win.id === ws.data.focus) continue;
+		const snapped = snap(share(win));
+		left += share(win) - snapped;
+		budget.set(win.id, snapped);
+	}
+	const short = dynamic
+		.filter(isCut)
+		.map((win) => ({ win, deficit: (want.get(win.id) ?? 0) - share(win) }))
+		.sort((a, b) => a.deficit - b.deficit);
+	for (const { win, deficit } of short) {
+		if (deficit > left) break;
+		budget.set(win.id, want.get(win.id) ?? 0);
+		left -= deficit;
 	}
 	for (const win of dynamic) {
 		win.budget = win.collapsed ? COLLAPSED_BUDGET : clampBudget(budget.get(win.id) ?? MIN_WINDOW_BUDGET, screen);

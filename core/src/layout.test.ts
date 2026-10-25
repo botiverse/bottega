@@ -65,7 +65,8 @@ describe("what a stand-down frees", () => {
 		ws.allocateBudgets();
 		assert.ok(old.collapsed, "the oldest starved window should stand down");
 		assert.ok(small.budget <= 300, `the whole window was handed ${small.budget}, more than it can draw`);
-		assert.ok(big.budget >= 2000 - 300 - 40 - 2, `the cut window got ${big.budget} of what was freed`);
+		// Freed and handed on it is about 1,660; cut, it is drawn at the power of two below.
+		assert.ok(big.budget >= 1024, `the cut window got ${big.budget} of what was freed`);
 	});
 });
 
@@ -99,5 +100,28 @@ describe("the floor every window is given", () => {
 		ws.allocateBudgets();
 		assert.ok(!memory.collapsed, "a locked window stood down");
 		assert.ok(!windows[1]?.collapsed, "the focused window stood down");
+	});
+});
+
+describe("a cut window", () => {
+	test("keeps its cut while a neighbour grows, until its share halves or doubles", () => {
+		const big = window("w1", "plain", 1000, 1);
+		const growing = window("w2", "plain", 40, 2);
+		const ws = workspace(4000, [big, growing]);
+		ws.allocateBudgets();
+		const before = big.budget;
+		growing.lines.push(...Array.from({ length: 20 }, (_, i) => `w2 new line ${i} with some words on it`));
+		ws.allocateBudgets();
+		assert.equal(big.budget, before, "the cut window was re-cut by a neighbour's growth");
+		assert.equal(Math.log2(before) % 1, 0, `a cut of ${before} is not a power of two`);
+	});
+
+	test("in focus, takes its whole share: it is the one being worked on", () => {
+		const big = window("w1", "plain", 1000, 1);
+		const other = window("w2", "plain", 40, 2);
+		const ws = workspace(4000, [big, other]);
+		ws.data.focus = "w1";
+		ws.allocateBudgets();
+		assert.ok(big.budget > 2048, `the focused window was cut to ${big.budget}`);
 	});
 });

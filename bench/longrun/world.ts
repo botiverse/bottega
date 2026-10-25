@@ -395,6 +395,8 @@ export interface Painted {
 	/** The screen as a model would be sent it: with the status line under the windows, warnings left out. */
 	prompt: string;
 	tokens: number;
+	/** Where in `prompt` the tail begins, the first window that paints last: where core writes its cache entry. */
+	tail: number;
 	/** The windows' content, title bars left out: what the allocator divides `budget` into. */
 	content: number;
 	/** The screen budget it was painted at. */
@@ -537,7 +539,17 @@ export function paintSession(
 			});
 			carried.set(win.id, { collapsed: Boolean(win.collapsed), block: text, changedAt: win.changedAt });
 		}
-		const screen = `${[...header(world.frame), texts.join("\n\n")].join("\n\n")}\n`;
+		const top = header(world.frame).join("\n\n");
+		const screen = `${[top, texts.join("\n\n")].join("\n\n")}\n`;
+		// As `renderScreen` finds it: the first window that paints last, or the status line.
+		const first = order.findIndex((win) => {
+			const flag = getApp(win.app).defaults?.volatile;
+			return flag === "interactive" ? ws.data.interactive === true : flag === true;
+		});
+		const tail =
+			top.length +
+			2 +
+			(first < 0 ? texts.join("\n\n").length + 2 : texts.slice(0, first).reduce((n, text) => n + text.length + 2, 0));
 		// The status line as the live screen draws it, with the idle and stall
 		// warnings left out: they are read off an action history a frame does not keep.
 		ws.data.recent = [];
@@ -548,6 +560,7 @@ export function paintSession(
 			step: world,
 			screen,
 			prompt,
+			tail,
 			tokens: estimateTokens(screen),
 			content,
 			budget: ws.data.viewport.budget,

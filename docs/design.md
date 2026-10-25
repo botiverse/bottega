@@ -29,10 +29,13 @@ else its family's (`core/src/tokens.ts`), and its screen is what the context
 leaves in the model's tokens: at 32k, 11,919 estimated tokens on Claude, 18,220
 on DeepSeek and 20,761 on GPT-6, where all three used to get 25,209. Replayed
 over those steps, the learned count was within 0.4% of the provider's at the
-median step (`bench/tokens`).
+median step (`bench/tokens`). A smaller screen at the same setting costs steps:
+on the marathon day at 16k on DeepSeek, three runs a side, the share of steps
+over the context fell from 39.3% to 0.2% and the calls a day rose from 109 to
+183. The old `--context 16000` bought what 21,400 buys now.
 
-It used to get about 18k: a quarter of the context was held back for the
-model's reply. With no transcript that is space kept against an accumulation
+Before either of those, a 32k session got about 18k: a quarter of the context
+was held back for the model's reply. With no transcript that is space kept against an accumulation
 that cannot happen — the reply is thrown away at the end of the turn and never
 enters another prompt. What the answer costs is room inside the *model's*
 window, so it is subtracted there: the screen is the smaller of the two bounds,

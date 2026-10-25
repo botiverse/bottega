@@ -135,6 +135,14 @@ function strays(steps: StepRecord[]): number {
 	return lost;
 }
 
+/**
+ * A step that took longer than this was waiting out a network outage (the
+ * drivers retry a failed call on the same workspace), not answering: it is
+ * left out of latency and its time is taken off the task's minutes.
+ */
+const OUTAGE = 15 * 60_000;
+const outage = (step: StepRecord) => (step.ms ?? 0) > OUTAGE;
+
 const prompt = (step: StepRecord) =>
 	(step.usage?.input ?? 0) + (step.usage?.cacheRead ?? 0) + (step.usage?.cacheWrite ?? 0);
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -155,7 +163,13 @@ function measure(tasks: TaskRecord[], steps: StepRecord[]) {
 		tokens: Math.round(mean(tokens)).toLocaleString("en-US"),
 		cache: pct(cached, total),
 		cost: `$${tasks.reduce((sum, task) => sum + (task.usage?.cost ?? 0), 0).toFixed(3)}`,
-		minutes: Math.round(tasks.reduce((sum, t) => sum + ((t.endedAt ?? 0) - (t.startedAt ?? 0)), 0) / 60000).toString(),
+		minutes: Math.round(
+			(tasks.reduce((sum, t) => sum + ((t.endedAt ?? 0) - (t.startedAt ?? 0)), 0) -
+				steps
+					.filter((step) => outage(step) && tasks.some((task) => task.index === step.index))
+					.reduce((sum, step) => sum + (step.ms ?? 0), 0)) /
+				60000,
+		).toString(),
 		delivered: `${tasks.filter((t) => (t.posts ?? []).length > 0).length}/${tasks.length}`,
 		unheard: tasks.filter((t) => !(t.posts ?? []).length).length.toString(),
 		strays: strays(steps).toString(),
@@ -234,13 +248,21 @@ function percentile(sorted: number[], q: number): number {
 }
 
 function printLatency(): void {
-	console.log("\n## Turn latency\n\nrun | turns | p50 s | p95 s | max s");
-	console.log("--- | --- | --- | --- | ---");
+	console.log("\n## Turn latency\n\nrun | turns | p50 s | p95 s | max s | waited out an outage");
+	console.log("--- | --- | --- | --- | --- | ---");
 	for (const run of runs) {
-		const ms = run.steps.flatMap((step) => (step.ms === undefined ? [] : [step.ms])).sort((a, b) => a - b);
+		const timed = run.steps.filter((step) => step.ms !== undefined);
+		const ms = timed
+			.filter((step) => !outage(step))
+			.map((step) => step.ms ?? 0)
+			.sort((a, b) => a - b);
 		const s = (q: number) => (percentile(ms, q) / 1000).toFixed(1);
+		const waited = timed.filter(outage);
+		const out = waited.length
+			? `${waited.length} (${(waited.reduce((sum, step) => sum + (step.ms ?? 0), 0) / 3_600_000).toFixed(1)} h, left out)`
+			: "—";
 		console.log(
-			`${run.name} | ${ms.length} | ${ms.length ? s(0.5) : "—"} | ${ms.length ? s(0.95) : "—"} | ${ms.length ? s(1) : "—"}`,
+			`${run.name} | ${ms.length} | ${ms.length ? s(0.5) : "—"} | ${ms.length ? s(0.95) : "—"} | ${ms.length ? s(1) : "—"} | ${out}`,
 		);
 	}
 }

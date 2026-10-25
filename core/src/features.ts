@@ -19,6 +19,18 @@ export const FEATURES = {
 			"over three models, deepseek +9 points, qwen −11; offline over 933 recorded steps it costs more " +
 			"than the fresh screen unless the journal stays out of the deltas, which it does.",
 	},
+	"checkpoint-turn": {
+		title: "Repaint at each message",
+		description:
+			"With the incremental context, the screen is also sent whole when the person has said something " +
+			"since it last was, so each turn starts on a whole screen with only its own transcript behind it: " +
+			"reasoning kept within a turn and dropped across turns, as open models are trained to see it. " +
+			"Measured on the marathon's IM Monday (2026-10-26, 18 tasks a day, against fresh screens): " +
+			"qwen3.8-27b $0.136 → $0.084 a day at 16k (n=3) and $0.167 → $0.089 at 32k (n=2), its reasoning " +
+			"per step 656 → 283 and 864 → 206; deepseek-v4.1-flash −10% at 16k (within noise) and " +
+			"$0.045 → $0.031 at 32k. Tasks 1–2 in 54 lower, inside the spread; rules and recall held. " +
+			"Not yet measured on Claude, on Terminal-Bench or over the week.",
+	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:

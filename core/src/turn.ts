@@ -19,7 +19,10 @@
  * Its one verb is `wait`, which ends the turn — the same ending a step with
  * no calls is, spelled out for a model that needs the act of finishing to be
  * an action. Refused when the user's last input has not been acted on at
- * all; working in silence is allowed, doing nothing is not.
+ * all; working in silence is allowed, doing nothing is not. And a turn that
+ * would end — by `wait` or by a step with no calls — while the user's last
+ * message has had no reply is held open once, with a line saying why
+ * (`holdSilentEnd`): text outside a tool call reaches nobody.
  *
  * Measured in bench/turns (2026-09-13, six inexpensive models, 420 runs per
  * arm): the window alone took the answered-and-idle relapses from 27 to 12
@@ -72,6 +75,41 @@ function actedOn(ws: Workspace): boolean {
 	const turns = talk ? talk.turns(ws) : [];
 	const last = turns[turns.length - 1];
 	return last?.who === "agent" && last.step >= step;
+}
+
+/**
+ * How many times a turn that owes the person a reply is held open when it
+ * tries to end without one, per message of theirs: once is a correction,
+ * and a second try is the agent's to make.
+ */
+const HOLDS = 1;
+
+/** The person's last message has had no reply: the conversation's last turn is theirs. */
+function owedMessage(ws: Workspace): number | undefined {
+	const talk = conversationApp(ws.data.config.apps)?.conversation;
+	const last = talk?.turns(ws).at(-1);
+	return last?.who === "user" ? last.step : undefined;
+}
+
+/**
+ * A turn is ending — a step with no calls, or `wait` — while the person's
+ * last message has had no reply: whether to hold it open instead, which is
+ * recorded so the next screen can say why.
+ *
+ * A cheap model answers in its own text and stops: on the IM-mode week
+ * (2026-10-24, ling-3.0-flash at 32k) 25 of 41 tasks ended that way and the
+ * person heard nothing, with the chat window and "1 unanswered message" on
+ * the screen at every one of them. Nothing told it at that moment: a step
+ * with no calls ended the turn, and `wait` counts any change as acting on the
+ * message, posted or not.
+ */
+export function holdSilentEnd(ws: Workspace): boolean {
+	const message = owedMessage(ws);
+	if (message === undefined) return false;
+	const count = ws.data.held?.message === message ? ws.data.held.count : 0;
+	if (count >= HOLDS) return false;
+	ws.data.held = { message, step: ws.data.step + 1, count: count + 1 };
+	return true;
 }
 
 /**
@@ -148,6 +186,14 @@ function lines(ws: Workspace): string[] {
 			`! the user has heard nothing for ${quiet} steps — say where things stand, done or what is left, before checking anything else`,
 		);
 	}
+	// The step just taken tried to end the turn owing a reply and was held open.
+	const held = ws.data.held;
+	if (talk && held?.step === ws.data.step && held.message === owedMessage(ws)) {
+		out.push(
+			"! you tried to end your turn with nothing sent — the user has heard nothing since their last message. " +
+				`Text outside a tool call reaches nobody: ${talk.speak} is the only thing they see`,
+		);
+	}
 	// The clock, when there is one: a run that does not know its budget is
 	// killed mid-edit at the cap, and what it leaves is worse than what it had.
 	if (ws.data.deadline) {
@@ -198,6 +244,12 @@ export const turn: AppDef = {
 				if (!actedOn(ctx.ws)) {
 					throw new Error(
 						"the user's last input has not been acted on — answer it, or do what it asks, before waiting",
+					);
+				}
+				if (holdSilentEnd(ctx.ws)) {
+					const speak = conversationApp(ctx.ws.data.config.apps)?.conversation?.speak;
+					throw new Error(
+						`the user has heard nothing since their last message — send them what you have with ${speak}, then wait`,
 					);
 				}
 				return "waiting for the user";

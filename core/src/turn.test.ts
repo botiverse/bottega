@@ -88,15 +88,17 @@ function turnBlock(ws: Workspace): string {
 	return screen.slice(start, end);
 }
 
-/** One step by the agent, as the loop records it. */
-async function step(ws: Workspace, ...calls: { name: string; args?: JsonObject }[]): Promise<void> {
-	ws.data.step += 1;
+/** One step by the agent, as the loop takes it: the calls applied, then the step counted. */
+async function step(ws: Workspace, ...calls: { name: string; args?: JsonObject }[]): Promise<string[]> {
+	const taken = ws.data.step + 1;
 	const actions = [];
 	for (const entry of calls) {
 		const result = await applyAction(ws, call(entry.name, entry.args ?? {}));
 		actions.push({ name: entry.name, arguments: entry.args ?? {}, note: result.note });
 	}
-	await recordStep(ws, ws.data.step, "", actions);
+	await recordStep(ws, taken, "", actions);
+	ws.data.step = taken;
+	return actions.map((action) => action.note);
 }
 
 describe("the turn window", () => {
@@ -156,5 +158,39 @@ describe("wait", () => {
 		assert.ok(!yieldsTurn(ws.data.config.apps, { name: "wait", arguments: {}, note: refused.note }));
 		await step(ws, { name: "say", args: { text: "hi" } });
 		assert.equal((await applyAction(ws, call("wait"))).note, "waiting for the user");
+	});
+});
+
+describe("a turn that owes the user a reply", () => {
+	test("is held open once when it tries to end with nothing sent, and the next screen says why", async () => {
+		const ws = await workspace();
+		personSays(ws, "twist it and tell me how it went");
+		await step(ws, { name: "knob_twist" });
+		const [refused] = await step(ws, { name: "wait" });
+		assert.match(refused ?? "", /^wait failed: the user has heard nothing since their last message — send them/);
+		assert.match(turnBlock(ws), /! you tried to end your turn with nothing sent .* `say` is the only thing they see/);
+		// The second try is the agent's to make.
+		const [again] = await step(ws, { name: "wait" });
+		assert.equal(again, "waiting for the user");
+		assert.doesNotMatch(turnBlock(ws), /you tried to end your turn/);
+	});
+
+	test("is not held once it has posted, and a new message owes a new reply", async () => {
+		const ws = await workspace();
+		personSays(ws, "twist it");
+		assert.deepEqual(
+			await step(ws, { name: "knob_twist" }, { name: "say", args: { text: "done" } }, { name: "wait" }),
+			["twisted once", "said", "waiting for the user"],
+		);
+		personSays(ws, "and again");
+		await step(ws, { name: "knob_twist" });
+		const [refused] = await step(ws, { name: "wait" });
+		assert.match(refused ?? "", /heard nothing since their last message/);
+	});
+
+	test("is not a thing without a conversation", async () => {
+		const ws = await workspace();
+		await step(ws, { name: "knob_twist" });
+		assert.deepEqual(await step(ws, { name: "wait" }), ["waiting for the user"]);
 	});
 });

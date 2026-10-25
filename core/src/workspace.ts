@@ -339,6 +339,12 @@ export interface WorkspaceData {
 	 */
 	spoke?: boolean;
 	/**
+	 * The last time a turn that owed the person a reply tried to end without
+	 * one and was held open: the step their message arrived at, the step that
+	 * tried, and how many times for that message. See `holdSilentEnd` in `turn.ts`.
+	 */
+	held?: { message: number; step: number; count: number };
+	/**
 	 * The transcript an incremental context carries between steps — the screen
 	 * as last painted whole, the model's answers since, its tools' results, the
 	 * changes shown. Absent under a fresh context. See `context.ts`.

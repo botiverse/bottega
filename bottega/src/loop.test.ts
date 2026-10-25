@@ -72,6 +72,19 @@ describe("how a run ends", () => {
 		assert.equal(ws.data.spoke, false);
 	});
 
+	test("an agent that answers in its own text is held open once, and the person hears it the next step", async () => {
+		const ws = await session([
+			'action: ls {"path": "."}',
+			"text: Nothing here but an empty project.",
+			'action: chat_post {"text": "Nothing here but an empty project."}',
+			"text: (stops)",
+		]);
+		const { steps, outcome } = await runSession(ws, { limit: 10 });
+		assert.equal(outcome, "done");
+		assert.equal(steps, 4);
+		assert.equal(ws.data.held?.step, 2);
+	});
+
 	test("an agent repeating one call with one result is stopped before the step budget is", async () => {
 		const ws = await session(Array.from({ length: 12 }, () => 'action: ls {"path": "."}'));
 		const { steps, outcome } = await runSession(ws, { limit: 12 });

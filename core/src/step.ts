@@ -31,6 +31,7 @@ import { traceStep } from "./record.ts";
 import { estimateTokens, STALL_STOP, stall } from "./render.ts";
 import { isSpeaking } from "./roles.ts";
 import { captureFrame, type Frame } from "./trajectory.ts";
+import { holdSilentEnd } from "./turn.ts";
 import type { Workspace } from "./workspace.ts";
 
 export interface StepReport {
@@ -190,6 +191,9 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		ws.data.spoke = true;
 	}
 	const spoke = ws.data.spoke ?? false;
+	// A step with no calls ends the turn, unless the person's last message is
+	// still unanswered: then it is held open once, as `wait` is refused.
+	const held = calls.length === 0 && holdSilentEnd(ws);
 
 	// What the next step should be shown again, kept before the save so a
 	// transcript and the step it belongs to land in the store together.
@@ -256,7 +260,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		thinking,
 		text,
 		actions,
-		idle: calls.length === 0 || actions.some((action) => yieldsTurn(ws.data.config.apps, action)),
+		idle: (calls.length === 0 && !held) || actions.some((action) => yieldsTurn(ws.data.config.apps, action)),
 		spoke,
 		stall: stall(ws),
 		damaged,

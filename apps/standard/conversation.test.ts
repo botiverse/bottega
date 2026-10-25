@@ -86,8 +86,9 @@ describe("the conversation store", () => {
 
 		const saved = readFileSync(ws.dataPath, "utf8");
 		const log = readFileSync(logOf(ws), "utf8");
-		assert.ok(log.includes("turn-000"), "the log keeps everything — that is what it is for");
-		assert.ok(!saved.includes("turn-000"), "and the workspace file must not keep a second copy of it");
+		assert.ok(log.includes("turn-001"), "the log keeps everything — that is what it is for");
+		// The opening message is kept, once, for the window to pin; nothing after it.
+		assert.ok(!saved.includes("turn-001"), "and the workspace file must not keep a second copy of it");
 		// Bounded, not merely smaller: the buffer holds about what the window could
 		// be asked to show and no more, however long the conversation runs.
 		assert.ok(saved.length < log.length, `workspace.json ${saved.length} vs log ${log.length}`);
@@ -97,5 +98,56 @@ describe("the conversation store", () => {
 		// And the agent is told the conversation starts in the middle, rather than
 		// being left to think it started there.
 		assert.match(screen, /⋯ earlier messages before \[1\] — `chat_find` reaches them/);
+	});
+});
+
+describe("the opening message", () => {
+	const RULE = "One ground rule for the whole day: don't modify anything under tests/.";
+	const chatOf = (ws: Workspace) => {
+		const screen = renderWorkspace(ws);
+		const start = screen.indexOf(`─── ${windowOf(ws, "chat").id} `);
+		const next = screen.indexOf("\n─── ", start + 1);
+		return screen.slice(start, next === -1 ? undefined : next);
+	};
+
+	test("stays in sight once the conversation outgrows the window", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 2_000 });
+		personSays(ws, `Good morning! ${RULE} First, run the tests.`, 1);
+		for (let n = 0; n < 30; n += 1) {
+			if (n % 2) personSays(ws, `request ${n}: ${"please do this and that ".repeat(4)}`, n + 2);
+			else await act(ws, "chat_post", { text: `done with ${n}: ${"it went fine and here is how ".repeat(4)}` });
+		}
+		const chat = chatOf(ws);
+		assert.match(chat, /line\(s\) above/, "the test needs a conversation the window cannot hold");
+		assert.match(chat, /the conversation began: \[1\] \d\d:\d\d user: Good morning! One ground rule/);
+		assert.equal(chat.split(RULE).length - 1, 1, chat);
+	});
+
+	test("is shown where it is, once, while the conversation fits", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 8_000 });
+		personSays(ws, `Good morning! ${RULE}`, 1);
+		await act(ws, "chat_post", { text: "understood" });
+		const chat = chatOf(ws);
+		assert.doesNotMatch(chat, /the conversation began/);
+		assert.equal(chat.split(RULE).length - 1, 1, chat);
+	});
+
+	test("outlives the page of messages the window holds", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 2_000 });
+		personSays(ws, `Good morning! ${RULE}`, 1);
+		for (let n = 0; n < 60; n += 1) await act(ws, "chat_post", { text: `note ${n}` });
+		const chat = chatOf(ws);
+		assert.match(chat, /the conversation began: \d\d:\d\d user: Good morning! One ground rule/);
+		assert.match(chat, /⋯ earlier messages before \[1\]/);
+	});
+
+	test("a long one is cut to a third of the window, and says how to reach the rest", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 2_000 });
+		personSays(ws, `${RULE}\n${Array.from({ length: 200 }, (_, n) => `detail line ${n}`).join("\n")}`, 1);
+		for (let n = 0; n < 20; n += 1) await act(ws, "chat_post", { text: `progress ${n} ${"x".repeat(80)}` });
+		const chat = chatOf(ws);
+		assert.match(chat, /the conversation began: \[1\] \d\d:\d\d user: One ground rule/);
+		assert.match(chat, /⋯ cut — `chat_find` reaches the rest/);
+		assert.match(chat, /progress 19/);
 	});
 });

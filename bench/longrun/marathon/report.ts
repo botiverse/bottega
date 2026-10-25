@@ -25,8 +25,10 @@
  * cache that reuses an unchanged window wherever it sits.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
@@ -61,6 +63,7 @@ interface TaskRecord {
 }
 
 interface StepRecord {
+	task?: string;
 	day?: number;
 	index: number;
 	step: number;
@@ -86,36 +89,83 @@ function jsonl<T>(path: string): T[] {
 		.map((line) => JSON.parse(line) as T);
 }
 
-/** A bottega run's frames, by step, for where an earlier fact was when a task began. */
-function framesOf(dir: string): Map<number, Frame> {
-	const projects = join(dir, "projects");
-	const out = new Map<number, Frame>();
-	if (!existsSync(projects)) return out;
-	for (const project of readdirSync(projects)) {
-		for (const frame of jsonl<Frame>(join(projects, project, "marathon", "frames.jsonl"))) out.set(frame.step, frame);
-	}
-	return out;
+/** What the report keeps of a screen: its windows in paint order, by hash and size, and the fixed overhead. */
+interface Screen {
+	blocks: { key: string; size: number }[];
+	overhead: number;
 }
 
-const runs = positionals.map((dir) => {
-	const meta = existsSync(join(dir, "meta.json"))
-		? (JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")) as Meta)
-		: undefined;
-	return {
-		name: basename(dir),
-		meta,
-		tasks: jsonl<TaskRecord>(join(dir, "tasks.jsonl")).map((task) => ({ ...task, day: task.day ?? 1 })),
-		steps: jsonl<StepRecord>(join(dir, "steps.jsonl")).map((step) => ({ ...step, day: step.day ?? 1 })),
-		compactions: jsonl<CompactionRecord>(join(dir, "compactions.jsonl")),
-		frames: framesOf(dir),
-	};
-});
+const TASKS = new Map(WEEK.flatMap((day) => day.tasks).map((task) => [task.id, task]));
+
+/** Whether an earlier fact was on the screen, held in a window's buffer, or gone. */
+function where(frame: Frame, pattern: RegExp): string {
+	if (frame.windows.some((win) => win.lines.some((line) => pattern.test(line)))) return " seen";
+	if (frame.windows.some((win) => (win.buffer ?? []).some((line) => pattern.test(line)))) return " held";
+	return " gone";
+}
+
+/**
+ * A bottega run's frames, a line at a time (a week at 32k is a gigabyte of
+ * them), kept as each step's screen for the two cache models and, for each
+ * task that leans on an earlier fact, where that fact was when the task began.
+ */
+async function framesOf(dir: string, steps: StepRecord[]) {
+	const screens = new Map<number, Screen>();
+	const sources = new Map<number, string>();
+	const projects = join(dir, "projects");
+	if (!existsSync(projects)) return { screens, sources };
+	const first = new Map<number, number>();
+	for (const step of steps) first.set(step.index, Math.min(first.get(step.index) ?? step.step, step.step));
+	const asking = new Map<number, { index: number; source: RegExp }>();
+	for (const step of steps) {
+		const source = step.task ? TASKS.get(step.task)?.source : undefined;
+		if (source && first.get(step.index) === step.step) asking.set(step.step, { index: step.index, source });
+	}
+	const overheads = new Map<string, number>();
+	for (const project of readdirSync(projects)) {
+		const path = join(projects, project, "marathon", "frames.jsonl");
+		if (!existsSync(path)) continue;
+		for await (const line of createInterface({ input: createReadStream(path), crlfDelay: Number.POSITIVE_INFINITY })) {
+			if (!line.trim()) continue;
+			const frame = JSON.parse(line) as Frame;
+			const apps = frame.apps ?? [];
+			if (!overheads.has(apps.join(" "))) overheads.set(apps.join(" "), overheadTokens(apps));
+			const blocks = frame.windows
+				.filter((win) => win.onScreen)
+				.sort((a, b) => a.paint - b.paint)
+				.map((win) => {
+					const text = `${win.id} ${win.app} ${win.title} ${win.holding}\n${win.lines.join("\n")}`;
+					return { key: createHash("sha1").update(text).digest("base64"), size: Math.ceil(text.length / 4) };
+				});
+			screens.set(frame.step, { blocks, overhead: overheads.get(apps.join(" ")) ?? 0 });
+			const ask = asking.get(frame.step);
+			if (ask) sources.set(ask.index, where(frame, ask.source));
+		}
+	}
+	return { screens, sources };
+}
+
+installStandardApps();
+const runs = await Promise.all(
+	positionals.map(async (dir) => {
+		const meta = existsSync(join(dir, "meta.json"))
+			? (JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")) as Meta)
+			: undefined;
+		const steps = jsonl<StepRecord>(join(dir, "steps.jsonl")).map((step) => ({ ...step, day: step.day ?? 1 }));
+		return {
+			name: basename(dir),
+			meta,
+			tasks: jsonl<TaskRecord>(join(dir, "tasks.jsonl")).map((task) => ({ ...task, day: task.day ?? 1 })),
+			steps,
+			compactions: jsonl<CompactionRecord>(join(dir, "compactions.jsonl")),
+			...(await framesOf(dir, steps)),
+		};
+	}),
+);
 if (!runs.length) {
 	console.error("usage: node report.ts [--tasks] <run dir>...");
 	process.exit(2);
 }
-
-type RunData = (typeof runs)[number];
 
 const IM_POST = /\bim\s+post\b/;
 const posts = (step: StepRecord) =>
@@ -310,9 +360,8 @@ function printCompactions(): void {
  * Cache writes are not charged — the automatic caches of DeepSeek and OpenAI.
  */
 function printCacheModels(): void {
-	const bottegas = runs.filter((run) => run.meta?.harness === "bottega" && run.frames.size);
+	const bottegas = runs.filter((run) => run.meta?.harness === "bottega" && run.screens.size);
 	if (!bottegas.length) return;
-	installStandardApps();
 	const models = allModels();
 	console.log("\n## Two cache models\n\nrun | billed | prefix cache | block cache | block / prefix");
 	console.log("--- | --- | --- | --- | ---");
@@ -323,25 +372,20 @@ function printCacheModels(): void {
 		let billed = 0;
 		let prefix = 0;
 		let block = 0;
-		let previous: string[] = [];
+		let previous: Screen["blocks"] = [];
+		const sizeOf = (blocks: Screen["blocks"]) => blocks.reduce((sum, block) => sum + block.size, 0);
 		for (const step of [...run.steps].sort((a, b) => a.step - b.step)) {
-			const frame = run.frames.get(step.step);
+			const screen = run.screens.get(step.step);
 			const tokens = prompt(step);
 			billed += step.usage?.cost ?? 0;
-			if (!frame) continue;
-			const blocks = frame.windows
-				.filter((win) => win.onScreen)
-				.sort((a, b) => a.paint - b.paint)
-				.map((win) => `${win.id} ${win.app} ${win.title} ${win.holding}\n${win.lines.join("\n")}`);
-			const size = (text: string) => Math.ceil(text.length / 4);
-			const screen = blocks.reduce((sum, text) => sum + size(text), 0);
-			const overhead = overheadTokens(frame.apps ?? []);
+			if (!screen) continue;
+			const { blocks, overhead } = screen;
 			let lead = 0;
-			while (lead < blocks.length && blocks[lead] === previous[lead]) lead += 1;
-			const kept = new Set(previous);
-			const shareOf = (reused: number) => (overhead + reused) / (overhead + screen);
-			const atPrefix = shareOf(blocks.slice(0, lead).reduce((sum, text) => sum + size(text), 0));
-			const atBlock = shareOf(blocks.filter((text) => kept.has(text)).reduce((sum, text) => sum + size(text), 0));
+			while (lead < blocks.length && blocks[lead]?.key === previous[lead]?.key) lead += 1;
+			const kept = new Set(previous.map((block) => block.key));
+			const shareOf = (reused: number) => (overhead + reused) / (overhead + sizeOf(blocks));
+			const atPrefix = shareOf(sizeOf(blocks.slice(0, lead)));
+			const atBlock = shareOf(sizeOf(blocks.filter((block) => kept.has(block.key))));
 			const out = (step.usage?.output ?? 0) * price.output;
 			prefix += tokens * ((1 - atPrefix) * price.input + atPrefix * price.read) + out;
 			block += tokens * ((1 - atBlock) * price.input + atBlock * price.read) + out;
@@ -354,14 +398,6 @@ function printCacheModels(): void {
 }
 
 function printTasks(): void {
-	const where = (frame: Frame | undefined, pattern: RegExp): string => {
-		if (!frame) return "";
-		if (frame.windows.some((win) => win.lines.some((line) => pattern.test(line)))) return " seen";
-		if (frame.windows.some((win) => (win.buffer ?? []).some((line) => pattern.test(line)))) return " held";
-		return " gone";
-	};
-	const firstStep = (run: RunData, index: number) =>
-		Math.min(...run.steps.filter((step) => step.index === index).map((step) => step.step));
 	console.log(`\n## Tasks\n\ntask | kind | ${runs.map((run) => run.name).join(" | ")}`);
 	console.log(`--- | --- | ${runs.map(() => "---").join(" | ")}`);
 	for (const day of WEEK) {
@@ -371,7 +407,7 @@ function printTasks(): void {
 				if (!record) return "—";
 				const tokens = Math.round(mean(run.steps.filter((step) => step.index === record.index).map(prompt)));
 				const urgent = record.urgent ? ` (urgent ${record.urgent.pass ? "✓" : "✗"})` : "";
-				const source = task.source ? where(run.frames.get(firstStep(run, record.index)), task.source) : "";
+				const source = run.sources.get(record.index) ?? "";
 				return `${record.pass ? "✓" : `✗ ${record.why.slice(0, 40)}`}${urgent}${source} · ${record.steps} · ${tokens}`;
 			});
 			console.log(`${task.id} | ${task.kind} | ${cells.join(" | ")}`);

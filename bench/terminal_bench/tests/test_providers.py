@@ -94,8 +94,13 @@ class Prices(unittest.TestCase):
     def test_cached_input_is_the_providers_rule(self):
         # 1M fresh + 1M cached + 1M out: OpenRouter reads cache at a tenth, Cerebras at full rate.
         self.assertAlmostEqual(
+            providers.list_cost("openrouter/anthropic/claude-haiku-4.5", 2_000_000, 1_000_000, 1_000_000),
+            1.0 + 0.1 + 5.0,
+        )
+        # A model's own cache price wins: DeepSeek's is what OpenRouter billed.
+        self.assertAlmostEqual(
             providers.list_cost("openrouter/deepseek/deepseek-v4.1-flash", 2_000_000, 1_000_000, 1_000_000),
-            0.15 + 0.015 + 0.60,
+            0.127 + 0.011 + 0.486,
         )
         self.assertAlmostEqual(
             providers.list_cost("cerebras/qwen-3.8-27b", 2_000_000, 1_000_000, 1_000_000), 0.99 + 0.99 + 1.49

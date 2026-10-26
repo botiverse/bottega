@@ -67,15 +67,15 @@ a run loses to its environment; `ops/watch.py <job-stamp>` is the anomaly
 scan to run every few minutes (harness exceptions, graders that could not
 reach the network, stuck trials — which it kills — and fetches of benchmark
 files); `ops/full_table.py` prints the matrix with harness errors set apart;
-`ops/cost.py` prices a job's tokens at list price, which is the only cost
-figure that compares — Claude Code prices whatever model it is given as if it
-were Claude. The board in `../board` shows all of it live.
+`ops/cost.py` prices a job's tokens at `providers.toml`'s rates, which is the
+only cost figure that compares — Claude Code prices whatever model it is given
+as if it were Claude. The board in `../board` shows all of it live.
 
 ## The providers
 
 `providers.toml` is the one place a provider is described: host, base URL, key
 variable, whether it serves the Anthropic messages API, whether it validates its
-input strictly, the price of a cached input token, and per model the list price
+input strictly, the price of a cached input token, and per model the price (list, or billed on average where providers differ)
 and — for a model the harnesses' own catalogs do not know yet — the context
 window and output limit. A model is `provider/model` everywhere
 (`openrouter/deepseek/deepseek-v4.1-flash`, `cerebras/qwen-3.8-27b`), and the

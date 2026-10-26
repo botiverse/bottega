@@ -141,8 +141,10 @@ window it learned it from.
 
 Experimental. On Terminal-Bench 2.1 with DeepSeek V4.1 Flash, on the 84 tasks
 every harness finished cleanly, bottega solves 46, Claude Code 53 and pi 60,
-and costs more than either at list price ($37 against $25 and $22): the
-design holds a long task in a small screen, and does not yet win.
+and costs more than either: $13.8 against $9.7 and $3.4, at what OpenRouter
+bills for DeepSeek. pi reads 93% of its prompts from cache and runs at a
+quarter of bottega's cost. The design holds a long task in a small screen, and
+does not yet win.
 [`bench/terminal_bench/results/`](bench/terminal_bench/results/) has every
 run on file, with its caveats. Interfaces will change before 1.0.
 

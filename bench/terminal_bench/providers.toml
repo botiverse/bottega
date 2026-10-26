@@ -5,7 +5,9 @@
 # and the first segment picks the table. Prices are dollars per million tokens
 # at list, the one figure that compares across harnesses — each harness bills
 # itself by a card of its own, and they disagree. A cached input token costs
-# `cached_input` of a fresh one unless the model says otherwise.
+# `cached_input` of a fresh one unless the model says otherwise. A model
+# OpenRouter routes to many providers at different prices has no one list
+# price; its entry is what OpenRouter billed on average, and says so.
 
 [openrouter]
 name = "OpenRouter"
@@ -60,9 +62,13 @@ cache_read = 0.01
 input = 0.239
 output = 11.936
 cache_read = 0.21
+# Billed, not listed: 13 providers serve it, at up to 3× apart for the same
+# tokens. Fitted on 1,370 calls' OpenRouter generation records (2026-10-27);
+# a run's bill lands within about ±50% of these, by where its calls went.
 [openrouter.models."deepseek/deepseek-v4.1-flash"]
-input = 0.15
-output = 0.60
+input = 0.127
+output = 0.486
+cache_read = 0.011
 
 [cerebras]
 name = "Cerebras"

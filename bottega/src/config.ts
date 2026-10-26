@@ -24,7 +24,7 @@ import { getApp, missingConfig } from "@bottega/core/app.ts";
 import { FEATURES, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { scaleOf, startCount, type TokenScale } from "@bottega/core/tokens.ts";
-import type { Order, Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
+import { type Order, steadyBudget, type Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { rememberTokens, tokenPrior } from "@bottega/host/tokens.ts";
 import { FAUX_PROVIDER, screenBudget, tokenModel } from "./models.ts";
@@ -153,14 +153,14 @@ export function fitScreen(ws: Workspace, options: { asked?: boolean; context?: n
 
 /**
  * After a step: keep what it taught about the model for the next session, and
- * size the next screen by it. A session made before settings were recorded has
+ * size the next screen by it, within the band that keeps a screen steady. A session made before settings were recorded has
  * no setting to hold to, so its screen stays what its front end made it.
  */
 export function refitScreen(ws: Workspace): void {
 	if (!ws.data.tokens) return;
 	rememberTokens(ws.data.tokens);
 	if (ws.data.config.contextBudget == null) return;
-	ws.data.viewport.budget = screenFor(ws.data.config, scaleOf(ws.data.tokens));
+	ws.data.viewport.budget = steadyBudget(ws.data.viewport.budget, screenFor(ws.data.config, scaleOf(ws.data.tokens)));
 	ws.save();
 }
 

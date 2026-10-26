@@ -28,7 +28,7 @@ import {
 	type TokenRatios,
 } from "./tokens.ts";
 import type { Frame } from "./trajectory.ts";
-import { screenBudget } from "./workspace.ts";
+import { screenBudget, steadyBudget } from "./workspace.ts";
 
 const CLAUDE: TokenRatios = { overhead: 1.43, screen: 1.87 };
 const PRIOR: TokenRatios = { overhead: 1.1, screen: 1.4 };
@@ -105,6 +105,18 @@ describe("the screen budget in the model's tokens", () => {
 		const chromed = screenBudget({ contextBudget: 64_000, model, tokens: { ...CLAUDE, chrome: 880 } }, OVERHEAD);
 		assert.equal(chromed, bare - 880);
 		assert.ok(counted(CLAUDE, OVERHEAD, chromed + 880) <= 64_000);
+	});
+
+	test("a running screen holds its budget while the count drifts, and never stays over it", () => {
+		assert.equal(steadyBudget(10_000, 10_000), 10_000);
+		assert.equal(steadyBudget(10_000, 10_400), 10_000, "a little more room is not worth re-cutting every window");
+		assert.equal(steadyBudget(10_000, 10_600), Math.floor(10_600 * 0.98), "a lot more room is taken");
+		assert.equal(
+			steadyBudget(10_000, 9_990),
+			Math.floor(9_990 * 0.98),
+			"a budget over the target is a request over the context",
+		);
+		assert.ok(steadyBudget(400, 100) >= 300, "no screen is smaller than one window");
 	});
 
 	test("a request the provider refused is a ceiling the session keeps", () => {

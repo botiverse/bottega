@@ -35,7 +35,13 @@ import { isSpeaking, personSays } from "@bottega/core/roles.ts";
 import { applyCall, type BegunStep, beginStep, finishStep, runEnded, settledOutcome } from "@bottega/core/step.ts";
 import { envStore, type Store } from "@bottega/core/store.ts";
 import { scaleOf, startCount } from "@bottega/core/tokens.ts";
-import { DEFAULT_CONTEXT_BUDGET, screenBudget, Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
+import {
+	DEFAULT_CONTEXT_BUDGET,
+	screenBudget,
+	steadyBudget,
+	Workspace,
+	type WorkspaceConfig,
+} from "@bottega/core/workspace.ts";
 import { installApps } from "@bottega/host/apps.ts";
 import { hostStore } from "@bottega/host/store.ts";
 import { familyRatios, rememberTokens, tokenPrior } from "@bottega/host/tokens.ts";
@@ -308,7 +314,7 @@ export default function (pi: ExtensionAPI) {
 		// spent on the next screen.
 		if (ws.data.tokens) {
 			if (onTheMachine()) rememberTokens(ws.data.tokens);
-			ws.data.viewport.budget = screenFor(ctx, ws);
+			ws.data.viewport.budget = steadyBudget(ws.data.viewport.budget, screenFor(ctx, ws));
 			ws.save();
 		}
 		const called = actions.length > 0;

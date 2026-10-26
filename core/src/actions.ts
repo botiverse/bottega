@@ -756,19 +756,38 @@ export async function personActs(ws: Workspace, call: ToolCall): Promise<ActionR
 /** How many recent actions the world keeps; stall detection looks at the last twenty. */
 const RECENT_KEPT = 40;
 
-/** Whether an action ended the agent's turn: a verb that yields, and was not refused. */
+/**
+ * Whether the world declined a call: its schema rejected it, its verb failed
+ * it, or the repeat guard refused to run it again. Such a call did nothing.
+ */
+export function refusedAction(action: Action): boolean {
+	return (
+		action.note.startsWith(`${action.name} rejected:`) ||
+		action.note.startsWith(`${action.name} failed:`) ||
+		action.note.startsWith(REFUSED)
+	);
+}
+
+/** Whether a call was to a verb that ends the turn, whether or not it was let. */
+export function triesToEnd(apps: string[], action: Action): boolean {
+	return verbIndex(apps).get(action.name)?.verb.yields === true;
+}
+
+/**
+ * Whether an action ended the agent's turn: a verb that yields, and was not
+ * refused. A `wait` the repeat guard refused is refused like any other: on the
+ * hybrid's household day (2026-10-27) one ended a turn that owed the person a
+ * reply, and the person heard nothing.
+ */
 export function yieldsTurn(apps: string[], action: Action): boolean {
-	const refused =
-		action.note.startsWith(`${action.name} rejected:`) || action.note.startsWith(`${action.name} failed:`);
-	return verbIndex(apps).get(action.name)?.verb.yields === true && !refused;
+	return triesToEnd(apps, action) && !refusedAction(action);
 }
 
 /** Whether an action changed the world, or only what the agent was looking at. */
 function isConsequential(apps: string[], action: Action): boolean {
 	if (WM.has(action.name)) return false;
 	// A call the world refused changed nothing, and a yield is not work.
-	if (action.note.startsWith(`${action.name} rejected:`) || action.note.startsWith(`${action.name} failed:`))
-		return false;
+	if (refusedAction(action)) return false;
 	if (verbIndex(apps).get(action.name)?.verb.yields) return false;
 	if (action.name === "app") {
 		const def = getApp(String(action.arguments?.app ?? ""));

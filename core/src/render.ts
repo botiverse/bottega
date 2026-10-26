@@ -14,7 +14,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { type Ctx, ctxOf, enabledApps, getApp, hasApp, pinRoom, usageOf } from "./app.ts";
+import { type Ctx, ctxOf, enabledApps, getApp, hasApp, pinRoom, toolName, usageOf } from "./app.ts";
 
 type AnyApp = ReturnType<typeof getApp>;
 
@@ -486,12 +486,27 @@ export const STALL_STOP = 12;
  * shape of a stall — motion without progress — and it is invisible to
  * `idleSteps`, which only asks whether *something* changed, not whether the same
  * nothing keeps happening.
+ *
+ * A call that ended the turn is not a repeat: each `wait` is answered by what
+ * the person does next. Counted, six short exchanges in twenty actions made
+ * the next `wait` a stall, and the guard refused it — on the hybrid's
+ * household day (2026-10-27) as the agent's first call on a new request.
+ * A `wait` the turn refused is still counted: that one is circling.
  */
 export function stall(ws: Workspace): { repeats: number; label: string; tool: string; args: string } {
 	const recent = ws.data.recent.slice(-STALL_WINDOW);
+	const yielding = new Set(
+		enabledApps(ws.data.config.apps).flatMap((app) =>
+			app.verbs.filter((verb) => verb.yields).map((verb) => toolName(app, verb)),
+		),
+	);
+	const ended = (entry: { tool: string; note: string }) =>
+		yielding.has(entry.tool) &&
+		!entry.note.startsWith(`${entry.tool} failed:`) &&
+		!entry.note.startsWith(`${entry.tool} rejected:`);
 	const counts = new Map<string, { n: number; tool: string; args: string }>();
 	for (const entry of recent) {
-		if (entry.note.startsWith(REFUSED)) continue;
+		if (entry.note.startsWith(REFUSED) || ended(entry)) continue;
 		const key = JSON.stringify([entry.tool, entry.args, entry.note]);
 		const seen = counts.get(key) ?? { n: 0, tool: entry.tool, args: entry.args };
 		seen.n += 1;

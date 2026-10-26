@@ -22,13 +22,13 @@ import {
 	type Usage,
 	validateToolCall,
 } from "@earendil-works/pi-ai";
-import { applyAction, doorCall, recordStep, yieldsTurn } from "./actions.ts";
+import { applyAction, doorCall, recordStep, refusedAction, triesToEnd, yieldsTurn } from "./actions.ts";
 import type { Action } from "./app.ts";
 import { contextOf, type Shown } from "./context.ts";
 import { seen, settle } from "./inbox.ts";
 import { overheadTokens, systemPrompt } from "./prompt.ts";
 import { traceStep } from "./record.ts";
-import { estimateTokens, STALL_STOP, stall } from "./render.ts";
+import { estimateTokens, REFUSED, STALL_STOP, stall } from "./render.ts";
 import { isSpeaking } from "./roles.ts";
 import { observe } from "./tokens.ts";
 import { captureFrame, type Frame } from "./trajectory.ts";
@@ -193,8 +193,15 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 	}
 	const spoke = ws.data.spoke ?? false;
 	// A step with no calls ends the turn, unless the person's last message is
-	// still unanswered: then it is held open, as `wait` is refused.
-	const held = calls.length === 0 && holdSilentEnd(ws);
+	// still unanswered: then it is held open, as `wait` is refused. So is a step
+	// whose every call was refused and whose ending was refused before the verb
+	// ran — by its schema or the repeat guard: it did nothing either. (A `wait`
+	// the turn itself refused has said why, and holds as it did.)
+	const apps = ws.data.config.apps;
+	const endRefused = (action: Action) =>
+		triesToEnd(apps, action) && (action.note.startsWith(REFUSED) || action.note.startsWith(`${action.name} rejected:`));
+	const silent = calls.length === 0 || (actions.some(endRefused) && actions.every((action) => refusedAction(action)));
+	const held = silent && (ws.data.held?.step === stepNumber || holdSilentEnd(ws));
 
 	// What the next step should be shown again, kept before the save so a
 	// transcript and the step it belongs to land in the store together.

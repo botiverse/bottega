@@ -17,7 +17,7 @@ import { after, describe, test } from "node:test";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { STALL_STOP } from "@bottega/core/render.ts";
-import { personSays } from "@bottega/core/roles.ts";
+import { personSays, transcript } from "@bottega/core/roles.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { runSession, step } from "./loop.ts";
@@ -211,5 +211,41 @@ describe("an answer cut at the output limit", () => {
 		const workdir = ws.data.config.workdir;
 		assert.equal(existsSync(join(workdir, "cut.txt")), false);
 		assert.equal(readFileSync(join(workdir, "whole.txt"), "utf8"), "the whole file");
+	});
+});
+
+describe("a request that comes after a run of short ones", () => {
+	test("is answered though the repeat guard refuses the agent's first wait", async () => {
+		// Six short exchanges, each closed by the same `wait`: the repeat guard's
+		// window then holds six identical waits. On the hybrid's household day
+		// (2026-10-27) the agent's first call on the next request was a bare
+		// `wait`, the guard refused it, and the turn ended with nothing said.
+		const ws = await session([]);
+		for (let n = 0; n < 6; n += 1) {
+			if (n) personSays(ws, `question ${n}`, ws.data.step);
+			ws.pushScript(`action: chat_post {"text": "answer ${n}"}\naction: wait {}`);
+			assert.equal((await runSession(ws, { limit: 3 })).outcome, "done");
+		}
+		personSays(ws, "One more: invite them for Friday.", ws.data.step);
+		ws.pushScript("action: wait {}");
+		ws.pushScript('action: chat_post {"text": "Invited them for Friday."}\naction: wait {}');
+		const { outcome } = await runSession(ws, { limit: 6 });
+		assert.equal(outcome, "done");
+		assert.equal(transcript(ws).at(-1)?.text, "Invited them for Friday.");
+		// And the wait that closes it ends the turn: a closing wait is not a repeat.
+		assert.equal(ws.data.recent.at(-1)?.note, "waiting for the user");
+	});
+
+	test("is not left when the agent keeps waiting until the repeat guard refuses it", async () => {
+		// Six bare waits on a fresh request, each refused as not acted on; the
+		// seventh is refused by the repeat guard, which must not end the turn.
+		const ws = await session([
+			...Array.from({ length: 7 }, () => "action: wait {}"),
+			'action: chat_post {"text": "Looked around: an empty project."}\naction: wait {}',
+		]);
+		const { outcome } = await runSession(ws, { limit: 12 });
+		assert.equal(outcome, "done");
+		assert.equal(transcript(ws).at(-1)?.text, "Looked around: an empty project.");
+		assert.equal(ws.data.held?.step, 7);
 	});
 });

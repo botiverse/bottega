@@ -10,7 +10,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -20,7 +20,7 @@ import { STALL_STOP } from "@bottega/core/render.ts";
 import { personSays } from "@bottega/core/roles.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
-import { runSession } from "./loop.ts";
+import { runSession, step } from "./loop.ts";
 
 installStandardApps();
 
@@ -96,5 +96,42 @@ describe("how a run ends", () => {
 		const ws = await session(['action: chat_post {"nonsense": true}', "text: (stops)"]);
 		const { outcome } = await runSession(ws, { limit: 10 });
 		assert.equal(outcome, "idle");
+	});
+});
+
+describe("an answer cut at the output limit", () => {
+	test("is asked again within the step, not taken as the end of the turn", async () => {
+		const ws = await session([
+			"stop: length\nthink: the margin is price minus cost, so for each row",
+			'action: chat_post {"text": "K-207 has the highest margin."}',
+			"text: (stops)",
+		]);
+		const { steps, outcome } = await runSession(ws, { limit: 10 });
+		assert.equal(outcome, "done");
+		assert.equal(steps, 2);
+		const first = ws.frames<{ step: number; actions: { name: string }[] }>().find((frame) => frame.step === 1);
+		assert.deepEqual(
+			first?.actions.map((action) => action.name),
+			["chat_post"],
+		);
+	});
+
+	test("never applies a call the limit cut mid-way", async () => {
+		const ws = await session([
+			'stop: length\naction: write {"path": "cut.txt", "content": "the first ha"}',
+			'action: write {"path": "whole.txt", "content": "the whole file"}',
+			"text: (stops)",
+		]);
+		await runSession(ws, { limit: 10 });
+		const workdir = ws.data.config.workdir;
+		assert.equal(existsSync(join(workdir, "cut.txt")), false);
+		assert.equal(readFileSync(join(workdir, "whole.txt"), "utf8"), "the whole file");
+	});
+
+	test("fails the step, untouched, when every answer is cut", async () => {
+		const ws = await session(["stop: length\nthink: one", "stop: length\nthink: two"]);
+		ws.data.config.runtime = { ...ws.data.config.runtime, retries: 1 };
+		await assert.rejects(step(ws), /cut at the output limit \(\d+ tokens\) 2 times before any action/);
+		assert.equal(ws.data.step, 0);
 	});
 });

@@ -109,8 +109,8 @@ export function screenBudget(config: WorkspaceConfig, overheadTokens: number, to
 	);
 }
 
-export function resolveTarget(config: WorkspaceConfig, script = ""): Target {
-	if (config.provider === FAUX_PROVIDER) return fauxTarget(script);
+export function resolveTarget(config: WorkspaceConfig, script = "", next?: () => string | undefined): Target {
+	if (config.provider === FAUX_PROVIDER) return fauxTarget(script, next);
 
 	if (!config.model) {
 		throw new ModelError(
@@ -142,8 +142,11 @@ export function resolveTarget(config: WorkspaceConfig, script = ""): Target {
  *     text: opening a shell
  *     action: open {"app": "shell"}
  *     json: {"thinking": "...", "text": "...", "calls": [{"name": "open", "arguments": {}}]}
+ *     stop: length
  *
  * `action:` is spelled that way because that is what the tools are here.
+ * `stop:` is how the turn ended, when not as its calls say: `length` is an
+ * answer the provider cut at the output limit.
  *
  * The first three are for humans to write. `json:` is the lossless form the
  * trajectory recorder emits and `bottega replay` consumes: the line-oriented
@@ -188,16 +191,30 @@ export function parseFauxScript(text: string): FauxContentBlock[] {
 	return blocks;
 }
 
-function fauxTarget(script: string): Target {
+/** One scripted turn as the provider would return it. */
+function fauxTurn(script: string) {
 	const blocks = parseFauxScript(script);
 	const content: FauxContentBlock[] = blocks.length
 		? blocks
 		: [fauxText("(faux: no scripted turns left — queue one with `bottega script <workspace> '...'`)")];
+	const stop = /^\s*stop:\s*length\s*$/m.test(script) ? "length" : undefined;
+	return fauxAssistantMessage(content, {
+		stopReason: stop ?? (content.some((block) => block.type === "toolCall") ? "toolUse" : "stop"),
+	});
+}
+
+/** How many times one step may ask the scripted provider again. */
+const FAUX_ASKS = 8;
+
+/**
+ * The scripted provider for one step: the step's turn, and — should the step
+ * ask again, as it does an answer cut short — the next ones, from `next`.
+ */
+function fauxTarget(script: string, next?: () => string | undefined): Target {
 	const faux = fauxProvider({ provider: FAUX_PROVIDER, models: [{ id: FAUX_MODEL, reasoning: true }] });
 	faux.setResponses([
-		fauxAssistantMessage(content, {
-			stopReason: content.some((block) => block.type === "toolCall") ? "toolUse" : "stop",
-		}),
+		fauxTurn(script),
+		...Array.from({ length: next ? FAUX_ASKS : 0 }, () => () => fauxTurn(next?.() ?? "")),
 	]);
 	const models = allModels();
 	models.setProvider(faux.provider);

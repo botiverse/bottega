@@ -24,6 +24,7 @@ import {
 	isContextOverflow,
 	type RetryPolicy,
 	retryAssistantCall,
+	type Usage,
 } from "@earendil-works/pi-ai";
 import { countTokens, fitScreen, refitScreen } from "./config.ts";
 import { FAUX_PROVIDER, resolveTarget } from "./models.ts";
@@ -234,6 +235,24 @@ function textOnly<M extends { content: unknown }>(message: M): M {
 	return { ...message, content };
 }
 
+/** Two calls' usage as one: what a step that asked more than once cost. */
+function addUsage(a: Usage, b: Usage): Usage {
+	return {
+		input: a.input + b.input,
+		output: a.output + b.output,
+		cacheRead: a.cacheRead + b.cacheRead,
+		cacheWrite: a.cacheWrite + b.cacheWrite,
+		totalTokens: a.totalTokens + b.totalTokens,
+		cost: {
+			input: a.cost.input + b.cost.input,
+			output: a.cost.output + b.cost.output,
+			cacheRead: a.cost.cacheRead + b.cost.cacheRead,
+			cacheWrite: a.cost.cacheWrite + b.cost.cacheWrite,
+			total: a.cost.total + b.cost.total,
+		},
+	};
+}
+
 /** A provider that started answering and then lost the connection: worth asking again. */
 function brokenStream(message: AssistantMessage): boolean {
 	return (
@@ -257,7 +276,7 @@ export async function step(
 	const begun = beginStep(ws);
 
 	const script = config.provider === FAUX_PROVIDER ? (ws.shiftScript() ?? "") : "";
-	const { models, model } = resolveTarget(config, script);
+	const { models, model } = resolveTarget(config, script, () => ws.shiftScript());
 
 	// A model that cannot look at a picture is not sent one; the screen's own
 	// line for it says what it is missing.
@@ -305,6 +324,31 @@ export async function step(
 	for (let attempt = 1; attempt <= runtime.retries && brokenStream(assistant) && !signal?.aborted; attempt += 1) {
 		await new Promise((done) => setTimeout(done, 1000 * attempt));
 		assistant = await ask();
+	}
+	// An answer cut at the output limit is not an answer. Reasoning that never
+	// reached an action would end the turn as if the agent had finished, and a
+	// call cut mid-way carries arguments that stop wherever the limit fell — a
+	// file written half. Nothing has been applied yet, so the step is asked
+	// again, out loud, and what the cut answers cost is kept on the one that
+	// stands. Measured on Terminal-Bench (2026-10-26): all four qwen3.8-27b
+	// trials that died did so on one step of 32,000 reasoning tokens.
+	const cut: Usage[] = [];
+	for (
+		let attempt = 1;
+		attempt <= runtime.retries && assistant.stopReason === "length" && !signal?.aborted;
+		attempt += 1
+	) {
+		cut.push(assistant.usage);
+		console.error(
+			`! answer cut at the output limit (${assistant.usage.output} tokens) before any action — asking again (${attempt} of ${runtime.retries})`,
+		);
+		assistant = await ask();
+	}
+	if (cut.length) assistant = { ...assistant, usage: cut.reduce(addUsage, assistant.usage) };
+	if (assistant.stopReason === "length") {
+		throw new WorkspaceError(
+			`the answer was cut at the output limit (${assistant.usage.output} tokens) ${cut.length + 1} times before any action — the workspace is untouched`,
+		);
 	}
 	// "Off" is sent as no effort at all, which a model that always reasons
 	// refuses outright — on 2026-10-24, four of the eight models measured on

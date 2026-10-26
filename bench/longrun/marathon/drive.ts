@@ -35,6 +35,8 @@ export interface Meta {
 	thinking: string;
 	context: number;
 	days: number;
+	/** bottega's harness features turned on for the run, when any (`--features`). */
+	features?: string[];
 	/** The commit the run was made from, `+dirty` when the tree had changes; set by run.sh from outside the container. */
 	commit: string;
 	started: string;

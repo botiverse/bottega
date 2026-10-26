@@ -237,7 +237,7 @@ for (const run of runs) {
 	const m = measure(run.tasks, run.steps);
 	const meta = run.meta;
 	console.log(
-		`${run.name} | ${meta?.harness ?? "?"} | ${meta?.mode ?? "?"} | ${meta?.model ?? "?"} | ${meta?.context ?? "?"} | ` +
+		`${run.name} | ${meta?.harness ?? "?"}${meta?.features?.length ? ` + ${meta.features.join(", ")}` : ""} | ${meta?.mode ?? "?"} | ${meta?.model ?? "?"} | ${meta?.context ?? "?"} | ` +
 			`${meta?.commit ?? "?"} | ${m.work} | ${m.recall} | ${m.rules} | ${m.delivered} | ${m.calls} | ${m.tokens} | ` +
 			`${m.cache} | ${m.cost} | ${m.minutes}`,
 	);

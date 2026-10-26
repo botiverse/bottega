@@ -21,6 +21,7 @@ import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { DEFAULT_APPS, installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
+import { type Feature, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { personSays, transcript } from "@bottega/core/roles.ts";
 import { envStore } from "@bottega/core/store.ts";
@@ -41,6 +42,8 @@ const { values } = parseArgs({
 		context: { type: "string", default: "32000" },
 		days: { type: "string", default: "5" },
 		steps: { type: "string", default: "30" },
+		/** Harness features to turn on, comma-separated (core/src/features.ts): an arm of an A/B. */
+		features: { type: "string" },
 		out: { type: "string" },
 		/** Only the first N tasks: a short rehearsal of the plumbing. */
 		tasks: { type: "string" },
@@ -48,7 +51,15 @@ const { values } = parseArgs({
 });
 
 if (!values.out) {
-	console.error("usage: node run.ts --out <dir> [--context N] [--days N] [--provider id --model id --thinking level]");
+	console.error(
+		"usage: node run.ts --out <dir> [--context N] [--days N] [--features a,b] [--provider id --model id --thinking level]",
+	);
+	process.exit(2);
+}
+const features = (values.features ?? "").split(",").filter(Boolean);
+const unknown = features.filter((name) => !isFeature(name));
+if (unknown.length) {
+	console.error(`run.ts: no such feature: ${unknown.join(", ")}`);
 	process.exit(2);
 }
 
@@ -69,6 +80,7 @@ const run = prepare(
 		thinking: values.thinking,
 		context: Number(values.context),
 		days: Number(values.days),
+		...(features.length ? { features } : {}),
 	},
 	values.tasks ? Number(values.tasks) : undefined,
 );
@@ -80,6 +92,7 @@ const config: WorkspaceConfig = {
 	apps: [...DEFAULT_APPS],
 	order: "stable",
 	contextBudget: Number(values.context),
+	...(features.length ? { features: features as Feature[] } : {}),
 	runtime: {
 		baseUrl: null,
 		thinking: (faux ? null : values.thinking) as Runtime["thinking"],

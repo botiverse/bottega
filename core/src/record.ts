@@ -72,6 +72,8 @@ export interface StepTrace {
 	calls: { name: string; arguments: unknown }[];
 	actions: { name: string; note: string }[];
 	usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
+	/** The provider's id for the answer, by which what it billed is looked up. */
+	responseId?: string;
 	/** Wall time of the model call, milliseconds. */
 	ms: number;
 	/** Window ids whose rendered block moved since the previous screen. */
@@ -197,6 +199,7 @@ export function traceStep(t: StepTrace): void {
 			cache_read: t.usage?.cacheRead ?? null,
 			cache_write: t.usage?.cacheWrite ?? null,
 			cost: t.usage?.cost ?? null,
+			response_id: t.responseId ?? null,
 			ms: t.ms,
 			prefix_share: Number(t.prefixShare.toFixed(4)),
 			damaged: t.damaged,

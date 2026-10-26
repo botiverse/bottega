@@ -106,6 +106,14 @@ export interface Frame {
 	 * of the screen, and `usage.jsonl` beside them has it.
 	 */
 	usage?: { input: number; output: number; cacheRead: number; cacheWrite?: number; cost: number };
+	/**
+	 * The provider's id for the answer (OpenRouter's `gen-…`), when it gave one:
+	 * what the service billed is looked up by it. `usage.cost` is the catalog's
+	 * price times the tokens, which is not what every route charges. Only the
+	 * last try of a step asked more than once. Frames from before 2026-10-27
+	 * omit it.
+	 */
+	responseId?: string;
 }
 
 /**

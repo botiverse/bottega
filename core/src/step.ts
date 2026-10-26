@@ -250,6 +250,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 					},
 				}
 			: {}),
+		...(message.responseId ? { responseId: message.responseId } : {}),
 	};
 	ws.appendFrame(full);
 
@@ -271,6 +272,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 					cost: usage.cost.total,
 				}
 			: undefined,
+		...(message.responseId ? { responseId: message.responseId } : {}),
 		ms: Date.now() - begun.startedAt,
 		damaged,
 		prefixShare: reusablePrefixShare,

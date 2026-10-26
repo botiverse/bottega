@@ -190,4 +190,19 @@ describe("a step", () => {
 		await answered(ws, () => ({ input: 100, cacheRead: 0, cacheWrite: 0 }));
 		assert.equal(ws.data.tokens, undefined);
 	});
+
+	test("the frame keeps the provider's id for the answer, by which its bill is looked up", async () => {
+		const ws = await workspace();
+		const begun = beginStep(ws);
+		const message = {
+			role: "assistant",
+			content: [],
+			responseId: "gen-1793037886-abc",
+			usage: { input: 100, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 110, cost: { total: 0 } },
+		} as unknown as AssistantMessage;
+		await finishStep(ws, begun, { message, actions: [] });
+		assert.equal(ws.frames<Frame>().at(-1)?.responseId, "gen-1793037886-abc");
+		await answered(ws, () => ({ input: 100, cacheRead: 0, cacheWrite: 0 }));
+		assert.equal(ws.frames<Frame>().at(-1)?.responseId, undefined, "an answer with no id gets none");
+	});
 });

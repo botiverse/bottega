@@ -35,6 +35,7 @@ import {
 	screenStatus,
 	trackDamage,
 } from "./render.ts";
+import { transcript } from "./roles.ts";
 import type { StepOutcome } from "./step.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -68,6 +69,8 @@ export interface Shown {
 	damaged: string[];
 	/** The screen went whole this step. Always, under `fresh`. */
 	painted: boolean;
+	/** Under `incremental`, the step the screen last went whole at, carried to the next step. */
+	paintedAt?: number;
 }
 
 export interface ContextStrategy {
@@ -224,6 +227,22 @@ export interface KeptContext {
 	shown: string[];
 	/** The apps block those messages were painted under; it changing repaints. */
 	apps: string;
+	/** The step the screen last went whole at (`repaintsAtMessage`). Absent in a context kept before it was recorded. */
+	paintedAt?: number;
+}
+
+/**
+ * Whether the person has said something since the screen last went whole,
+ * with `checkpoint-turn` on: a turn then starts on a whole screen, and its
+ * transcript holds that turn alone.
+ */
+function repaintsAtMessage(ws: Workspace, paintedAt: number | undefined): boolean {
+	if (paintedAt === undefined || !hasFeature(ws.data.config.features, "checkpoint-turn")) return false;
+	const said =
+		transcript(ws)
+			.filter((turn) => turn.who === "user")
+			.at(-1)?.step ?? -1;
+	return Math.max(said, ws.data.lastAct ?? -1) >= paintedAt;
 }
 
 /**
@@ -233,6 +252,7 @@ export interface KeptContext {
  * transcript, plus this step's changes, would exceed the screen budget — the
  * one bound a `--context` setting puts on a request, honoured in either mode;
  * or the apps block changed, which the fresh screen repaints on line one too.
+ * With `checkpoint-turn`, a fourth: the person said something since.
  * A closed window is named as closed, since its absence from a delta would
  * look like stillness. A window that is itself the transcript (the journal)
  * goes only with the whole screen.
@@ -249,16 +269,18 @@ export const incremental: ContextStrategy = {
 		const apps = ws.data.config.apps.join(",");
 		const delta = kept && kept.apps === apps ? renderDelta(ws, damaged, closed) : null;
 		const fits = delta !== null && kept !== undefined && kept.tokens + estimateTokens(delta) <= ws.data.viewport.budget;
-		const sent = fits ? delta : renderWorkspace(ws);
+		const keep = fits && !repaintsAtMessage(ws, kept.paintedAt);
+		const sent = keep ? delta : renderWorkspace(ws);
 		writeFileSync(ws.promptPath, sent);
-		const reused = fits ? kept.tokens : 0;
+		const reused = keep ? kept.tokens : 0;
 		return {
-			messages: [...(fits ? kept.messages : []), user(sent)],
+			messages: [...(keep ? kept.messages : []), user(sent)],
 			sent,
 			total: reused + estimateTokens(sent),
 			reused,
 			damaged,
-			painted: !fits,
+			painted: !keep,
+			paintedAt: keep ? (kept.paintedAt ?? step) : step,
 		};
 	},
 	finish(ws, shown, { message, actions }) {
@@ -268,6 +290,7 @@ export const incremental: ContextStrategy = {
 			tokens: shown.total + [message, ...results].reduce((sum, entry) => sum + tokensOf(entry), 0),
 			shown: composited(ws).map((win) => win.id),
 			apps: ws.data.config.apps.join(","),
+			paintedAt: shown.paintedAt,
 		};
 	},
 };

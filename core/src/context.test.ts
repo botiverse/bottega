@@ -79,6 +79,7 @@ import { applyAction, bootstrapWorkspace } from "./actions.ts";
 import { type AppDef, registerApps } from "./app.ts";
 import type { Feature } from "./features.ts";
 import { systemPrompt } from "./prompt.ts";
+import { personSays } from "./roles.ts";
 import { beginStep, finishStep } from "./step.ts";
 import { envStore } from "./store.ts";
 import type { Workspace } from "./workspace.ts";
@@ -128,9 +129,25 @@ const ledger: AppDef = {
 		win.lines.push(`step ${event.step}: ${event.actions.length} action(s)`);
 	},
 };
-registerApps(knob, stone, ledger);
+/** The person's side of a conversation, and nothing else: what a checkpoint at a message needs. */
+const heard: { text: string; step: number }[] = [];
+const talk: AppDef = {
+	name: "talk",
+	summary: "a conversation",
+	defaults: { budget: 200, anchor: "bottom" },
+	verbs: [],
+	conversation: {
+		speak: "`talk_say`",
+		hear: (text, ctx) => {
+			heard.push({ text, step: ctx.step });
+		},
+		said: () => false,
+		turns: () => heard.map((turn, i) => ({ id: `m${i + 1}`, step: turn.step, who: "user" as const, text: turn.text })),
+	},
+};
+registerApps(knob, stone, ledger, talk);
 
-async function workspace(features: Feature[], budget = 8000): Promise<Workspace> {
+async function workspace(features: Feature[], budget = 8000, apps = ["knob", "stone", "ledger"]): Promise<Workspace> {
 	const root = mkdtempSync(join(tmpdir(), "bottega-context-"));
 	roots.push(root);
 	const workdir = join(root, "project");
@@ -139,7 +156,7 @@ async function workspace(features: Feature[], budget = 8000): Promise<Workspace>
 		provider: "faux",
 		model: "faux",
 		workdir,
-		apps: ["knob", "stone", "ledger"],
+		apps,
 		order: "stable" as const,
 		features,
 	};
@@ -274,6 +291,16 @@ describe("the incremental context", () => {
 		}
 		assert.ok(painted > 0, "never repainted");
 		assert.ok(painted < 6, "repainted every step");
+	});
+
+	test("with checkpoint-turn, paints the screen whole at the step after a person speaks, and only then", async () => {
+		const ws = await workspace(["incremental-context", "checkpoint-turn"], 8000, ["knob", "stone", "ledger", "talk"]);
+		heard.length = 0;
+		await step(ws, "twist");
+		assert.equal((await step(ws, "twist")).begun.painted, false);
+		personSays(ws, "one more thing");
+		assert.equal((await step(ws, "twist")).begun.painted, true, "the message did not start a whole screen");
+		assert.equal((await step(ws, "twist")).begun.painted, false, "the same message repainted twice");
 	});
 
 	test("the system prompt says so", async () => {

@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { AGENT } from "@bottega/app-chat/index.ts";
 import { append, conversation } from "@bottega/app-chat/log.ts";
+import { pinRoom } from "@bottega/core/app.ts";
 import { estimateTokens, renderWindow, renderWorkspace } from "@bottega/core/render.ts";
 import { personSays } from "@bottega/core/roles.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
@@ -175,14 +176,47 @@ describe("what the conversation keeps pinned", () => {
 	});
 
 	test("every line the person wrote stays, and the agent's own scroll", async () => {
-		const { ws } = await fixture({ apps: APPS, budget: 1_000 });
+		const { ws } = await fixture({ apps: APPS, budget: 3_000 });
 		personSays(ws, `Good morning! ${RULE}`, 1);
+		await busyDay(ws);
 		await busyDay(ws);
 		const chat = chatOf(ws);
 		for (const n of [1, 3]) assert.match(chat, new RegExp(`pinned · \\d\\d:\\d\\d user: request ${n}:`));
-		assert.match(chat, /^\[31\] \d\d:\d\d user: request 29:/m, "the newest request is read where it was said");
-		assert.equal(chat.split("request 29:").length - 1, 1, "and only there");
-		assert.doesNotMatch(chat, /done with 0:/, "the agent's first reply has scrolled off");
+		assert.match(chat, /^\[\d+\] \d\d:\d\d user: request 29:/m, "the newest request is read where it was said");
+		assert.equal(chat.split("request 29:").length - 1, 2, "and only there, once a day");
+		assert.equal(
+			chat.split("done with 0:").length - 1,
+			1,
+			"the agent's first reply of the day before has scrolled off",
+		);
+	});
+
+	test("on a small, full screen the pins and every window together stay within the budget", async () => {
+		const { ws } = await fixture({ budget: 1_500 });
+		personSays(ws, `Good morning! ${RULE}`, 1);
+		for (let n = 0; n < 8; n += 1)
+			await act(ws, "notes_add", { text: `finding ${n}: ${"the config lives in settings ".repeat(6)}` });
+		for (let n = 0; n < 6; n += 1)
+			await act(ws, "tasks_add", { text: `task ${n} ${"do the thing ".repeat(5)}`, acceptance: "tests pass" });
+		for (let n = 0; n < 60; n += 1) {
+			personSays(ws, `note ${n}: ${"a thing the person said in passing and the agent should keep ".repeat(3)}`, n + 2);
+			await act(ws, "chat_post", { text: `ok ${n}` });
+		}
+		for (let n = 0; n < 3; n += 1) await act(ws, "sh", { command: `seq 1 ${300 + n}` });
+		ws.allocateBudgets();
+		const drawn = ws.windows.reduce((sum, win) => sum + estimateTokens(renderWindow(ws, win).join("\n")), 0);
+		const chat = renderWindow(ws, windowOf(ws, "chat"));
+		const pins = chat.slice(
+			1,
+			chat.findIndex((line, i) => i > 0 && !line.startsWith("pinned · ") && !line.startsWith(" ")),
+		);
+		// The floors of the windows that may not stand down leave the pins no room:
+		// everything that may yield has, and the opening, which may not, is all that is left.
+		assert.equal(pinRoom(ws), 0);
+		assert.match(pins[0] ?? "", /^pinned · \d\d:\d\d user: Good morning!/, "the opening never yields");
+		assert.ok(!pins.some((line) => /note \d+:/.test(line)), pins.join("\n"));
+		// Without the floors left out of the pins' room this screen drew 1,613 of its 1,500.
+		assert.ok(drawn <= ws.data.viewport.budget, `the windows drew ${drawn} of ${ws.data.viewport.budget}`);
 	});
 
 	test("on a small screen the person's lines take half of it at most, the oldest yield first, and the window still draws", async () => {

@@ -284,9 +284,10 @@ against 18 and 18; work 54 and 51 of 65 against 56 and 59; $1.23 and $0.97
 against $1.24 and $1.21. The person's lines cost 356 tokens a step on Monday
 and 3,279 on Friday, about a third of the screen (40.0% at the peak, the end of
 Friday): what they take, the other windows give up. So a window's pins take at
-most half the screen; past that the person's oldest lines yield — still in the
-conversation, still found by `chat_find` — while the opening message and a pin
-somebody declared stay. The week never reached it; what happens past a week is
+most half the screen, and never the floor owed to the windows that may not
+stand down, so the screen as a whole stays within its budget; past that the
+person's oldest lines yield — still in the conversation, still found by
+`chat_find` — while the opening message and a pin somebody declared stay. The week never reached it; what happens past a week is
 for a run of two weeks or more to say.
 
 ### A window is a view of the service, not a log of a fetch

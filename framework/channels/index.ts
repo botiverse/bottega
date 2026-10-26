@@ -63,15 +63,6 @@ const PAGE = 50;
  */
 const PIN_TOKENS = 600;
 
-/**
- * The share of the screen a window's pins may take. Past it the oldest pins
- * that may yield (`Message.yields`) are let go: the session runs for good and
- * is never compacted, and pins that only grow would end by filling the screen.
- * On the marathon week at 16k the person's lines peaked at 40.0% of the screen,
- * at the end of Friday, so this never bound there.
- */
-const PIN_SHARE = 0.5;
-
 /** How much of a pinned message the workspace file keeps. */
 const PIN_KEPT = 200_000;
 
@@ -833,8 +824,8 @@ export function channelsApp<K extends Schema | undefined = undefined>(backend: B
 		 * was kept in sight, a rule said once first thing on the marathon day at
 		 * 16k was on the screen at 19-23% of steps; kept, at all of them.
 		 */
-		pinned(win, ctx) {
-			const most = Math.max(PIN_TOKENS, Math.floor(ctx.ws.data.viewport.budget / 4));
+		pinned(win, ctx, room) {
+			const most = Math.min(room, Math.max(PIN_TOKENS, Math.floor(ctx.ws.data.viewport.budget / 4)));
 			// A pin the conversation still shows is read where it was said; only one
 			// that has scrolled out of the window, or whose window stood down, is
 			// drawn here. Drawing them all here leaves the newest request a stub at
@@ -858,12 +849,11 @@ export function channelsApp<K extends Schema | undefined = undefined>(backend: B
 				];
 				return { pin, block, cost: block.reduce((sum, line) => sum + lineCost(line), 0) };
 			});
-			// Within the share: the oldest that may yield go first, and a pin
-			// somebody declared does not go at all.
-			const share = Math.floor(ctx.ws.data.viewport.budget * PIN_SHARE);
+			// Within the room core gives: the oldest that may yield go first, and a
+			// pin somebody declared does not go at all.
 			let total = drawn.reduce((sum, entry) => sum + entry.cost, 0);
 			const kept = drawn.filter((entry) => {
-				if (total <= share || !entry.pin.yields) return true;
+				if (total <= room || !entry.pin.yields) return true;
 				total -= entry.cost;
 				return false;
 			});

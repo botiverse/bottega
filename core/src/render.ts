@@ -14,7 +14,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { type Ctx, ctxOf, enabledApps, getApp, hasApp, usageOf } from "./app.ts";
+import { type Ctx, ctxOf, enabledApps, getApp, hasApp, pinRoom, usageOf } from "./app.ts";
 
 type AnyApp = ReturnType<typeof getApp>;
 
@@ -216,7 +216,7 @@ export function renderBlock(ws: Workspace, win: WindowState): { bar: string; bod
 	});
 	// What the person pinned is drawn whatever else the window can afford: the
 	// allocator paid for it before dividing the screen.
-	const pins = app.pinned?.(win, ctx) ?? [];
+	const pins = app.pinned?.(win, ctx, pinRoom(ws)) ?? [];
 	// Collapsed: the screen could not afford this window's full form.
 	if (collapsed) return { bar, body: [...pins, collapsedLine(app, win, ctx)], view };
 	// An app may own its whole body given the now-known budget — the editor lays

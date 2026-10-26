@@ -32,7 +32,7 @@ import { notify } from "./inbox.ts";
 import { setMaxContentSource, setMinContentSource, setPinnedSource } from "./layout.ts";
 import { lineCost } from "./render.ts";
 import { configVar, type Store } from "./store.ts";
-import { type Anchor, type WindowState, Workspace } from "./workspace.ts";
+import { type Anchor, MIN_WINDOW_BUDGET, type WindowState, Workspace } from "./workspace.ts";
 
 class AppError extends Error {}
 
@@ -457,10 +457,11 @@ export interface AppDef<
 	 * What the person pinned in this window — a channel's pinned messages, the
 	 * conversation's opening message. Drawn under the title bar on every step,
 	 * whatever the window's share and whether or not it stood down, and paid for
-	 * before the screen is divided, so nothing else can push it off. Absent,
-	 * nothing is pinned.
+	 * before the screen is divided, so nothing else can push it off. `room` is
+	 * what the pins may take (`pinRoom`): past it the app lets go of what it can.
+	 * Absent, nothing is pinned.
 	 */
-	pinned?(win: WindowState<S>, ctx: Ctx<Settings<K>>): string[];
+	pinned?(win: WindowState<S>, ctx: Ctx<Settings<K>>, room: number): string[];
 	/**
 	 * Own the whole body, given the now-known `win.budget`: how the editor shows
 	 * several files at once, each with its own share. Bypasses chrome and buffer.
@@ -588,8 +589,28 @@ setMinContentSource((win) => getApp(win.app).defaults?.minContent ?? 0);
 setMaxContentSource((win) => getApp(win.app).defaults?.maxContent ?? 0);
 setPinnedSource((win, ws) => {
 	const app = getApp(win.app);
-	return (app.pinned?.(win, ctxOf(ws, "agent", app)) ?? []).reduce((sum, line) => sum + lineCost(line), 0);
+	return (app.pinned?.(win, ctxOf(ws, "agent", app), pinRoom(ws)) ?? []).reduce((sum, line) => sum + lineCost(line), 0);
 });
+
+/** The share of the screen pins may take at most. */
+const PIN_SHARE = 0.5;
+
+/**
+ * What one window's pins may take: half the screen, and never so much that
+ * the windows which may not stand down — locked, or in focus — lose the floor
+ * every open window is owed. Shared equally by the windows of apps that pin. Pins that only grow would
+ * otherwise end by taking the screen of a session that is never compacted: with
+ * half the screen alone, a 1,500-token screen drew 1,613 tokens of windows. On
+ * the marathon week at 16k the person's lines peaked at 40.0% of the screen,
+ * under this.
+ */
+export function pinRoom(ws: Workspace): number {
+	const screen = ws.data.viewport.budget;
+	const windows = ws.onScreen();
+	const floors = windows.filter((win) => win.locked || win.id === ws.data.focus).length * MIN_WINDOW_BUDGET;
+	const pinning = windows.filter((win) => hasApp(win.app) && getApp(win.app).pinned).length || 1;
+	return Math.max(0, Math.floor(Math.min(screen * PIN_SHARE, screen - floors) / pinning));
+}
 
 export function getApp(name: string): AnyApp {
 	const app = REGISTRY.get(name);

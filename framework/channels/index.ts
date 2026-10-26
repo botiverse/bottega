@@ -36,6 +36,7 @@ import {
 	appState,
 	type Ctx,
 	empty,
+	lineCost,
 	NO_ROOM,
 	noSuch,
 	replaceBuffer,
@@ -61,6 +62,15 @@ const PAGE = 50;
  * large one, and never less than this.
  */
 const PIN_TOKENS = 600;
+
+/**
+ * The share of the screen a window's pins may take. Past it the oldest pins
+ * that may yield (`Message.yields`) are let go: the session runs for good and
+ * is never compacted, and pins that only grow would end by filling the screen.
+ * On the marathon week at 16k the person's lines peaked at 40.0% of the screen,
+ * at the end of Friday, so this never bound there.
+ */
+const PIN_SHARE = 0.5;
 
 /** How much of a pinned message the workspace file keeps. */
 const PIN_KEPT = 200_000;
@@ -97,7 +107,7 @@ export type State = {
 	 * for it, and where those start in the buffer (-1 when it is older than the
 	 * page). See `pinned`.
 	 */
-	pins?: { ts: string; at: number; count?: number; lines?: string[] }[];
+	pins?: { ts: string; at: number; count?: number; lines?: string[]; yields?: boolean }[];
 	/** On the home window: the directory, the user map, and whom the service declined to name. */
 	channels?: Channel[];
 	users?: Record<string, string>;
@@ -338,7 +348,8 @@ function render(
 	win.state.pins = pins.map((m) => {
 		const at = starts.get(m.ts);
 		const lines = said({ ...m, text: m.text.slice(0, PIN_KEPT) }).split("\n");
-		return at === undefined ? { ts: m.ts, at: -1, lines } : { ts: m.ts, at, count: lines.length };
+		const yields = m.yields ? { yields: true } : {};
+		return at === undefined ? { ts: m.ts, at: -1, lines, ...yields } : { ts: m.ts, at, count: lines.length, ...yields };
 	});
 	// Not a line in the buffer. It was, and the buffer's first line is the first
 	// thing a tight budget drops — so the one notice whose whole job is to say
@@ -831,7 +842,7 @@ export function channelsApp<K extends Schema | undefined = undefined>(backend: B
 			// before it worked, at 59% more calls a day.
 			const first = win.collapsed ? Number.POSITIVE_INFINITY : sliceUnder(win, earlier(win)).above;
 			const out = ((win.state as State).pins ?? []).filter((pin) => pin.at < 0 || pin.at < first);
-			return out.flatMap((pin) => {
+			const drawn = out.map((pin) => {
 				// From the buffer, the `[n] ` handle off its first line: the handle belongs to the page.
 				const lines =
 					pin.lines ??
@@ -840,12 +851,23 @@ export function channelsApp<K extends Schema | undefined = undefined>(backend: B
 						.map((line, i) => (i ? line : line.replace(/^\[\d+\] /, "")));
 				const shown = takeWithin(lines, most);
 				const cut = shown.length < lines.length || shown.at(-1) !== lines[shown.length - 1];
-				return [
+				const block = [
 					`pinned · ${shown[0] ?? ""}`,
 					...shown.slice(1),
 					...(cut ? [`  ⋯ cut — \`${hint(backend, "find", "…")}\` reaches the rest`] : []),
 				];
+				return { pin, block, cost: block.reduce((sum, line) => sum + lineCost(line), 0) };
 			});
+			// Within the share: the oldest that may yield go first, and a pin
+			// somebody declared does not go at all.
+			const share = Math.floor(ctx.ws.data.viewport.budget * PIN_SHARE);
+			let total = drawn.reduce((sum, entry) => sum + entry.cost, 0);
+			const kept = drawn.filter((entry) => {
+				if (total <= share || !entry.pin.yields) return true;
+				total -= entry.cost;
+				return false;
+			});
+			return kept.flatMap((entry) => entry.block);
 		},
 
 		/**

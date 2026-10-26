@@ -282,8 +282,12 @@ On the week at 16k (2026-10-26, Haiku 5.5, two runs each, IM mode): rules kept
 every line of the person's; questions about earlier days 13 and 12 of 18
 against 18 and 18; work 54 and 51 of 65 against 56 and 59; $1.23 and $0.97
 against $1.24 and $1.21. The person's lines cost 356 tokens a step on Monday
-and 3,279 on Friday, about a third of the screen: what they take, the other
-windows give up. Past a week that share keeps growing, and nothing yet bounds it.
+and 3,279 on Friday, about a third of the screen (40.0% at the peak, the end of
+Friday): what they take, the other windows give up. So a window's pins take at
+most half the screen; past that the person's oldest lines yield — still in the
+conversation, still found by `chat_find` — while the opening message and a pin
+somebody declared stay. The week never reached it; what happens past a week is
+for a run of two weeks or more to say.
 
 ### A window is a view of the service, not a log of a fetch
 

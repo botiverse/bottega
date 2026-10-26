@@ -184,4 +184,24 @@ describe("what the conversation keeps pinned", () => {
 		assert.equal(chat.split("request 29:").length - 1, 1, "and only there");
 		assert.doesNotMatch(chat, /done with 0:/, "the agent's first reply has scrolled off");
 	});
+
+	test("on a small screen the person's lines take half of it at most, the oldest yield first, and the window still draws", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 800 });
+		personSays(ws, `Good morning! ${RULE}`, 1);
+		for (let n = 0; n < 40; n += 1) {
+			personSays(ws, `note ${n}: ${"a thing the person said in passing and the agent should keep ".repeat(2)}`, n + 2);
+			await act(ws, "chat_post", { text: `ok ${n}` });
+		}
+		const chat = windowOf(ws, "chat");
+		ws.allocateBudgets();
+		const drawn = renderWindow(ws, chat);
+		const end = drawn.findIndex((line, i) => i > 0 && !line.startsWith("pinned · ") && !line.startsWith(" "));
+		const pins = drawn.slice(1, end);
+		const cost = pins.reduce((sum, line) => sum + estimateTokens(`${line}\n`), 0);
+		assert.ok(cost <= ws.data.viewport.budget / 2, `pins took ${cost} of ${ws.data.viewport.budget}`);
+		assert.match(pins[0] ?? "", /^pinned · \d\d:\d\d user: Good morning! One ground rule/, "the opening never yields");
+		assert.ok(!pins.some((line) => line.includes("note 0:")), "the oldest of the rest has yielded");
+		assert.match(drawn.join("\n"), /ok 39/, "the conversation's tail is still drawn");
+		assert.match(await act(ws, "chat_find", { query: "note 0:" }), /match/, "and what yielded is still found");
+	});
 });

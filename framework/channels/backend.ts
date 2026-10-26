@@ -46,6 +46,13 @@ export interface Message {
 	replies?: number;
 	/** The `ts` of the message this one is a reply to, when it is inside a thread. */
 	thread?: string;
+	/**
+	 * Of a pin (`Backend.pins`): one the window may let go of, oldest first,
+	 * once pins outgrow their share of the screen — a line the person said in
+	 * passing, as against one somebody pinned on purpose. It stays in the
+	 * conversation, and `find` reaches it.
+	 */
+	yields?: boolean;
 }
 
 /**

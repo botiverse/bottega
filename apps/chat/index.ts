@@ -99,7 +99,11 @@ have said nothing since, there is nothing to do.`,
  * days against 18.
  */
 function pinsOf(ctx: Ctx): Message[] {
-	return asMessages(conversation(ctx.ws).filter((turn) => turn.who === "user"));
+	// The opening message stays whatever else must give way; the lines after it
+	// yield, oldest first, once the pins outgrow their share of the screen.
+	return asMessages(conversation(ctx.ws).filter((turn) => turn.who === "user")).map((message, index) =>
+		index ? { ...message, yields: true } : message,
+	);
 }
 
 /** The person said something: into the log first, then onto the window the agent reads. */

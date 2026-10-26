@@ -47,8 +47,9 @@ const { values, positionals } = parseArgs({
 	options: { contexts: { type: "string", default: "16000,32000,64000" } },
 });
 
-type Policy = "C0" | "C1" | "C2" | "C3";
-const POLICY_NAMES: Policy[] = ["C0", "C1", "C2", "C3"];
+type Policy = "C0" | "C1" | "C2" | "C3" | "C2-whole";
+/** `C2-whole` is C2 with each repaint sent as one block, as core sent it before it marked repaints: written whole. */
+const POLICY_NAMES: Policy[] = ["C0", "C1", "C2", "C3", "C2-whole"];
 
 /** What one step adds to the carried history, and what a fresh screen of it would cost. */
 interface Step {
@@ -145,12 +146,19 @@ function run(steps: Step[], policy: Policy, into: Tally): void {
 			policy === "C0" ||
 			i === 0 ||
 			grown > step.budget ||
-			(policy === "C2" && step.person) ||
+			((policy === "C2" || policy === "C2-whole") && step.person) ||
 			(policy === "C3" && rent + 0.1 * appended >= step.screen);
 		if (repaint) {
 			into.repaints += 1;
 			// A repaint is a fresh screen, with core's marks, its prefix shared with the screens before it.
-			fresh(step.prompt, step.holds, into.cache);
+			const priced = emptyCache();
+			fresh(step.prompt, step.holds, priced);
+			into.cache.tokens += priced.tokens;
+			into.cache.prefix += priced.prefix;
+			// Sent as one block, pi-ai's mark on its end, nothing of it is read under marks and all of it written;
+			// a prefix cache reads its shared prefix either way.
+			into.cache.read += policy === "C2-whole" ? 0 : priced.read;
+			into.cache.written += policy === "C2-whole" ? priced.tokens : priced.written;
 			into.requestTokens += step.screen;
 			carried = step.screen;
 			painted = step.screen;

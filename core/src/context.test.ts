@@ -235,6 +235,28 @@ describe("the incremental context", () => {
 		assert.equal(result.content[0]?.text, "twisted");
 	});
 
+	test("cuts a whole screen where its cache marks go, as the fresh context does, and leaves a delta to pi-ai", async () => {
+		const ws = await workspace(["incremental-context"]);
+		const first = await step(ws, "twist");
+		const painted = first.begun.messages[0]?.content as { cacheControl?: true }[] | string;
+		assert.ok(Array.isArray(painted), "the whole screen went as one block, written whole to the cache");
+		assert.ok(
+			painted.some((block) => block.cacheControl),
+			"no breakpoint on the whole screen",
+		);
+		const second = await step(ws, "twist");
+		assert.equal(second.begun.painted, false);
+		assert.equal(typeof second.begun.messages.at(-1)?.content, "string", "a delta carries no mark of core's");
+		// Kept, the repaint's marks would ride along beside pi-ai's on the delta:
+		// five breakpoints, which Anthropic refuses.
+		const marks = second.begun.messages.flatMap((message) =>
+			Array.isArray(message.content)
+				? (message.content as { cacheControl?: true }[]).filter((block) => block.cacheControl)
+				: [],
+		);
+		assert.equal(marks.length, 0, "a kept repaint still carries core's marks");
+	});
+
 	test("then sends only the windows that changed, behind everything kept", async () => {
 		const ws = await workspace(["incremental-context"]);
 		await step(ws, "twist");

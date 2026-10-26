@@ -31,7 +31,6 @@ import {
 	imagesOf,
 	renderScreen,
 	renderWindow,
-	renderWorkspace,
 	screenStatus,
 	trackDamage,
 } from "./render.ts";
@@ -270,11 +269,12 @@ export const incremental: ContextStrategy = {
 		const delta = kept && kept.apps === apps ? renderDelta(ws, damaged, closed) : null;
 		const fits = delta !== null && kept !== undefined && kept.tokens + estimateTokens(delta) <= ws.data.viewport.budget;
 		const keep = fits && !repaintsAtMessage(ws, kept.paintedAt);
-		const sent = keep ? delta : renderWorkspace(ws);
+		const whole = keep ? undefined : repaint(ws);
+		const sent = whole?.text ?? delta ?? "";
 		writeFileSync(ws.promptPath, sent);
 		const reused = keep ? kept.tokens : 0;
 		return {
-			messages: [...(keep ? kept.messages : []), user(sent)],
+			messages: [...(keep ? kept.messages : []), user(whole?.content ?? sent)],
 			sent,
 			total: reused + estimateTokens(sent),
 			reused,
@@ -286,7 +286,7 @@ export const incremental: ContextStrategy = {
 	finish(ws, shown, { message, actions }) {
 		const results = resultsOf(message, actions);
 		ws.data.context = {
-			messages: [...shown.messages, message, ...results],
+			messages: [...shown.messages.map(unmarked), message, ...results],
 			tokens: shown.total + [message, ...results].reduce((sum, entry) => sum + tokensOf(entry), 0),
 			shown: composited(ws).map((win) => win.id),
 			apps: ws.data.config.apps.join(","),
@@ -294,6 +294,40 @@ export const incremental: ContextStrategy = {
 		};
 	},
 };
+
+/**
+ * A kept message without core's cache marks. A repaint's marks are for the
+ * request that sends it; kept, they would ride along in every request after,
+ * beside the one pi-ai puts on the newest delta and its own two, and Anthropic
+ * refuses a request with more than four. Later requests read what the repaint
+ * wrote through pi-ai's mark, which walks back to it.
+ */
+function unmarked(message: Message): Message {
+	if (message.role !== "user" || typeof message.content === "string") return message;
+	const blocks = message.content as (Block & { cacheControl?: true })[];
+	if (!blocks.some((block) => block.type === "text" && block.cacheControl)) return message;
+	return {
+		...message,
+		content: blocks.map((block) => (block.type === "text" ? { type: "text", text: block.text } : block)) as never,
+	};
+}
+
+/**
+ * The whole screen, cut and marked as `fresh` cuts it: it reads what the last
+ * repaint wrote where the two screens still agree, and writes where its tail
+ * begins. Sent as one block, a repaint left the breakpoint to pi-ai, which put
+ * it on the last block and wrote the whole screen to the cache at every
+ * repaint. Between repaints a delta carries no mark of core's, so pi-ai's,
+ * on its last block, covers everything kept. The prompt file holds deltas
+ * then, so an entry is read wherever its prefix still matches.
+ */
+function repaint(ws: Workspace): { text: string; content: string | TextBlock[] } {
+	const { text, tail } = renderScreen(ws);
+	const placed = placeMarks(ws.data.cacheEntries ?? [], text, text.length, tail);
+	ws.data.cacheEntries = placed.entries;
+	const cut = splitForCache(text, placed.marks);
+	return { text, content: cut.length > 1 ? cut : text };
+}
 
 /**
  * One step's changes, in the screen's own shapes: the header says which

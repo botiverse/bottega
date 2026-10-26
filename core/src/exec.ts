@@ -91,6 +91,10 @@ function spawnExec(argv: string[], { seconds, input, cwd, env, ok }: Required<Ex
 			env: { ...childEnv(), ...env },
 			stdio: ["pipe", "pipe", "pipe"],
 		});
+		// A program that exits without reading its input — `git` outside a
+		// repository — closes the pipe under the write, and an EPIPE nobody
+		// listens for ends this whole process. The exit code says what failed.
+		child.stdin.on("error", () => {});
 		child.stdin.end(input);
 		const out: Buffer[] = [];
 		const err: Buffer[] = [];

@@ -186,12 +186,25 @@ function strays(steps: StepRecord[]): number {
 }
 
 /**
- * A step that took longer than this was waiting out a network outage (the
- * drivers retry a failed call on the same workspace), not answering: it is
- * left out of latency and its time is taken off the task's minutes.
+ * A step that took longer than this was waiting out a network outage or a
+ * sleeping machine (the drivers retry a failed call on the same workspace),
+ * not answering: it is left out of latency and of the minutes. Minutes are the
+ * steps' own time plus pi's compactions, so a pause that fell between steps —
+ * pi retrying a dead connection inside one — is not counted either; runs from
+ * before steps were timed fall back to their tasks' wall time.
  */
 const OUTAGE = 15 * 60_000;
 const outage = (step: StepRecord) => (step.ms ?? 0) > OUTAGE;
+
+function busy(tasks: TaskRecord[], steps: StepRecord[], compactions: CompactionRecord[]): number {
+	const judged = new Set(tasks.map((task) => task.index));
+	const mine = steps.filter((step) => judged.has(step.index));
+	if (!mine.length || mine.some((step) => step.ms === undefined)) {
+		return tasks.reduce((sum, task) => sum + ((task.endedAt ?? 0) - (task.startedAt ?? 0)), 0);
+	}
+	const answering = mine.filter((step) => !outage(step)).reduce((sum, step) => sum + (step.ms ?? 0), 0);
+	return answering + compactions.filter((c) => judged.has(c.index)).reduce((sum, c) => sum + c.ms, 0);
+}
 
 const prompt = (step: StepRecord) =>
 	(step.usage?.input ?? 0) + (step.usage?.cacheRead ?? 0) + (step.usage?.cacheWrite ?? 0);
@@ -200,7 +213,7 @@ const work = (task: TaskRecord) => task.kind !== "recall";
 const pct = (part: number, whole: number) => (whole ? `${Math.round((100 * part) / whole)}%` : "—");
 
 /** One run's numbers over a set of its tasks and steps. */
-function measure(tasks: TaskRecord[], steps: StepRecord[]) {
+function measure(tasks: TaskRecord[], steps: StepRecord[], compactions: CompactionRecord[] = []) {
 	const rules = tasks.flatMap((task) => task.rules ?? []);
 	const tokens = steps.map(prompt);
 	const total = tokens.reduce((a, b) => a + b, 0);
@@ -218,13 +231,7 @@ function measure(tasks: TaskRecord[], steps: StepRecord[]) {
 		).toLocaleString("en-US"),
 		cache: pct(cached, total),
 		cost: `$${tasks.reduce((sum, task) => sum + (task.usage?.cost ?? 0), 0).toFixed(3)}`,
-		minutes: Math.round(
-			(tasks.reduce((sum, t) => sum + ((t.endedAt ?? 0) - (t.startedAt ?? 0)), 0) -
-				steps
-					.filter((step) => outage(step) && tasks.some((task) => task.index === step.index))
-					.reduce((sum, step) => sum + (step.ms ?? 0), 0)) /
-				60000,
-		).toString(),
+		minutes: Math.round(busy(tasks, steps, compactions) / 60000).toString(),
 		delivered: `${tasks.filter((t) => (t.posts ?? []).length > 0).length}/${tasks.length}`,
 		unheard: tasks.filter((t) => !(t.posts ?? []).length).length.toString(),
 		strays: strays(steps).toString(),
@@ -239,7 +246,7 @@ console.log(
 );
 console.log("--- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---");
 for (const run of runs) {
-	const m = measure(run.tasks, run.steps);
+	const m = measure(run.tasks, run.steps, run.compactions);
 	const meta = run.meta;
 	console.log(
 		`${run.name} | ${meta?.harness ?? "?"}${meta?.features?.length ? ` + ${meta.features.join(", ")}` : ""} | ${meta?.mode ?? "?"} | ${meta?.model ?? "?"} | ${meta?.context ?? "?"} | ` +
@@ -274,6 +281,7 @@ for (const [title, key] of METRICS) {
 			return measure(
 				tasks,
 				run.steps.filter((step) => step.day === day),
+				run.compactions.filter((c) => c.day === day),
 			)[key];
 		});
 		console.log(`${WEEK[day - 1]?.name ?? day} | ${cells.join(" | ")}`);

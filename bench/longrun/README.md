@@ -303,6 +303,14 @@ under a cache that reuses any window the last screen held wherever it now
 sits, from the recorded frames, at the model's prices. A step that waited
 out an outage or a sleeping machine counts in neither latency nor minutes.
 
+The report's bill is the recording's: the catalog's rate times the
+provider's tokens. `billed.ts <run>…` gives what OpenRouter charged instead.
+It looks up each answer's generation id (pi's session keeps it, bottega's
+frames do from 2026-10-27) and prints the billed total, its multiple of the
+recorded one, and the providers that served the run. On 2026-10-26 DeepSeek
+runs were billed 2.8–6.6× their recording and qwen runs 0.9–2.9×, by where
+OpenRouter sent the calls.
+
 ### The one-day pilot
 
 2026-10-24, before the week: one day of twenty tasks, thinking medium, one run per row:

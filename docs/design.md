@@ -32,7 +32,8 @@ over those steps, the learned count was within 0.4% of the provider's at the
 median step (`bench/tokens`). A smaller screen at the same setting costs steps:
 on the marathon day at 16k on DeepSeek, three runs a side, the share of steps
 over the context fell from 39.3% to 0.2% and the calls a day rose from 109 to
-183. The old `--context 16000` bought what 21,400 buys now.
+183. The old `--context 16000` bought what 21,400 buys now, and at 21,400 the
+day took 105 calls and the same dollars, with no step over the context.
 
 Before either of those, a 32k session got about 18k: a quarter of the context
 was held back for the model's reply. With no transcript that is space kept against an accumulation

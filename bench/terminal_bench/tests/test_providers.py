@@ -75,8 +75,11 @@ class PerHarness(unittest.TestCase):
         self.assertIsNone(providers.routing("cerebras/qwen-3.8-27b"))
         # pi knows the model already: only the route goes on top of its entry.
         pi = providers.pi_models("openrouter/deepseek/deepseek-v4.1-flash")["providers"]["openrouter"]
+        override = {"compat": {"openRouterRouting": route}, "maxTokens": 32768}
         self.assertEqual(
-            pi, {"modelOverrides": {"deepseek/deepseek-v4.1-flash": {"compat": {"openRouterRouting": route}}}}
+            pi,
+            {"modelOverrides": {"deepseek/deepseek-v4.1-flash": override}},
+            "and asks for no more output than the pinned provider serves",
         )
 
 

@@ -230,8 +230,12 @@ def pi_models(ref: str) -> dict | None:
     provider, mid = split(ref)
     model = provider.models.get(mid)
     if model and model.route and not model.described:
-        # A model pi knows: only the route goes on top of its own entry.
-        overrides = {mid: {"compat": {"openRouterRouting": model.route}}}
+        # A model pi knows: only the route goes on top of its own entry, and the
+        # output limit the pinned provider serves.
+        override = {"compat": {"openRouterRouting": model.route}}
+        if model.max_output:
+            override["maxTokens"] = model.max_output
+        overrides = {mid: override}
         return {"providers": {provider.id: {"modelOverrides": overrides}}}
     if not model or not model.described:
         return None

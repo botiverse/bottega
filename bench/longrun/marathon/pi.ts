@@ -87,6 +87,10 @@ const cli = join(repo, "hosts", "pi", "node_modules", "@earendil-works", "pi-cod
 
 const context = Number(values.context);
 const reserve = 65_536;
+// pi asks for the catalog's output limit (393,216 for DeepSeek), which no
+// pinned provider serves (DeepInfra 131,072, Chutes 65,536): with no fallback
+// OpenRouter answers 404. A pinned run asks for what bottega asks at most.
+const routedMaxOutput = 32_768;
 const keep = context < 32_000 ? Math.round((context * 3) / 8) : 20_000;
 const agentDir = join(run.out, "pi", "agent");
 mkdirSync(agentDir, { recursive: true });
@@ -96,7 +100,7 @@ writeFileSync(
 );
 writeFileSync(
 	join(agentDir, "models.json"),
-	`${JSON.stringify({ providers: { [values.provider]: { modelOverrides: { [values.model]: { contextWindow: context + reserve, ...(routingOf() ? { compat: { openRouterRouting: routingOf() } } : {}) } } } } }, null, 2)}\n`,
+	`${JSON.stringify({ providers: { [values.provider]: { modelOverrides: { [values.model]: { contextWindow: context + reserve, ...(routingOf() ? { compat: { openRouterRouting: routingOf() }, maxTokens: routedMaxOutput } : {}) } } } } }, null, 2)}\n`,
 );
 
 /* -- the team chat, in IM mode ---------------------------------------------------------------- */

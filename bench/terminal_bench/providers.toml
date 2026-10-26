@@ -11,7 +11,9 @@
 # for the same tokens and changing with the hour, and a measurement can then
 # not tell its arms from its routing. Such a model has a `route`: OpenRouter's
 # provider preferences, sent on every request of every harness, pinning one
-# provider with no fallback. Its prices are that provider's.
+# provider with no fallback. Its prices are that provider's, and its
+# `max_output` what that provider serves: pi asks for the catalog's limit,
+# which a pinned provider refuses with no fallback to take it.
 
 [openrouter]
 name = "OpenRouter"
@@ -74,6 +76,7 @@ input = 0.14
 output = 0.42
 cache_read = 0.0042
 route = { order = ["deepinfra/fp8"], allow_fallbacks = false }
+max_output = 32768
 # Chutes at fp8. Pinned 2026-10-27: the default route's quality and bill, with
 # the bill's spread from routing ±25% → ±4%, and fp8 for a route that was a
 # quarter 4-bit.
@@ -82,6 +85,7 @@ input = 0.039
 output = 1.25
 cache_read = 0.0039
 route = { order = ["chutes/fp8"], allow_fallbacks = false }
+max_output = 32768
 
 [cerebras]
 name = "Cerebras"

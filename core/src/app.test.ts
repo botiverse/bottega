@@ -22,6 +22,7 @@ import {
 } from "./app.ts";
 import { systemPrompt } from "./prompt.ts";
 import { renderWorkspace } from "./render.ts";
+import { applyCall } from "./step.ts";
 import { envStore } from "./store.ts";
 import type { Workspace, WorkspaceConfig } from "./workspace.ts";
 
@@ -207,6 +208,22 @@ describe("an installable app", () => {
 		assert.equal(wrong.note, "app failed: tally has no verb 'sub' — it has: add");
 	});
 
+	test("called by its own name, as if it were a tool, is the door's call it meant", async () => {
+		registerApps({ ...counter, name: "tally", installable: true });
+		const ws = await workspace(["counter", "tally"]);
+		const tools = toolsFor(["counter", "tally"]);
+		const call = (name: string, args: JsonObject) =>
+			applyCall(ws, tools, { type: "toolCall", id: "t", name, arguments: args });
+		const routed = await call("tally", { input: "add by=2" });
+		assert.equal(routed.name, "app");
+		assert.deepEqual(routed.arguments, { app: "tally", input: "add by=2" });
+		assert.equal(routed.note, 'now 2 [read as app(app="tally", input=…)]');
+		assert.match((await call("tally", { input: "add", by: 3 })).note, /^now 5 /, "a named argument beside the line");
+		assert.match((await call("tally", { app: "tally" })).note, /^app failed: tally has no verb '' — it has: add/);
+		// A standard app has tools of its own, and its name is not one.
+		assert.equal((await call("counter", { input: "add" })).note, 'counter rejected: Tool "counter" not found');
+	});
+
 	test("positional text fills the required parameters in order, the last string taking the rest", () => {
 		registerApps({
 			...counter,
@@ -231,6 +248,77 @@ describe("an installable app", () => {
 			n: 4,
 			text: 'the deploy is "green"\n  and so is\n  the build',
 			loud: true,
+		});
+		// After the text, where the catalog prints them, options are still options.
+		assert.deepEqual(callFromText(["post"], "post", "say #eng 4 the deploy is green loud=true").arguments, {
+			where: "#eng",
+			n: 4,
+			text: "the deploy is green",
+			loud: true,
+		});
+	});
+
+	/** A mailbox's verbs, as Google's MCP server shapes them: an id, then lists. */
+	const mail: AppDef = {
+		name: "mail",
+		summary: "threads and who is free",
+		installable: true,
+		verbs: [
+			{
+				name: "modify_thread",
+				description: "Label a thread.",
+				params: Type.Object({
+					thread_id: Type.String({ description: "Thread." }),
+					add_labels: Type.Optional(Type.Array(Type.String(), { description: "Labels to add." })),
+					remove_labels: Type.Optional(Type.Array(Type.String(), { description: "Labels to take off." })),
+				}),
+				run: (args) => JSON.stringify(args),
+			},
+			{
+				name: "freebusy",
+				description: "Who is busy when.",
+				params: Type.Object({
+					emails: Type.Array(Type.String(), { description: "Whose calendars." }),
+					time_min: Type.String({ description: "From." }),
+					time_max: Type.String({ description: "To." }),
+					days: Type.Optional(Type.Array(Type.Number(), { description: "Which weekdays." })),
+				}),
+				run: (args) => JSON.stringify(args),
+			},
+		],
+	};
+
+	test("options written after the last required word are options, as the catalog prints them", async () => {
+		registerApps(mail);
+		const ws = await workspace(["mail"]);
+		/** What the verb was handed, through the door as the model reaches it. */
+		const door = async (input: string, args?: JsonObject) => {
+			const call = { app: "mail", input, ...(args ? { args } : {}) };
+			const { note } = await applyAction(ws, { type: "toolCall", id: "t", name: "app", arguments: call });
+			return note.startsWith("{") ? JSON.parse(note) : note;
+		};
+		assert.match(renderWorkspace(ws), /modify_thread <thread_id> \[add_labels=…\] \[remove_labels=…\]/);
+		assert.deepEqual(await door("modify_thread t05 remove_labels=INBOX"), {
+			thread_id: "t05",
+			remove_labels: ["INBOX"],
+		});
+		assert.deepEqual(await door('modify_thread t10 add_labels=STARRED,IMPORTANT remove_labels=["INBOX"]'), {
+			thread_id: "t10",
+			add_labels: ["STARRED", "IMPORTANT"],
+			remove_labels: ["INBOX"],
+		});
+		// A list in the required slots is written with commas too.
+		assert.deepEqual(await door("freebusy a@x.co,b@y.co 2026-11-02T00:00:00Z 2026-11-05T00:00:00Z days=1,3"), {
+			emails: ["a@x.co", "b@y.co"],
+			time_min: "2026-11-02T00:00:00Z",
+			time_max: "2026-11-05T00:00:00Z",
+			days: [1, 3],
+		});
+		// A list given by name as one string is read the same way; a real list is left alone.
+		assert.deepEqual(await door("modify_thread t01", { add_labels: "STARRED", remove_labels: ["INBOX"] }), {
+			thread_id: "t01",
+			add_labels: ["STARRED"],
+			remove_labels: ["INBOX"],
 		});
 	});
 });

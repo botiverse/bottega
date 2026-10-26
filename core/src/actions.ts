@@ -198,10 +198,13 @@ export function toolsFor(apps: string[]): Tool[] {
  * Required parameters are positional in declared order; the last of them,
  * when it is free text, takes the rest of the line verbatim, quotes and
  * newlines included, so a message survives the trip. Optional parameters are
- * `key=value`, before that text. The door for an installable app, and for a
- * person's typed line.
+ * `key=value`, before that text or after it: the catalog prints them after
+ * (`modify_thread <thread_id> [add_labels=…]`), and that is how a model writes
+ * them. A list is written with commas, or as JSON. `named` are the arguments
+ * given by name beside the line, over whatever it said. The door for an
+ * installable app, and for a person's typed line.
  */
-export function callFromText(apps: string[], app: string, text: string): ToolCall {
+export function callFromText(apps: string[], app: string, text: string, named: JsonObject = {}): ToolCall {
 	if (!apps.includes(app)) throw new Error(`no app '${app}' (have: ${apps.join(", ")})`);
 	const def = getApp(app);
 	const tokens = [...text.matchAll(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)].map((m) => ({ raw: m[0], at: m.index }));
@@ -209,18 +212,45 @@ export function callFromText(apps: string[], app: string, text: string): ToolCal
 	const verb = def.verbs.find((v) => v.name === name);
 	if (!verb) throw new Error(`${app} has no verb '${name}' — it has: ${def.verbs.map((v) => v.name).join(", ")}`);
 	const schema = (verb.params ?? {}) as {
-		properties?: Record<string, { type?: string; enum?: unknown[] }>;
+		properties?: Record<string, { type?: string; enum?: unknown[]; items?: { type?: string } }>;
 		required?: string[];
 	};
 	const props = schema.properties ?? {};
-	const args: JsonObject = {};
+	const coerce = (key: string, raw: string): JsonValue => {
+		const type = props[key]?.type;
+		if (type === "number" || type === "integer") return Number(raw);
+		if (type === "boolean") return raw !== "false";
+		if (type === "array") {
+			if (raw.trim().startsWith("[")) {
+				try {
+					const parsed: JsonValue = JSON.parse(raw);
+					if (Array.isArray(parsed)) return parsed;
+				} catch {
+					// Not JSON: a list written with commas, then.
+				}
+			}
+			const items = props[key]?.items?.type;
+			return raw
+				.split(",")
+				.map((item) => item.trim())
+				.filter(Boolean)
+				.map((item) => (items === "number" || items === "integer" ? Number(item) : item));
+		}
+		return raw;
+	};
+	const call = (args: JsonObject): ToolCall => {
+		// Named arguments come as they are, typed — except a list given as one
+		// string, which is read the way the line reads one: `to: "a@x"` is `["a@x"]`.
+		for (const [key, value] of Object.entries(named))
+			args[key] = typeof value === "string" && props[key]?.type === "array" ? coerce(key, value) : value;
+		return { type: "toolCall", id: `u${Date.now()}`, name: toolName(def, verb), arguments: args };
+	};
 	// The rest of the line as one JSON object is the arguments by name — the
 	// way a model reaches for structure when a line will not hold it.
 	const rest = text.slice(tokens[0]?.at ?? text.length).trim();
 	if (rest.startsWith("{") && rest.endsWith("}")) {
 		try {
-			const parsed: JsonObject = JSON.parse(rest);
-			return { type: "toolCall", id: `u${Date.now()}`, name: toolName(def, verb), arguments: parsed };
+			return call(JSON.parse(rest));
 		} catch {
 			// Not JSON: read as words, then.
 		}
@@ -231,19 +261,27 @@ export function callFromText(apps: string[], app: string, text: string): ToolCal
 				? s.slice(1, -1)
 				: s
 			: s;
-	const coerce = (key: string, raw: string): JsonValue => {
-		const type = props[key]?.type;
-		if (type === "number" || type === "integer") return Number(raw);
-		if (type === "boolean") return raw !== "false";
-		return raw;
+	const option = (raw: string) => {
+		const m = /^([a-z_][a-z0-9_]*)=(.+)$/s.exec(raw);
+		return m?.[1] && m[1] in props ? { key: m[1], value: m[2] ?? "" } : undefined;
 	};
+	const args: JsonObject = {};
+	// Options after the free text are taken off the end first, or the text
+	// would swallow them: `thread_id` became `t05 remove_labels=INBOX`.
+	let end = tokens.length;
+	for (let found = option(tokens[end - 1]?.raw ?? ""); found && !(found.key in args); ) {
+		args[found.key] = coerce(found.key, unquote(found.value));
+		end -= 1;
+		found = option(tokens[end - 1]?.raw ?? "");
+	}
+	const textEnd = tokens[end]?.at ?? text.length;
 	const slots = schema.required ?? [];
 	let slot = 0;
-	for (let i = 0; i < tokens.length; i += 1) {
+	for (let i = 0; i < end; i += 1) {
 		const token = tokens[i] as { raw: string; at: number };
-		const m = /^([a-z_][a-z0-9_]*)=(.+)$/s.exec(token.raw);
-		if (m?.[1] && m[1] in props && !(m[1] in args)) {
-			args[m[1]] = coerce(m[1], unquote(m[2] ?? ""));
+		const found = option(token.raw);
+		if (found && !(found.key in args)) {
+			args[found.key] = coerce(found.key, unquote(found.value));
 			continue;
 		}
 		while (slot < slots.length && (slots[slot] as string) in args) slot += 1;
@@ -254,13 +292,33 @@ export function callFromText(apps: string[], app: string, text: string): ToolCal
 		// Free text — a message, a wording — is the rest of the line as written.
 		// A word from a fixed set is one token, so a `key=value` may still follow.
 		if (slot === slots.length - 1 && props[key]?.type === "string" && !props[key]?.enum) {
-			args[key] = unquote(text.slice(token.at).trim());
+			args[key] = unquote(text.slice(token.at, textEnd).trim());
 			break;
 		}
 		args[key] = coerce(key, unquote(token.raw));
 		slot += 1;
 	}
-	return { type: "toolCall", id: `u${Date.now()}`, name: toolName(def, verb), arguments: args };
+	return call(args);
+}
+
+/**
+ * A call that names an installed app as if it were a tool — `gmail{input:
+ * "list_labels"}` — as the door's call it meant; anything else, `undefined`.
+ * What it asks for is not in doubt, and a frontier model opened 3 of 9 mail
+ * and Slack runs that way, each time losing the step to a refusal.
+ */
+export function doorCall(apps: string[], call: ToolCall): ToolCall | undefined {
+	const app = enabledApps(apps).find((def) => def.installable && def.name === call.name);
+	if (!app) return undefined;
+	const { input, args, ...rest } = call.arguments ?? {};
+	delete rest.app;
+	const named = { ...rest, ...(isJsonObject(args) ? args : {}) };
+	const text = typeof input === "string" ? input : "";
+	return {
+		...call,
+		name: APP_TOOL.name,
+		arguments: { app: app.name, input: text, ...(Object.keys(named).length ? { args: named } : {}) },
+	};
 }
 
 /* ── the workspace and its windows ───────────────────────────────────────── */
@@ -611,10 +669,8 @@ export async function applyAction(ws: Workspace, call: ToolCall, actor: Actor = 
 	// and from there an installed app is any other app.
 	if (call.name === "app") {
 		try {
-			const inner = callFromText(apps, stringArg(args, "app") ?? "", stringArg(args, "input") ?? "");
-			// Named arguments come as they are, typed, over whatever the line said.
-			const named = args.args;
-			if (isJsonObject(named)) inner.arguments = { ...inner.arguments, ...named };
+			const named = isJsonObject(args.args) ? args.args : {};
+			const inner = callFromText(apps, stringArg(args, "app") ?? "", stringArg(args, "input") ?? "", named);
 			return await applyAction(ws, inner, actor);
 		} catch (error) {
 			return { note: `app failed: ${error instanceof Error ? error.message : String(error)}` };

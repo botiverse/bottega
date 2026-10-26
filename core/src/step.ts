@@ -22,7 +22,7 @@ import {
 	type Usage,
 	validateToolCall,
 } from "@earendil-works/pi-ai";
-import { applyAction, recordStep, yieldsTurn } from "./actions.ts";
+import { applyAction, doorCall, recordStep, yieldsTurn } from "./actions.ts";
 import type { Action } from "./app.ts";
 import { contextOf, type Shown } from "./context.ts";
 import { seen, settle } from "./inbox.ts";
@@ -302,6 +302,13 @@ function carriesImage(message: BegunStep["messages"][number]): boolean {
  * journal and the report, rather than thrown away.
  */
 export async function applyCall(ws: Workspace, tools: Tool[], call: ToolCall): Promise<Action> {
+	// An installed app called by its name goes through the door, and the note
+	// says how it was read, so the next call can be written that way.
+	const door = tools.some((tool) => tool.name === call.name) ? undefined : doorCall(ws.data.config.apps, call);
+	if (door) {
+		const action = await applyCall(ws, tools, door);
+		return { ...action, note: `${action.note} [read as app(app="${call.name}", input=…)]` };
+	}
 	let args: JsonObject;
 	try {
 		args = validateToolCall(tools, call);

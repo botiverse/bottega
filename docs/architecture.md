@@ -91,9 +91,11 @@ Slack, Discord, the browser, and every app that is installed) it is one tool
 for all of them, `app(app, input)`: `callFromText` parses the line against
 the verb's schema — required parameters positional in declared order, the
 last taking the rest of the line when it is free text, optional ones
-`key=value` (quoted when they hold a space) before it — and reaches the same
-`run`. Its catalog is the `apps` block at the top of the screen, not the
-prompt; why there are two doors is in
+`key=value` (quoted when they hold a space) before it or after it, a list
+with commas or as JSON — and reaches the same `run`; a call that names the
+app itself as a tool (`gmail{input}`) is read as this one. Its catalog is
+the `apps` block at the top of the screen, not the prompt; why there are two
+doors is in
 [`design.md`](design.md#a-verb-and-the-two-doors-to-it).
 
 The person reaches the same verb through `personActs`: a panel calls the tool

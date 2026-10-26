@@ -55,6 +55,18 @@ const MAX_OUTPUT_TOKENS = 32_000;
 const INFERENCE_RETRIES = 4;
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 90_000];
 
+/**
+ * How many times a step whose every answer was cut is tried again, with the
+ * failure on the screen. Each try is up to `retries + 1` answers at the output
+ * limit, so at the provider-failure allowance a stuck step wrote twenty of
+ * them — $1.60 of reasoning on qwen3.8-27b, an order of magnitude more on a
+ * frontier model — for an answer the screen note rarely changes.
+ */
+const CUT_RETRIES = 1;
+
+/** Every answer to one step was cut at the output limit: the step failed, not the provider. */
+export class CutShortError extends WorkspaceError {}
+
 export async function runSession(
 	ws: Workspace,
 	options: { limit: number; onStep?: (report: StepReport) => void },
@@ -75,7 +87,8 @@ export async function runSession(
 			// ended on one of these — a content filter, a torn stream, a provider
 			// error, ninety seconds of silence — where pi and Claude Code carry on.
 			const failures = (ws.data.inferenceFailures?.count ?? 0) + 1;
-			if (failures > INFERENCE_RETRIES) {
+			const cutShort = error instanceof CutShortError;
+			if (failures > (cutShort ? CUT_RETRIES : INFERENCE_RETRIES)) {
 				outcome = `inference_error: ${message}`;
 				break;
 			}
@@ -97,7 +110,8 @@ export async function runSession(
 			}
 			ws.data.inferenceFailures = { count: failures, last: message, step: ws.data.step };
 			ws.save();
-			const delay = RETRY_DELAYS_MS[failures - 1] ?? 60_000;
+			// A provider is given time to come back; a step cut short is not waiting on anyone.
+			const delay = cutShort ? 0 : (RETRY_DELAYS_MS[failures - 1] ?? 60_000);
 			// Out loud, into the run's log: a retry that leaves no trace looks like
 			// an agent that stopped thinking (2026-09-18, a run that lost its last
 			// minutes this way and was killed at the cap).
@@ -349,7 +363,7 @@ export async function step(
 	if (assistant.stopReason === "length") {
 		// Paid for whether or not a step comes of it: a run's bill reads this record.
 		ws.recordUsage(assistant.usage);
-		throw new WorkspaceError(
+		throw new CutShortError(
 			`the answer was cut at the output limit (${written} tokens) ${cut.length + 1} times before any action — the workspace is untouched`,
 		);
 	}

@@ -139,4 +139,19 @@ describe("an answer cut at the output limit", () => {
 		// Both cut answers are on the bill, though no step came of them.
 		assert.ok((ws.totalUsage()?.output ?? 0) > written, "the cut answers' usage was not recorded");
 	});
+
+	test("is tried again once by the run, then the run stops: the answers one stuck step writes are bounded", async () => {
+		const ws = await session(Array.from({ length: 20 }, (_, n) => `stop: length\nthink: attempt ${n}`));
+		ws.data.config.runtime = { ...ws.data.config.runtime, retries: 3 };
+		const shift = ws.shiftScript.bind(ws);
+		let asked = 0;
+		ws.shiftScript = () => {
+			asked += 1;
+			return shift();
+		};
+		const { outcome } = await runSession(ws, { limit: 10 });
+		assert.match(outcome, /^inference_error: the answer was cut at the output limit/);
+		// Two tries of the step, four answers each: not the provider allowance's twenty.
+		assert.equal(asked, 8);
+	});
 });

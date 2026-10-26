@@ -347,6 +347,8 @@ export async function step(
 	const written = assistant.usage.output;
 	if (cut.length) assistant = { ...assistant, usage: cut.reduce(addUsage, assistant.usage) };
 	if (assistant.stopReason === "length") {
+		// Paid for whether or not a step comes of it: a run's bill reads this record.
+		ws.recordUsage(assistant.usage);
 		throw new WorkspaceError(
 			`the answer was cut at the output limit (${written} tokens) ${cut.length + 1} times before any action — the workspace is untouched`,
 		);

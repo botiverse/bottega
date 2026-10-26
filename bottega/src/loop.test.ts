@@ -136,5 +136,7 @@ describe("an answer cut at the output limit", () => {
 		const written = Number(/cut at the output limit \((\d+) tokens\) 2 times before any action/.exec(one)?.[1]);
 		assert.ok(written > 0 && written < 500, one);
 		assert.equal(ws.data.step, 0);
+		// Both cut answers are on the bill, though no step came of them.
+		assert.ok((ws.totalUsage()?.output ?? 0) > written, "the cut answers' usage was not recorded");
 	});
 });

@@ -344,10 +344,11 @@ export async function step(
 		);
 		assistant = await ask();
 	}
+	const written = assistant.usage.output;
 	if (cut.length) assistant = { ...assistant, usage: cut.reduce(addUsage, assistant.usage) };
 	if (assistant.stopReason === "length") {
 		throw new WorkspaceError(
-			`the answer was cut at the output limit (${assistant.usage.output} tokens) ${cut.length + 1} times before any action — the workspace is untouched`,
+			`the answer was cut at the output limit (${written} tokens) ${cut.length + 1} times before any action — the workspace is untouched`,
 		);
 	}
 	// "Off" is sent as no effort at all, which a model that always reasons

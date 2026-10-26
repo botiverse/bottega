@@ -129,9 +129,12 @@ describe("an answer cut at the output limit", () => {
 	});
 
 	test("fails the step, untouched, when every answer is cut", async () => {
-		const ws = await session(["stop: length\nthink: one", "stop: length\nthink: two"]);
+		const ws = await session([`stop: length\nthink: ${"long ".repeat(800)}`, "stop: length\nthink: short"]);
 		ws.data.config.runtime = { ...ws.data.config.runtime, retries: 1 };
-		await assert.rejects(step(ws), /cut at the output limit \(\d+ tokens\) 2 times before any action/);
+		// The limit one answer reached, not what the two answers wrote together.
+		const one = (await step(ws).catch((error: Error) => error.message)) as string;
+		const written = Number(/cut at the output limit \((\d+) tokens\) 2 times before any action/.exec(one)?.[1]);
+		assert.ok(written > 0 && written < 500, one);
 		assert.equal(ws.data.step, 0);
 	});
 });

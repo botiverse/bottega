@@ -162,14 +162,16 @@ describe("wait", () => {
 });
 
 describe("a turn that owes the user a reply", () => {
-	test("is held open once when it tries to end with nothing sent, and the next screen says why", async () => {
+	test("is held open up to four times when it tries to end with nothing sent, and each next screen says why", async () => {
 		const ws = await workspace();
 		personSays(ws, "twist it and tell me how it went");
 		await step(ws, { name: "knob_twist" });
-		const [refused] = await step(ws, { name: "wait" });
-		assert.match(refused ?? "", /^wait failed: the user has heard nothing since their last message — send them/);
-		assert.match(turnBlock(ws), /! you tried to end your turn with nothing sent .* `say` is the only thing they see/);
-		// The second try is the agent's to make.
+		for (let hold = 1; hold <= 4; hold += 1) {
+			const [refused] = await step(ws, { name: "wait" });
+			assert.match(refused ?? "", /^wait failed: the user has heard nothing since their last message — send them/);
+			assert.match(turnBlock(ws), /! you tried to end your turn with nothing sent .* `say` is the only thing they see/);
+		}
+		// The fifth try is the agent's to make.
 		const [again] = await step(ws, { name: "wait" });
 		assert.equal(again, "waiting for the user");
 		assert.doesNotMatch(turnBlock(ws), /you tried to end your turn/);

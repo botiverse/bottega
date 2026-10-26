@@ -45,7 +45,7 @@ test("solve leaves the marker line and the result file a bench reads", () => {
 			"--model",
 			"faux",
 			"--steps",
-			"3",
+			"8",
 			"--workdir",
 			workdir,
 			"--",
@@ -70,8 +70,8 @@ test("solve leaves the marker line and the result file a bench reads", () => {
 		assert.equal(typeof fromFile[key], "number", `${key} is not a number`);
 	}
 	assert.equal(fromFile.outcome, "idle");
-	// Two: a turn that ends with the task unanswered is held open once.
-	assert.equal(fromFile.steps, 2);
+	// Five: a turn that ends with the task unanswered is held open four times.
+	assert.equal(fromFile.steps, 5);
 
 	// The trajectory is the other half of the contract: the meta that makes a
 	// recording replayable, and one trace line per step.
@@ -79,7 +79,7 @@ test("solve leaves the marker line and the result file a bench reads", () => {
 	const trace = readFileSync(join(traceDir, "trace.jsonl"), "utf8").trim().split("\n");
 	assert.deepEqual(
 		trace.map((line) => JSON.parse(line).step),
-		[1, 2],
+		[1, 2, 3, 4, 5],
 	);
 });
 

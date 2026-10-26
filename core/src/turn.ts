@@ -21,7 +21,7 @@
  * an action. Refused when the user's last input has not been acted on at
  * all; working in silence is allowed, doing nothing is not. And a turn that
  * would end — by `wait` or by a step with no calls — while the user's last
- * message has had no reply is held open once, with a line saying why
+ * message has had no reply is held open, up to four times, with a line saying why
  * (`holdSilentEnd`): text outside a tool call reaches nobody.
  *
  * Measured in bench/turns (2026-09-13, six inexpensive models, 420 runs per
@@ -79,10 +79,14 @@ function actedOn(ws: Workspace): boolean {
 
 /**
  * How many times a turn that owes the person a reply is held open when it
- * tries to end without one, per message of theirs: once is a correction,
- * and a second try is the agent's to make.
+ * tries to end without one, per message of theirs. On the IM Monday
+ * (ling-3.0-flash at 32k, 3 runs each) holding once heard back on 38 of 54
+ * tasks; holding every time on 46, at 184 calls a day against 108, nearly all
+ * of it spent holding questions the model answered in plain text however
+ * often it was held; holding up to four times on 48, at 121 calls. Of the
+ * tasks a hold rescued, all but two posted within the first four.
  */
-const HOLDS = 1;
+const HOLDS = 4;
 
 /** The person's last message has had no reply: the conversation's last turn is theirs. */
 function owedMessage(ws: Workspace): number | undefined {

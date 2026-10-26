@@ -72,7 +72,7 @@ describe("how a run ends", () => {
 		assert.equal(ws.data.spoke, false);
 	});
 
-	test("an agent that answers in its own text is held open once, and the person hears it the next step", async () => {
+	test("an agent that answers in its own text is held open, and the person hears it the next step", async () => {
 		const ws = await session([
 			'action: ls {"path": "."}',
 			"text: Nothing here but an empty project.",

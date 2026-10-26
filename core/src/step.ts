@@ -193,7 +193,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 	}
 	const spoke = ws.data.spoke ?? false;
 	// A step with no calls ends the turn, unless the person's last message is
-	// still unanswered: then it is held open once, as `wait` is refused.
+	// still unanswered: then it is held open, as `wait` is refused.
 	const held = calls.length === 0 && holdSilentEnd(ws);
 
 	// What the next step should be shown again, kept before the save so a

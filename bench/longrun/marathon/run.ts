@@ -95,7 +95,8 @@ const config: WorkspaceConfig = {
 	...(features.length ? { features: features as Feature[] } : {}),
 	runtime: {
 		baseUrl: null,
-		thinking: (faux ? null : values.thinking) as Runtime["thinking"],
+		// "off" is no effort at all, as the command line has it: sent as an effort, Anthropic refuses it.
+		thinking: (faux || values.thinking === "off" ? null : values.thinking) as Runtime["thinking"],
 		retries: 3,
 	} satisfies Runtime,
 };

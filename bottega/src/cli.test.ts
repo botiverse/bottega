@@ -70,14 +70,17 @@ test("solve leaves the marker line and the result file a bench reads", () => {
 		assert.equal(typeof fromFile[key], "number", `${key} is not a number`);
 	}
 	assert.equal(fromFile.outcome, "idle");
-	assert.equal(fromFile.steps, 1);
+	// Two: a turn that ends with the task unanswered is held open once.
+	assert.equal(fromFile.steps, 2);
 
 	// The trajectory is the other half of the contract: the meta that makes a
 	// recording replayable, and one trace line per step.
 	assert.ok(existsSync(join(traceDir, "meta.json")), "no meta.json");
 	const trace = readFileSync(join(traceDir, "trace.jsonl"), "utf8").trim().split("\n");
-	assert.equal(trace.length, 1);
-	assert.equal(JSON.parse(trace[0] as string).step, 1);
+	assert.deepEqual(
+		trace.map((line) => JSON.parse(line).step),
+		[1, 2],
+	);
 });
 
 test("notify reaches a session from outside it, and the session's screen points at it", () => {

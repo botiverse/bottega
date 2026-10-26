@@ -13,7 +13,9 @@
 
 import { toolsFor } from "@bottega/core/actions.ts";
 import type { Action } from "@bottega/core/app.ts";
+import { overheadTokens } from "@bottega/core/prompt.ts";
 import { applyCall, beginStep, finishStep, runEnded, type StepReport, splitAssistant } from "@bottega/core/step.ts";
+import { refused } from "@bottega/core/tokens.ts";
 import { type Workspace, WorkspaceError } from "@bottega/core/workspace.ts";
 import {
 	type AssistantMessage,
@@ -23,6 +25,7 @@ import {
 	type RetryPolicy,
 	retryAssistantCall,
 } from "@earendil-works/pi-ai";
+import { countTokens, fitScreen, refitScreen } from "./config.ts";
 import { FAUX_PROVIDER, resolveTarget } from "./models.ts";
 import { runtimeOf } from "./runtime.ts";
 
@@ -75,13 +78,18 @@ export async function runSession(
 				outcome = `inference_error: ${message}`;
 				break;
 			}
-			// A screen the provider would not take is retried smaller: the budget
+			// A screen the provider would not take is retried smaller: the request
 			// drops by a third and the windows stand down to fit, which is what a
-			// person does when told "too long". Tokens are estimated here and
-			// counted there, and regex-dense text counts half again as much.
+			// person does when told "too long". With the model's tokens counted,
+			// the refusal is a ceiling the session keeps, because the next step's
+			// refit would otherwise size the screen straight back to what failed.
 			if (message.includes("no longer fits")) {
 				const before = ws.data.viewport.budget;
-				ws.data.viewport.budget = Math.max(16_000, Math.floor(before * 0.66));
+				const { apps, instructions, features } = ws.data.config;
+				if (ws.data.tokens) {
+					ws.data.tokens = refused(ws.data.tokens, overheadTokens(apps, instructions, features), before, 16_000);
+					fitScreen(ws);
+				} else ws.data.viewport.budget = Math.max(16_000, Math.floor(before * 0.66));
 				console.error(
 					`! the provider refused the screen as too large; budget ${before} → ${ws.data.viewport.budget} for the retry`,
 				);
@@ -243,6 +251,9 @@ export async function step(
 ): Promise<StepReport> {
 	const config = ws.data.config;
 	const tools = toolsFor(config.apps);
+	// A session opened under a model it has not counted for — new, reopened from
+	// before counts were kept, or switched — is sized for that model first.
+	if (countTokens(ws)) fitScreen(ws);
 	const begun = beginStep(ws);
 
 	const script = config.provider === FAUX_PROVIDER ? (ws.shiftScript() ?? "") : "";
@@ -353,5 +364,7 @@ export async function step(
 	// thing here — neither has a window, so neither exists for anyone but the
 	// model. Posting into the conversation is the only way to speak, because saying something is an
 	// action taken in an app, like everything else the agent does.
-	return finishStep(ws, begun, { message: assistant, actions });
+	const report = await finishStep(ws, begun, { message: assistant, actions });
+	refitScreen(ws);
+	return report;
 }

@@ -100,7 +100,12 @@ export interface Frame {
 	 * and were all fresh.
 	 */
 	context?: { mode: ContextMode; sent: number; painted: boolean };
-	usage?: { input: number; output: number; cacheRead: number; cost: number };
+	/**
+	 * What the provider counted. The prompt is `input + cacheRead + cacheWrite`;
+	 * frames from before 2026-10-24 omit `cacheWrite`, which on Claude is most
+	 * of the screen, and `usage.jsonl` beside them has it.
+	 */
+	usage?: { input: number; output: number; cacheRead: number; cacheWrite?: number; cost: number };
 }
 
 /**

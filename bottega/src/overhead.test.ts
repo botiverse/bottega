@@ -14,16 +14,24 @@
  */
 
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_APPS, installStandardApps } from "@bottega/apps/index.ts";
 import { toolsFor, wmTools } from "@bottega/core/actions.ts";
 import { getApp, toolOf } from "@bottega/core/app.ts";
 import { systemPrompt } from "@bottega/core/prompt.ts";
 import { estimateTokens } from "@bottega/core/render.ts";
+import { counted, ESTIMATED } from "@bottega/core/tokens.ts";
 import { affordableScreen } from "@bottega/core/workspace.ts";
+import { familyRatios, UNKNOWN_FAMILY } from "@bottega/host/tokens.ts";
 import { knownModel, screenBudget } from "./models.ts";
 
 installStandardApps();
+// What this machine has learned of a model is the machine's; these are about a
+// model as its family was measured.
+process.env.BOTTEGA_HOME = mkdtempSync(join(tmpdir(), "bottega-overhead-"));
 
 /**
  * What the harness may spend before the agent has seen anything.
@@ -109,8 +117,15 @@ describe("the harness pays for its own context too", () => {
 		// reply — against an accumulation that cannot happen here, since the reply
 		// is thrown away at the end of the turn and never enters another prompt —
 		// and the rule fell hardest on exactly the setting this experiment is about.
+		// The tokens are the model's: Claude counts the same request 1.4–1.9 times
+		// what the estimate does.
+		const claude = familyRatios(`openrouter/${model}`);
 		const small = screenBudget({ ...base, model, contextBudget: 32_000 }, overhead);
-		assert.equal(small, 32_000 - overhead, "a screen the model can hold should cost what was asked for");
+		const request = counted(claude, overhead, small);
+		assert.ok(
+			request <= 32_000 && request > 31_997,
+			`a screen the model can hold should cost what was asked for, not ${request}`,
+		);
 
 		// What the model can hold still binds, and binds first when it is the
 		// smaller number: a million-token policy on a million-token model has to
@@ -119,23 +134,29 @@ describe("the harness pays for its own context too", () => {
 		assert.ok(huge < 1_000_000 - overhead, "the model's own output has to fit inside its window");
 
 		// With no model to ask, there is no physics to clamp against, and only
-		// then is anything held back.
+		// then is anything held back: a quarter of a small context. The offline
+		// provider's counts are made up, so its tokens are the estimate's.
+		const reserved = 32_000 - 8_000;
 		const blind = screenBudget({ ...base, provider: "faux", model: "faux", contextBudget: 32_000 }, overhead);
-		assert.ok(blind < small, "an unknown model is the one case that still needs a reserve");
 		assert.equal(
-			screenBudget({ ...base, model: "acme/nobody-has-heard-of-this", contextBudget: 32_000 }, overhead),
-			blind,
+			counted(ESTIMATED, overhead, blind),
+			reserved,
+			"an unknown model is the one case that still needs a reserve",
+		);
+		const stranger = screenBudget({ ...base, model: "acme/nobody-has-heard-of-this", contextBudget: 32_000 }, overhead);
+		assert.ok(
+			Math.abs(counted(UNKNOWN_FAMILY, overhead, stranger) - reserved) <= 2,
 			"a model that is not in the catalog is an unknown model",
 		);
 
 		// And a catalogued *name* is not a catalogued *server*: `--base-url` points
 		// it at something this catalog has never asked about.
-		assert.equal(
-			screenBudget(
-				{ ...base, model, runtime: { baseUrl: "http://a-proxy.internal/v1" }, contextBudget: 32_000 },
-				overhead,
-			),
-			blind,
+		const proxied = screenBudget(
+			{ ...base, model, runtime: { baseUrl: "http://a-proxy.internal/v1" }, contextBudget: 32_000 },
+			overhead,
+		);
+		assert.ok(
+			Math.abs(counted(claude, overhead, proxied) - reserved) <= 2,
 			"a base-url override means the window in the catalog describes a different machine",
 		);
 	});

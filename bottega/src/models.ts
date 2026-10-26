@@ -11,7 +11,9 @@
  */
 
 import type { FauxTurn } from "@bottega/core/faux.ts";
+import type { TokenScale } from "@bottega/core/tokens.ts";
 import { type ModelWindow, screenBudget as screenBudgetOf, type WorkspaceConfig } from "@bottega/core/workspace.ts";
+import { tokenPrior } from "@bottega/host/tokens.ts";
 import {
 	type Api,
 	type FauxContentBlock,
@@ -79,12 +81,32 @@ export function knownModel(config: WorkspaceConfig): ModelWindow | null {
 }
 
 /**
- * The screen budget for a configuration: the smaller of what was asked for and
- * what the model can hold, with the model read from bottega's own catalog. The
- * arithmetic is core's; this is only the lookup.
+ * Whose tokens a configuration's requests are counted in, as the machine's
+ * record of them is keyed: `<provider>/<model>`. Null for the offline provider,
+ * whose counts are made up and would teach a session nothing true.
  */
-export function screenBudget(config: WorkspaceConfig, overheadTokens: number): number {
-	return screenBudgetOf({ contextBudget: config.contextBudget, model: knownModel(config) }, overheadTokens);
+export function tokenModel(config: WorkspaceConfig): string | null {
+	if (config.provider === FAUX_PROVIDER || !config.model) return null;
+	return `${config.provider}/${config.model}`;
+}
+
+/**
+ * The screen budget for a configuration: the smaller of what was asked for and
+ * what the model can hold, with the model read from bottega's own catalog, in
+ * the model's tokens — as a session has counted them, or else as the machine
+ * last learned them or the model's family was measured. The arithmetic is
+ * core's; this is only the lookup.
+ */
+export function screenBudget(config: WorkspaceConfig, overheadTokens: number, tokens?: TokenScale | null): number {
+	const counted = tokenModel(config);
+	return screenBudgetOf(
+		{
+			contextBudget: config.contextBudget,
+			model: knownModel(config),
+			tokens: tokens ?? (counted ? tokenPrior(counted) : null),
+		},
+		overheadTokens,
+	);
 }
 
 export function resolveTarget(config: WorkspaceConfig, script = ""): Target {

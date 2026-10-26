@@ -23,9 +23,11 @@ import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { getApp, missingConfig } from "@bottega/core/app.ts";
 import { FEATURES, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
-import { type Order, screenBudget, type Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
+import { scaleOf, startCount, type TokenScale } from "@bottega/core/tokens.ts";
+import { type Order, steadyBudget, type Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
-import { FAUX_PROVIDER, knownModel } from "./models.ts";
+import { rememberTokens, tokenPrior } from "@bottega/host/tokens.ts";
+import { FAUX_PROVIDER, screenBudget, tokenModel } from "./models.ts";
 import type { Runtime, Thinking } from "./runtime.ts";
 import { type Settings, settingsFile } from "./settings.ts";
 
@@ -118,11 +120,48 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
  * the screen is a projection of the apps, not a record of them, so it can
  * simply be projected again at a different size.
  */
-export function screenFor(config: WorkspaceConfig): number {
-	return screenBudget(
-		{ ...config, model: knownModel(config) },
-		overheadTokens(config.apps, config.instructions, config.features),
-	);
+export function screenFor(config: WorkspaceConfig, tokens?: TokenScale | null): number {
+	return screenBudget(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
+}
+
+/**
+ * Count a workspace's tokens for the model it talks to now: carry on with the
+ * count it has, or start one from what is known of the model when the model is
+ * new to it. Says whether it started one, because a screen sized under another
+ * model's count has to be sized again.
+ */
+export function countTokens(ws: Workspace): boolean {
+	const model = tokenModel(ws.data.config);
+	if (ws.data.tokens?.model === (model ?? undefined)) return false;
+	if (model) ws.data.tokens = startCount(model, tokenPrior(model));
+	else delete ws.data.tokens;
+	return true;
+}
+
+/**
+ * Size a workspace's screen as it stands: its setting, its model, and how the
+ * model has been counting. `asked` is a person setting the size, which lifts a
+ * ceiling a refusal set; `context` is what a front end takes the setting to be
+ * when a session made before settings were recorded has none.
+ */
+export function fitScreen(ws: Workspace, options: { asked?: boolean; context?: number } = {}): void {
+	countTokens(ws);
+	if (options.asked && ws.data.tokens) delete ws.data.tokens.ceiling;
+	const config = { ...ws.data.config, contextBudget: ws.data.config.contextBudget ?? options.context };
+	ws.data.viewport.budget = screenFor(config, ws.data.tokens && scaleOf(ws.data.tokens));
+}
+
+/**
+ * After a step: keep what it taught about the model for the next session, and
+ * size the next screen by it, within the band that keeps a screen steady. A session made before settings were recorded has
+ * no setting to hold to, so its screen stays what its front end made it.
+ */
+export function refitScreen(ws: Workspace): void {
+	if (!ws.data.tokens) return;
+	rememberTokens(ws.data.tokens);
+	if (ws.data.config.contextBudget == null) return;
+	ws.data.viewport.budget = steadyBudget(ws.data.viewport.budget, screenFor(ws.data.config, scaleOf(ws.data.tokens)));
+	ws.save();
 }
 
 /**
@@ -142,10 +181,12 @@ export async function createWorkspace(
 		const missing = missingConfig(store, getApp(app)); // fail early on a typo, or on a token nobody gave
 		if (missing.length) throw new ConfigError(`${app} needs ${missing.join(", ")} — set it up first`);
 	}
-	return bootstrapWorkspace(name, config, {
+	const ws = await bootstrapWorkspace(name, config, {
 		store,
 		budget: screenFor(config),
 		cwd: config.workdir,
 		bare: options.bare,
 	});
+	if (countTokens(ws)) ws.save();
+	return ws;
 }

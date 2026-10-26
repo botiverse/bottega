@@ -15,10 +15,11 @@ import { renderFrame, renderWorkspace } from "@bottega/core/render.ts";
 import { transcript } from "@bottega/core/roles.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
+import { fitScreen } from "../../src/config.ts";
 import { runtimeOf } from "../../src/runtime.ts";
 import { Session } from "../../src/session.ts";
 import { screenOf, snapshot, windowsOf } from "./snapshot.js";
-import { createWorkspace, screenFor } from "./workspaces.js";
+import { createWorkspace, DEFAULT_CONTEXT } from "./workspaces.js";
 
 /**
  * One open session, and the socket the page is on the other end of.
@@ -180,7 +181,7 @@ export class Agent {
 				return { ok: false, error: error instanceof Error ? error.message : String(error) };
 			}
 		}
-		ws.data.viewport.budget = screenFor(config);
+		fitScreen(ws, { asked: true, context: DEFAULT_CONTEXT });
 		ws.save();
 		this.emit();
 		return { ok: true };

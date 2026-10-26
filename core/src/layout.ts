@@ -40,8 +40,10 @@ export function setMaxContentSource(fn: (win: WindowState) => number): void {
  */
 function demand(win: WindowState): number {
 	const content = win.lines.reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length + 1) / 4)), 0);
-	return content + 40;
+	return content + HEADROOM;
 }
+
+const HEADROOM = 40;
 
 /**
  * Share the context budget across the visible windows, writing each one's
@@ -56,6 +58,67 @@ function demand(win: WindowState): number {
  * and as large as the whole budget when nothing else competes.
  */
 export function allocateBudgets(ws: Workspace): void {
+	// The floor gives every window kept open at least MIN_WINDOW_BUDGET, which its
+	// share did not always pay for: with seventy windows open on a 6,437-token
+	// screen each share was under a hundred tokens, the floor made it three
+	// hundred, and the screen came to 11,370. So when what the open windows will
+	// draw is more than the screen, the least recently changed ones that may stand
+	// down do — not locked, not the one in focus, not one too small to free
+	// anything — until it is `MARGIN` of the screen, and the screen is divided
+	// again. Past that are the floors of the windows that may not stand down,
+	// which the screen owes them whatever it holds.
+	const screen = ws.data.viewport.budget;
+	for (;;) {
+		divide(ws);
+		const open = ws.onScreen();
+		const drawn = open.reduce((sum, win) => sum + draws(win), 0);
+		if (drawn <= screen) return;
+		const excess = drawn - screen * MARGIN;
+		const yielding = open
+			.filter((win) => win.fixed == null && !win.collapsed && !win.locked && win.id !== ws.data.focus)
+			.filter((win) => draws(win) > 2 * COLLAPSED_BUDGET)
+			.sort((a, b) => a.changedAt - b.changedAt);
+		if (!yielding.length) return;
+		let freed = 0;
+		for (const win of yielding) {
+			if (freed >= excess) break;
+			freed += draws(win) - COLLAPSED_BUDGET;
+			win.collapsed = true;
+		}
+	}
+}
+
+/**
+ * How far below the screen a stand-down for the floors goes: room for the next
+ * few windows to open before another one has to stand down. Each stand-down
+ * rewrites a window near the front of the paint order, where the oldest
+ * windows are, so they are better done a few at a time than one every step:
+ * on the marathon at 16k, standing down to exactly the screen kept 52.0% of
+ * each screen for the cache, to 80% of it 56.9%, against 57.6% before.
+ */
+const MARGIN = 0.8;
+
+/**
+ * A cut window's budget, down to the power of two below it.
+ *
+ * A share moves whenever any window's does — one opens, one grows a line —
+ * and a cut window drawn at a new share rewrites text the model was already
+ * shown, though nothing in the window changed: on a Haiku marathon through
+ * OpenRouter, a 17,000-token terminal re-cut on every step as the chat and the
+ * journal grew wrote 72% of each screen to the cache and read 4% of it back.
+ * On a power of two the cut moves only when the share has halved or doubled.
+ */
+function snap(tokens: number): number {
+	if (tokens <= MIN_WINDOW_BUDGET) return tokens;
+	return Math.max(MIN_WINDOW_BUDGET, 2 ** Math.floor(Math.log2(tokens)));
+}
+
+/** What a window will draw at its budget: no more than its content, nothing past its title when stood down. */
+function draws(win: WindowState): number {
+	return win.collapsed ? COLLAPSED_BUDGET : Math.min(win.budget, demand(win) - HEADROOM);
+}
+
+function divide(ws: Workspace): void {
 	const visible = ws.onScreen();
 	const fixed = visible.filter((win) => win.fixed != null);
 	const dynamic = visible.filter((win) => win.fixed == null);
@@ -174,6 +237,30 @@ export function allocateBudgets(ws: Workspace): void {
 		spare -= handed;
 		if (handed < 1) break;
 		hungry = hungry.filter((win) => share(win) < (want.get(win.id) ?? 0) - 1);
+	}
+	// Every cut window snaps (`snap`) but the one in focus, the window being
+	// worked on: it changes anyway, and it is where the next step looks. What the
+	// snapping leaves over makes cut windows whole, the nearest to whole first,
+	// because a whole window draws the same at any budget from then on; what is
+	// left after that stays unspent. Replayed over every corpus, the screen's
+	// cost under Anthropic's cache fell 9–22% and under DeepSeek's 8–19%, and the
+	// needs shown held or rose.
+	const isCut = (win: WindowState) => !win.collapsed && share(win) < (want.get(win.id) ?? 0) - 1;
+	let left = 0;
+	for (const win of dynamic) {
+		if (!isCut(win) || win.id === ws.data.focus) continue;
+		const snapped = snap(share(win));
+		left += share(win) - snapped;
+		budget.set(win.id, snapped);
+	}
+	const short = dynamic
+		.filter(isCut)
+		.map((win) => ({ win, deficit: (want.get(win.id) ?? 0) - share(win) }))
+		.sort((a, b) => a.deficit - b.deficit);
+	for (const { win, deficit } of short) {
+		if (deficit > left) break;
+		budget.set(win.id, want.get(win.id) ?? 0);
+		left -= deficit;
 	}
 	for (const win of dynamic) {
 		win.budget = win.collapsed ? COLLAPSED_BUDGET : clampBudget(budget.get(win.id) ?? MIN_WINDOW_BUDGET, screen);

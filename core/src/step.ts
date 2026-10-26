@@ -26,11 +26,13 @@ import { applyAction, recordStep, yieldsTurn } from "./actions.ts";
 import type { Action } from "./app.ts";
 import { contextOf, type Shown } from "./context.ts";
 import { seen, settle } from "./inbox.ts";
-import { systemPrompt } from "./prompt.ts";
+import { overheadTokens, systemPrompt } from "./prompt.ts";
 import { traceStep } from "./record.ts";
 import { estimateTokens, STALL_STOP, stall } from "./render.ts";
 import { isSpeaking } from "./roles.ts";
+import { observe } from "./tokens.ts";
 import { captureFrame, type Frame } from "./trajectory.ts";
+import { holdSilentEnd } from "./turn.ts";
 import type { Workspace } from "./workspace.ts";
 
 export interface StepReport {
@@ -190,12 +192,33 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		ws.data.spoke = true;
 	}
 	const spoke = ws.data.spoke ?? false;
+	// A step with no calls ends the turn, unless the person's last message is
+	// still unanswered: then it is held open once, as `wait` is refused.
+	const held = calls.length === 0 && holdSilentEnd(ws);
 
 	// What the next step should be shown again, kept before the save so a
 	// transcript and the step it belongs to land in the store together.
 	contextOf(ws).finish(ws, begun, outcome);
 	seen(ws, begun.inbox);
 	ws.data.step = stepNumber;
+	// What the provider counted for what was estimated, while both are at hand.
+	// A picture is counted by the provider and not by the estimate, so a step
+	// that carried one says nothing about how text is counted.
+	if (usage && ws.data.tokens && !begun.messages.some(carriesImage)) {
+		const { apps, instructions, features } = ws.data.config;
+		ws.data.tokens = observe(ws.data.tokens, {
+			overhead: overheadTokens(apps, instructions, features),
+			screen: begun.total,
+			counted: usage.input + usage.cacheRead + usage.cacheWrite,
+		});
+	}
+	// What of a screen sent whole no window was budgeted for: the next screen is
+	// handed that much less. Under an incremental context the messages are not
+	// one screen, and the last whole one stands.
+	if (ws.data.tokens && contextOf(ws).mode === "fresh") {
+		const windows = frame.windows.reduce((sum, win) => sum + (win.onScreen ? win.tokens : 0), 0);
+		ws.data.tokens = { ...ws.data.tokens, chrome: Math.max(0, begun.total - windows) };
+	}
 	ws.save();
 	if (usage) ws.recordUsage(usage);
 	const reusablePrefixTokens = begun.reused;
@@ -215,6 +238,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 						input: usage.input,
 						output: usage.output,
 						cacheRead: usage.cacheRead,
+						cacheWrite: usage.cacheWrite,
 						cost: usage.cost.total,
 					},
 				}
@@ -256,7 +280,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		thinking,
 		text,
 		actions,
-		idle: calls.length === 0 || actions.some((action) => yieldsTurn(ws.data.config.apps, action)),
+		idle: (calls.length === 0 && !held) || actions.some((action) => yieldsTurn(ws.data.config.apps, action)),
 		spoke,
 		stall: stall(ws),
 		damaged,
@@ -264,6 +288,10 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		reusablePrefixShare,
 		usage,
 	};
+}
+
+function carriesImage(message: BegunStep["messages"][number]): boolean {
+	return Array.isArray(message.content) && message.content.some((block) => block.type === "image");
 }
 
 /**

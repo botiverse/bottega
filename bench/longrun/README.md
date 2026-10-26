@@ -257,13 +257,24 @@ Every check fails before its task and passes after along a hand-solved week
 `steer` once that task's work is under way. pi counts its reply inside the
 model's window and bottega does not, so the same `--context` means the same
 prompt only if pi's window is the context plus room to answer: pi is given
-`context + 16,384` and compacts once the transcript passes the context.
+`context + 65,536` and compacts once the transcript passes the context. With
+pi's default room of 16,384, deepseek's compaction summaries hit the output cap
+from Tuesday of the week at 16k and every later compaction failed.
 `drive.ts` judges a task the same way for both.
+
+The person sees only what goes through the team chat, as on Slack: every
+task owes them a message, and a reply the agent writes anywhere else reaches
+nobody. bottega posts with the chat app, and text outside a tool call is
+dropped when the turn ends; pi gets an `im post "<message>"` command on its
+`PATH` and the rule in its `AGENTS.md`, and its plain replies are not shown
+(`--mode chat` shows them, as the pilot did). An answer or a question is
+judged on what was posted.
 
 ```sh
 bench/longrun/marathon/gate.sh <linux-node-dir> --smoke                     # Monday on bottega and pi: a few cents
 bench/longrun/marathon/gate.sh <linux-node-dir> --context 16000 --runs 2    # the week on both, twice
 bench/longrun/marathon/run.sh week-16k <linux-node-dir> --context 16000     # one harness (--pi for pi), in a container
+bench/longrun/marathon/run.sh c2-32k <linux-node-dir> --features incremental-context  # an arm with bottega features on
 node bench/longrun/marathon/report.ts bench/longrun/.runs/<run>…            # per-day aging; --tasks for every task
 node bench/longrun/marathon/run.ts --provider faux --out /tmp/m --tasks 3   # the plumbing, offline
 ```
@@ -273,10 +284,19 @@ catalog read-only, and leaves the run in `.runs/<tag>/`: `meta.json` (the
 harness, the model, the context and the commit the run was made from —
 other work changes the code under it), `steps.jsonl`, `tasks.jsonl` and the
 session (bottega's frames, which `replay.ts` and `probe.ts` read; pi's
-session file). The report gives each day's aging per run: work tasks
-passed, questions about earlier days answered, rules kept, model calls per
-task, prompt tokens a step (the provider's count: uncached input, cache reads
-and cache writes), the share read from cache, the bill and the minutes.
+session file and its compactions). `--days 1` is the smoke run's Monday.
+
+The report gives, per run and per day: work tasks passed, questions about
+earlier days answered, rules kept, model calls per task, prompt tokens a step
+(the provider's count: uncached input, cache reads and cache writes), the
+share read from cache, the bill and the minutes; the tasks the person heard
+back on, and replies that reached nobody (a turn closing on text before
+anything was posted in its task). Then turn latency (p50, p95, max); pi's
+compactions — how many, their time, tokens and bill, and recall and rules
+after the first, second and later ones; and what bottega's prompts would
+have cost under a prefix cache (blocks identical from the start of the
+screen) and under a cache that reuses any window the last screen held
+wherever it now sits, from the recorded frames, at the model's prices.
 
 ### The one-day pilot
 

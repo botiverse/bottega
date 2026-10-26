@@ -24,11 +24,12 @@ import {
 	isContextOverflow,
 	type RetryPolicy,
 	retryAssistantCall,
+	type ThinkingLevel,
 	type Usage,
 } from "@earendil-works/pi-ai";
 import { countTokens, fitScreen, refitScreen } from "./config.ts";
 import { FAUX_PROVIDER, resolveTarget } from "./models.ts";
-import { runtimeOf } from "./runtime.ts";
+import { runtimeOf, THINKING_LEVELS } from "./runtime.ts";
 
 interface SessionResult {
 	/** The last step actually taken. */
@@ -249,6 +250,12 @@ function textOnly<M extends { content: unknown }>(message: M): M {
 	return { ...message, content };
 }
 
+/** One thinking level below `level`, never below minimal: a model that always reasons refuses off. */
+function lessThinking(level: ThinkingLevel | null): ThinkingLevel | null {
+	const at = level ? THINKING_LEVELS.indexOf(level) : -1;
+	return at > 1 ? (THINKING_LEVELS[at - 1] as ThinkingLevel) : level;
+}
+
 /** Two calls' usage as one: what a step that asked more than once cost. */
 function addUsage(a: Usage, b: Usage): Usage {
 	return {
@@ -353,8 +360,10 @@ export async function step(
 		attempt += 1
 	) {
 		cut.push(assistant.usage);
+		// For this step only, one level less thinking: the cut was the thinking.
+		if (attempt === 1) thinking = lessThinking(thinking);
 		console.error(
-			`! answer cut at the output limit (${assistant.usage.output} tokens) before any action — asking again (${attempt} of ${runtime.retries})`,
+			`! answer cut at the output limit (${assistant.usage.output} tokens) before any action — asking again (${attempt} of ${runtime.retries}) at thinking ${thinking ?? "off"}`,
 		);
 		assistant = await ask();
 	}

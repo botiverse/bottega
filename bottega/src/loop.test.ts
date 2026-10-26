@@ -154,4 +154,22 @@ describe("an answer cut at the output limit", () => {
 		// Two tries of the step, four answers each: not the provider allowance's twenty.
 		assert.equal(asked, 8);
 	});
+
+	test("is asked again one thinking level lower, for that step alone", async () => {
+		const ws = await session(["stop: length\nthink: on and on", 'action: chat_post {"text": "done"}', "text: (stops)"]);
+		ws.data.config.runtime = { ...ws.data.config.runtime, thinking: "medium" };
+		const said: string[] = [];
+		const error = console.error;
+		console.error = (...args: unknown[]) => said.push(args.join(" "));
+		try {
+			await runSession(ws, { limit: 10 });
+		} finally {
+			console.error = error;
+		}
+		assert.ok(
+			said.some((line) => /cut at the output limit .* asking again \(1 of 3\) at thinking low$/.test(line)),
+			said.join("\n"),
+		);
+		assert.equal((ws.data.config.runtime as { thinking?: string }).thinking, "medium");
+	});
 });

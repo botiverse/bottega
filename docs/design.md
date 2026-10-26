@@ -11,15 +11,32 @@ runs. Why an app is packaged and installed the way it is: [`spec/rationale.md`](
 
 ### What a context setting buys
 
-`--context 32000` asks the request to cost about 32,000 tokens, and that is all
-it means. What is left for windows is that minus the fixed parts — the system
-prompt and every tool schema, 7,282 tokens between them for the default apps
-(3,051 prompt and 4,231 schemas, measured 2026-09-09; held under an 8,000
-ceiling by `bottega/src/overhead.test.ts`, which prints who is spending when it is
-breached) — so a 32k session gets a screen of 24,718.
+`--context 32000` asks the request to cost about 32,000 tokens as the provider
+counts them, and that is all it means. What is left for windows is that minus
+the fixed parts — the system prompt and every tool schema, 6,791 tokens between
+them for the default apps by the estimate everything is budgeted in, four
+characters to a token (2,389 prompt and 4,402 schemas, measured 2026-10-24;
+held under an 8,000 ceiling by `bottega/src/overhead.test.ts`, which prints who
+is spending when it is breached).
 
-It used to get about 18k: a quarter of the context was held back for the
-model's reply. With no transcript that is space kept against an accumulation
+The estimate is not what providers count. Over 1,412 recorded steps of
+2026-10-23 and 24, Claude counted the fixed parts 1.43 times the estimate and
+the screen 1.87 times, DeepSeek 1.09 and 1.35, GPT-6 0.86 and 1.26; taken at
+its word, the estimate let a "64k" Claude Haiku session average 78,725 tokens a
+request and reach 105,185. So a session learns both ratios from the usage the
+provider reports, starting from what the machine last learned of the model or
+else its family's (`core/src/tokens.ts`), and its screen is what the context
+leaves in the model's tokens: at 32k, 11,919 estimated tokens on Claude, 18,220
+on DeepSeek and 20,761 on GPT-6, where all three used to get 25,209. Replayed
+over those steps, the learned count was within 0.4% of the provider's at the
+median step (`bench/tokens`). A smaller screen at the same setting costs steps:
+on the marathon day at 16k on DeepSeek, three runs a side, the share of steps
+over the context fell from 39.3% to 0.2% and the calls a day rose from 109 to
+183. The old `--context 16000` bought what 21,400 buys now, and at 21,400 the
+day took 105 calls and the same dollars, with no step over the context.
+
+Before either of those, a 32k session got about 18k: a quarter of the context
+was held back for the model's reply. With no transcript that is space kept against an accumulation
 that cannot happen — the reply is thrown away at the end of the turn and never
 enters another prompt. What the answer costs is room inside the *model's*
 window, so it is subtracted there: the screen is the smaller of the two bounds,
@@ -237,6 +254,21 @@ parsers are still covered. And `chat_send` is gone, so the four places
 that asked "did it speak?" by comparing a tool name now ask one shared
 predicate; four copies of a string comparison is how a rename silently stops a
 benchmark counting anything.
+
+### The opening message stays in sight
+
+A conversation window shows its tail, so in a long session the person's first
+message — where a standing rule is usually said — is the first thing to go.
+On the marathon day (`bench/longrun`) at a 16k context, the rule said first
+thing (`tests/` is read-only) was on the screen at 19–23% of steps in three
+runs on DeepSeek V4.1 Flash, and was broken in one of them (and by Claude
+Haiku 5.5 in its one run). So once the tail no longer reaches it, the window
+pins the opening message under its title bar, cut to a third of the window
+with a pointer to `chat_find`; while the conversation fits it is shown once,
+where it is. Measured 2026-10-24 on six
+runs of the same day at 16k: the rule on the screen at every step, and kept
+in all six. It costs the message's length on each step it is pinned — about
+a hundred tokens there.
 
 ### A window is a view of the service, not a log of a fetch
 

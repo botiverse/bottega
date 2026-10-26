@@ -25,6 +25,7 @@ import {
 	appState,
 	empty,
 	human,
+	lineCost,
 	NO_ROOM,
 	relativeTo,
 	resolvePath,
@@ -161,17 +162,47 @@ function renderSpan(state: FileState, span: Span, budget: number): string[] {
 	return rest > 0 ? [...shown, `⋯ ${rest} line(s) below, not shown ⋯`] : shown;
 }
 
+/** What a region costs drawn whole: its numbered lines, as `renderSpan` draws them. */
+function spanCost(state: FileState, span: Span): number {
+	const width = String(Math.max(1, state.lines.length)).length;
+	return state.lines
+		.slice(span.from, span.to)
+		.reduce(
+			(sum, line, i) => sum + lineCost(`${String(span.from + i + 1).padStart(width)}│${line.replace(/\t/g, "    ")}`),
+			0,
+		);
+}
+
 /**
- * Every region in order, each within `budget`, with the lines skipped between
+ * A window's budget across its regions. The allocator granted the window what
+ * its regions add up to, so each gets what it costs when they fit; when they
+ * do not, the small ones are drawn whole and the large ones cut to one common
+ * size. An even split cut the longer region however much room the window had.
+ */
+function regionBudgets(costs: number[], budget: number): number[] {
+	const out = costs.map(() => 0);
+	let left = budget;
+	const order = costs.map((_, i) => i).sort((a, b) => (costs[a] ?? 0) - (costs[b] ?? 0));
+	order.forEach((i, k) => {
+		const share = Math.floor(left / (order.length - k));
+		out[i] = Math.max(4, Math.min(costs[i] ?? 0, share));
+		left -= out[i] ?? 0;
+	});
+	return out;
+}
+
+/**
+ * Every region in order, each within its budget, with the lines skipped between
  * two of them marked so a jump is never mistaken for a cut. The first region is
  * the one `scroll` slides.
  */
-function renderRegions(state: FileState, budget: number, scroll = 0): string[] {
+function renderRegions(state: FileState, budget: number | number[], scroll = 0): string[] {
 	const total = state.lines.length;
 	return state.spans.flatMap((span, i) => {
 		const before = state.spans[i - 1];
 		const gap = before ? [`⋯ ${span.from - before.to} line(s) not shown ⋯`] : [];
-		return [...gap, ...renderSpan(state, i === 0 ? shifted(span, scroll, total) : span, budget)];
+		const own = typeof budget === "number" ? budget : (budget[i] ?? 4);
+		return [...gap, ...renderSpan(state, i === 0 ? shifted(span, scroll, total) : span, own)];
 	});
 }
 
@@ -490,8 +521,16 @@ save step.`,
 		if (!state.path) return [empty("no file open")];
 		if (!state.spans.length) return [empty("empty file")];
 		const budget = Math.max(8, win.budget - TITLE_ALLOWANCE);
-		const each = Math.max(4, Math.floor(budget / state.spans.length));
-		return renderRegions(state, each, win.scroll);
+		const total = state.lines.length;
+		const spans = state.spans.map((span, i) => (i === 0 ? shifted(span, win.scroll, total) : span));
+		return renderRegions(
+			state,
+			regionBudgets(
+				spans.map((span) => spanCost(state, span)),
+				budget,
+			),
+			win.scroll,
+		);
 	},
 
 	/**

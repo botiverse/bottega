@@ -31,10 +31,10 @@ import {
 	imagesOf,
 	renderScreen,
 	renderWindow,
-	renderWorkspace,
 	screenStatus,
 	trackDamage,
 } from "./render.ts";
+import { transcript } from "./roles.ts";
 import type { StepOutcome } from "./step.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -68,6 +68,8 @@ export interface Shown {
 	damaged: string[];
 	/** The screen went whole this step. Always, under `fresh`. */
 	painted: boolean;
+	/** Under `incremental`, the step the screen last went whole at, carried to the next step. */
+	paintedAt?: number;
 }
 
 export interface ContextStrategy {
@@ -224,6 +226,22 @@ export interface KeptContext {
 	shown: string[];
 	/** The apps block those messages were painted under; it changing repaints. */
 	apps: string;
+	/** The step the screen last went whole at (`repaintsAtMessage`). Absent in a context kept before it was recorded. */
+	paintedAt?: number;
+}
+
+/**
+ * Whether the person has said something since the screen last went whole,
+ * with `checkpoint-turn` on: a turn then starts on a whole screen, and its
+ * transcript holds that turn alone.
+ */
+function repaintsAtMessage(ws: Workspace, paintedAt: number | undefined): boolean {
+	if (paintedAt === undefined || !hasFeature(ws.data.config.features, "checkpoint-turn")) return false;
+	const said =
+		transcript(ws)
+			.filter((turn) => turn.who === "user")
+			.at(-1)?.step ?? -1;
+	return Math.max(said, ws.data.lastAct ?? -1) >= paintedAt;
 }
 
 /**
@@ -233,6 +251,7 @@ export interface KeptContext {
  * transcript, plus this step's changes, would exceed the screen budget — the
  * one bound a `--context` setting puts on a request, honoured in either mode;
  * or the apps block changed, which the fresh screen repaints on line one too.
+ * With `checkpoint-turn`, a fourth: the person said something since.
  * A closed window is named as closed, since its absence from a delta would
  * look like stillness. A window that is itself the transcript (the journal)
  * goes only with the whole screen.
@@ -249,28 +268,66 @@ export const incremental: ContextStrategy = {
 		const apps = ws.data.config.apps.join(",");
 		const delta = kept && kept.apps === apps ? renderDelta(ws, damaged, closed) : null;
 		const fits = delta !== null && kept !== undefined && kept.tokens + estimateTokens(delta) <= ws.data.viewport.budget;
-		const sent = fits ? delta : renderWorkspace(ws);
+		const keep = fits && !repaintsAtMessage(ws, kept.paintedAt);
+		const whole = keep ? undefined : repaint(ws);
+		const sent = whole?.text ?? delta ?? "";
 		writeFileSync(ws.promptPath, sent);
-		const reused = fits ? kept.tokens : 0;
+		const reused = keep ? kept.tokens : 0;
 		return {
-			messages: [...(fits ? kept.messages : []), user(sent)],
+			messages: [...(keep ? kept.messages : []), user(whole?.content ?? sent)],
 			sent,
 			total: reused + estimateTokens(sent),
 			reused,
 			damaged,
-			painted: !fits,
+			painted: !keep,
+			paintedAt: keep ? (kept.paintedAt ?? step) : step,
 		};
 	},
 	finish(ws, shown, { message, actions }) {
 		const results = resultsOf(message, actions);
 		ws.data.context = {
-			messages: [...shown.messages, message, ...results],
+			messages: [...shown.messages.map(unmarked), message, ...results],
 			tokens: shown.total + [message, ...results].reduce((sum, entry) => sum + tokensOf(entry), 0),
 			shown: composited(ws).map((win) => win.id),
 			apps: ws.data.config.apps.join(","),
+			paintedAt: shown.paintedAt,
 		};
 	},
 };
+
+/**
+ * A kept message without core's cache marks. A repaint's marks are for the
+ * request that sends it; kept, they would ride along in every request after,
+ * beside the one pi-ai puts on the newest delta and its own two, and Anthropic
+ * refuses a request with more than four. Later requests read what the repaint
+ * wrote through pi-ai's mark, which walks back to it.
+ */
+function unmarked(message: Message): Message {
+	if (message.role !== "user" || typeof message.content === "string") return message;
+	const blocks = message.content as (Block & { cacheControl?: true })[];
+	if (!blocks.some((block) => block.type === "text" && block.cacheControl)) return message;
+	return {
+		...message,
+		content: blocks.map((block) => (block.type === "text" ? { type: "text", text: block.text } : block)) as never,
+	};
+}
+
+/**
+ * The whole screen, cut and marked as `fresh` cuts it: it reads what the last
+ * repaint wrote where the two screens still agree, and writes where its tail
+ * begins. Sent as one block, a repaint left the breakpoint to pi-ai, which put
+ * it on the last block and wrote the whole screen to the cache at every
+ * repaint. Between repaints a delta carries no mark of core's, so pi-ai's,
+ * on its last block, covers everything kept. The prompt file holds deltas
+ * then, so an entry is read wherever its prefix still matches.
+ */
+function repaint(ws: Workspace): { text: string; content: string | TextBlock[] } {
+	const { text, tail } = renderScreen(ws);
+	const placed = placeMarks(ws.data.cacheEntries ?? [], text, text.length, tail);
+	ws.data.cacheEntries = placed.entries;
+	const cut = splitForCache(text, placed.marks);
+	return { text, content: cut.length > 1 ? cut : text };
+}
 
 /**
  * One step's changes, in the screen's own shapes: the header says which

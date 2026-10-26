@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_APPS, installStandardApps } from "@bottega/apps/index.ts";
 import { keyVar } from "@bottega/core/store.ts";
+import { familyRatios } from "@bottega/host/tokens.ts";
 import { allModels, resolveTarget, screenBudget } from "./models.ts";
 import {
 	APIS,
@@ -100,8 +101,10 @@ describe("endpoints of your own", () => {
 		assert.equal(target.model.api, "anthropic-messages");
 		// 64k asked for, 6k of overhead, and a 200k window that can hold all of it:
 		// policy binds, not physics, and nothing is held back for the reply because
-		// the model's own `maxTokens` is already outside the window's 64k share.
-		assert.equal(screenBudget(config, 6000), 58_000);
+		// the model's own `maxTokens` is already outside the window's 64k share. The
+		// 64k are Claude's tokens, which the name says this box serves.
+		const claude = familyRatios("claude-box/big");
+		assert.equal(screenBudget(config, 6000), Math.floor((64_000 - claude.overhead * 6000) / claude.screen));
 	});
 
 	test("a name pi already uses is extended, not replaced", () => {

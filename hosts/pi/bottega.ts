@@ -34,9 +34,17 @@ import { renderWorkspace } from "@bottega/core/render.ts";
 import { isSpeaking, personSays } from "@bottega/core/roles.ts";
 import { applyCall, type BegunStep, beginStep, finishStep, runEnded, settledOutcome } from "@bottega/core/step.ts";
 import { envStore, type Store } from "@bottega/core/store.ts";
-import { DEFAULT_CONTEXT_BUDGET, screenBudget, Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
+import { scaleOf, startCount } from "@bottega/core/tokens.ts";
+import {
+	DEFAULT_CONTEXT_BUDGET,
+	screenBudget,
+	steadyBudget,
+	Workspace,
+	type WorkspaceConfig,
+} from "@bottega/core/workspace.ts";
 import { installApps } from "@bottega/host/apps.ts";
 import { hostStore } from "@bottega/host/store.ts";
+import { familyRatios, rememberTokens, tokenPrior } from "@bottega/host/tokens.ts";
 import type { JsonObject, ToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -76,11 +84,27 @@ function appsFor(): string[] {
  * model's whole window — this runtime has no `--context`, and a person using
  * pi is not sweeping a hyperparameter — so the physics is what binds.
  */
-function screenFor(ctx: ExtensionContext, config: WorkspaceConfig): number {
+function screenFor(ctx: ExtensionContext, ws: Workspace): number {
+	const { config, tokens } = ws.data;
 	return screenBudget(
-		{ ...config, model: ctx.model },
+		{ ...config, model: ctx.model, tokens: tokens ? scaleOf(tokens) : null },
 		overheadTokens(config.apps, config.instructions, config.features),
 	);
+}
+
+/**
+ * Count the session's tokens for the model pi is running, keyed as bottega
+ * keys them, `<provider>/<model>`, so the two front ends share what the
+ * machine learned — or, off the machine, start from the model's family and
+ * keep nothing. A model pi swapped in starts a count of its own; pi's offline
+ * stand-in, whose counts are made up, starts none.
+ */
+function countTokens(ctx: ExtensionContext, ws: Workspace): void {
+	const model = ctx.model && ctx.model.provider !== "faux" ? `${ctx.model.provider}/${ctx.model.id}` : null;
+	if (!model) delete ws.data.tokens;
+	else if (ws.data.tokens?.model !== model) {
+		ws.data.tokens = startCount(model, onTheMachine() ? tokenPrior(model) : familyRatios(model));
+	}
 }
 
 /**
@@ -93,8 +117,13 @@ function screenFor(ctx: ExtensionContext, config: WorkspaceConfig): number {
  */
 function store(): Store {
 	const moved = process.env.PI_BOTTEGA_HOME;
-	if (moved && !process.env.BOTTEGA_HOME) return envStore(moved);
+	if (!onTheMachine()) return envStore(moved as string);
 	return hostStore(moved ?? join(homedir(), ".pi", "agent", "bottega"));
+}
+
+/** Whether this is a person's pi, sharing the machine's store, rather than a test or a bench container. */
+function onTheMachine(): boolean {
+	return !process.env.PI_BOTTEGA_HOME || Boolean(process.env.BOTTEGA_HOME);
 }
 
 /** One workspace per pi session, in this extension's store. */
@@ -109,7 +138,8 @@ async function openWorkspace(ctx: ExtensionContext): Promise<Workspace> {
 		// budget follows it.
 		ws.data.config.model = ctx.model?.id ?? ws.data.config.model;
 		ws.data.config.contextBudget = contextAsked() ?? ctx.model?.contextWindow ?? DEFAULT_CONTEXT_BUDGET;
-		ws.data.viewport.budget = screenFor(ctx, ws.data.config);
+		countTokens(ctx, ws);
+		ws.data.viewport.budget = screenFor(ctx, ws);
 		return ws;
 	}
 	const config: WorkspaceConfig = {
@@ -121,7 +151,12 @@ async function openWorkspace(ctx: ExtensionContext): Promise<Workspace> {
 		contextBudget: contextAsked() ?? ctx.model?.contextWindow ?? DEFAULT_CONTEXT_BUDGET,
 		instructions: null,
 	};
-	return bootstrapWorkspace(name, config, { store: store(), budget: screenFor(ctx, config), cwd: ctx.cwd });
+	// Sized once it is counting, which takes a workspace to count in.
+	const ws = await bootstrapWorkspace(name, config, { store: store(), cwd: ctx.cwd });
+	countTokens(ctx, ws);
+	ws.data.viewport.budget = screenFor(ctx, ws);
+	ws.save();
+	return ws;
 }
 
 /** What a chat post says, without the verb. */
@@ -275,6 +310,13 @@ export default function (pi: ExtensionAPI) {
 		const message = event.message;
 		if (message.role !== "assistant") return;
 		const report = await finishStep(ws, begun, { message, actions });
+		// What the step taught about the model, kept for the next session and
+		// spent on the next screen.
+		if (ws.data.tokens) {
+			if (onTheMachine()) rememberTokens(ws.data.tokens);
+			ws.data.viewport.budget = steadyBudget(ws.data.viewport.budget, screenFor(ctx, ws));
+			ws.save();
+		}
 		const called = actions.length > 0;
 		begun = undefined;
 		actions = [];

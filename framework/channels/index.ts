@@ -42,8 +42,10 @@ import {
 	result,
 	type Schema,
 	type Settings,
+	sliceUnder,
 	stateString,
 	Type,
+	takeWithin,
 	type Verb,
 	verb,
 	type WindowState,
@@ -52,6 +54,9 @@ import type { Backend, Channel, Message } from "./backend.ts";
 
 /** How much of a channel one window asks for. An app-level policy, not a service's. */
 const PAGE = 50;
+
+/** How much of a solo conversation's opening message its window keeps: see `chrome`. */
+const OPENING_KEPT = 16_000;
 
 /**
  * How far back `find` reaches.
@@ -80,6 +85,12 @@ export type State = {
 	ids?: string[];
 	/** Whether the window starts in the middle of the channel. */
 	more?: boolean;
+	/**
+	 * A solo service's opening message, as its lines and where they start in the
+	 * buffer (-1 once it is older than the page). Kept so the window can show it
+	 * when the rest no longer fits: see `chrome`.
+	 */
+	opening?: { message: Message; lines: string[]; at: number };
 	/** On the home window: the directory, the user map, and whom the service declined to name. */
 	channels?: Channel[];
 	users?: Record<string, string>;
@@ -284,13 +295,21 @@ function day(at?: number): string {
  * agent would have to copy exactly, once per message, at a cost of about a
  * hundred tokens a screen. The window keeps the mapping; the agent counts.
  */
-function render(win: WindowState, messages: Message[], who: Record<string, string>, more = false): void {
+function render(
+	win: WindowState,
+	messages: Message[],
+	who: Record<string, string>,
+	more = false,
+	opening?: Message,
+): void {
 	win.state.ids = messages.map((m) => m.ts);
 	if (!messages.length) {
 		replaceBuffer(win, empty("nothing said here yet"));
 		return;
 	}
 	const mention = (text: string) => text.replace(/<@([^>|]+)(?:\|[^>]*)?>/g, (_, id: string) => `@${who[id] ?? id}`);
+	const said = (message: Message) =>
+		`${clock(message.at)} ${who[message.who] ?? message.who}: ${mention(message.text)}`;
 	const lines: string[] = [];
 	let date = "";
 	messages.forEach((message, index) => {
@@ -299,10 +318,18 @@ function render(win: WindowState, messages: Message[], who: Record<string, strin
 			date = on;
 			lines.push(`── ${on} ──`);
 		}
-		const name = who[message.who] ?? message.who;
 		const thread = message.replies ? ` (${message.replies} ${message.replies === 1 ? "reply" : "replies"})` : "";
-		lines.push(`[${index + 1}] ${clock(message.at)} ${name}: ${mention(message.text)}${thread}`);
+		lines.push(`[${index + 1}] ${said(message)}${thread}`);
 	});
+	if (opening) {
+		// The opening is the page's first message or older than the page; only a
+		// date line can come before it in the buffer.
+		const at = messages[0]?.ts === opening.ts ? (lines[0]?.startsWith("── ") ? 1 : 0) : -1;
+		// A copy of one message in the workspace file, bounded: past this it could
+		// never be shown in a third of the window anyway.
+		const message = { ...opening, text: opening.text.slice(0, OPENING_KEPT) };
+		win.state.opening = { message, lines: `${at >= 0 ? "[1] " : ""}${said(message)}`.split("\n"), at };
+	}
 	// Not a line in the buffer. It was, and the buffer's first line is the first
 	// thing a tight budget drops — so the one notice whose whole job is to say
 	// "there is more behind this" was reliably the part that fell off. It is
@@ -334,7 +361,7 @@ export function redraw<K extends Schema | undefined>(
 	// name; a solo service's one window is named by its app alone.
 	win.title = "";
 	const shown = history.slice(-PAGE);
-	render(win, shown, names(win), history.length > shown.length);
+	render(win, shown, names(win), history.length > shown.length, history[0]);
 	win.scroll = 0;
 }
 
@@ -429,7 +456,9 @@ async function project<K extends Schema | undefined>(
 ): Promise<number> {
 	const root = stateString(win, "root");
 	const messages = await fetchMessages(backend, ctx, home, stateString(win, "channel"), root || undefined);
-	render(win, messages, names(home), moreBehind(messages));
+	const more = moreBehind(messages);
+	const opening = backend.solo ? (more ? (win.state as State).opening?.message : messages[0]) : undefined;
+	render(win, messages, names(home), more, opening);
 	win.scroll = 0;
 	return messages.length;
 }
@@ -761,9 +790,22 @@ export function channelsApp<K extends Schema | undefined = undefined>(backend: B
 		 * there, and it will answer as though the earlier half does not exist.
 		 */
 		chrome(win) {
-			return win.state.more === true
-				? [`⋯ earlier messages before [1] — \`${hint(backend, "find", "…")}\` reaches them`]
-				: [];
+			const earlier =
+				win.state.more === true
+					? [`⋯ earlier messages before [1] — \`${hint(backend, "find", "…")}\` reaches them`]
+					: [];
+			const opening = win.state.opening;
+			if (!opening?.lines.length) return earlier;
+			// The person's opening message stays in sight once the conversation has
+			// outgrown the window, because that is where a standing rule is said. At
+			// a 16k context the marathon's rule, said once first thing, was on screen
+			// at 25 of 130 steps and broken three times. A third of the window at
+			// most: the conversation is still what the window is for.
+			const pinned = takeWithin(opening.lines, Math.max(60, Math.floor(win.budget / 3)));
+			const cut =
+				opening.lines.length > pinned.length ? [`  ⋯ cut — \`${hint(backend, "find", "…")}\` reaches the rest`] : [];
+			const lines = [`the conversation began: ${pinned[0]}`, ...pinned.slice(1), ...cut, ...earlier];
+			return opening.at < 0 || sliceUnder(win, lines).above > opening.at ? lines : earlier;
 		},
 
 		/**

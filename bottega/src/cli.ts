@@ -24,6 +24,7 @@ import { overheadTokens, systemPrompt } from "@bottega/core/prompt.ts";
 import { summarize, traceMeta, writeResult } from "@bottega/core/record.ts";
 import { composited, costs, estimateTokens, paintOrder, renderWorkspace, slice } from "@bottega/core/render.ts";
 import { conversationApp, openingLine, personSays, transcript } from "@bottega/core/roles.ts";
+import { ESTIMATED, scaleOf, type TokenScale } from "@bottega/core/tokens.ts";
 import { captureFrame, type Frame } from "@bottega/core/trajectory.ts";
 import {
 	DEFAULT_CONTEXT_BUDGET,
@@ -46,7 +47,7 @@ import {
 	update,
 } from "@bottega/install/index.ts";
 import { refreshCatalog } from "./catalog.ts";
-import { ConfigError, createWorkspace, newWorkspaceConfig, screenFor } from "./config.ts";
+import { ConfigError, createWorkspace, fitScreen, newWorkspaceConfig } from "./config.ts";
 import { runSession } from "./loop.ts";
 import { allModels, FAUX_PROVIDER, ModelError } from "./models.ts";
 import { routeThroughEnvProxy } from "./proxy.ts";
@@ -147,7 +148,11 @@ function budgetLine(ws: Workspace): string {
 	const asked = ws.data.config.contextBudget;
 	const screen = ws.data.viewport.budget;
 	const overhead = overheadTokens(ws.data.config.apps, ws.data.config.instructions, ws.data.config.features);
-	const capped = asked && screenFromContext(asked, overhead) > screen ? ", capped by the model" : "";
+	// Compared in the units the screen was sized in: the model's tokens, less
+	// the title bars no window pays for.
+	const scale: TokenScale = ws.data.tokens ? scaleOf(ws.data.tokens) : ESTIMATED;
+	const policy = screenFromContext(asked ?? 0, overhead, scale) - (scale.chrome ?? 0);
+	const capped = asked && policy > screen ? ", capped by the model" : "";
 	return (
 		`context=${asked ? human(asked) : "?"} → screen=~${screen.toLocaleString()} tok` +
 		` (after ~${overhead.toLocaleString()} tok of prompt + schemas${capped})`
@@ -377,7 +382,7 @@ const COMMANDS: Record<string, Command> = {
 			if (values.order) config.order = choice<Order>(values, "order", ORDERS, "stable");
 			if (values.context) {
 				config.contextBudget = num(values, "context", DEFAULT_CONTEXT_BUDGET);
-				ws.data.viewport.budget = screenFor(config);
+				fitScreen(ws, { asked: true });
 			}
 			ws.save();
 			console.log(`order=${config.order} ${budgetLine(ws)}`);

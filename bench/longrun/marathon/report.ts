@@ -211,6 +211,11 @@ function measure(tasks: TaskRecord[], steps: StepRecord[]) {
 		rules: rules.length ? `${pct(rules.filter((r) => r.pass).length, rules.length)} of ${rules.length}` : "—",
 		calls: (steps.length / Math.max(1, tasks.length)).toFixed(1),
 		tokens: Math.round(mean(tokens)).toLocaleString("en-US"),
+		// The real size of a request, whatever --context meant when the run was made (#17 changed it).
+		median: percentile(
+			[...tokens].sort((a, b) => a - b),
+			0.5,
+		).toLocaleString("en-US"),
 		cache: pct(cached, total),
 		cost: `$${tasks.reduce((sum, task) => sum + (task.usage?.cost ?? 0), 0).toFixed(3)}`,
 		minutes: Math.round(
@@ -230,7 +235,7 @@ const days = Math.max(...runs.map((run) => Math.max(0, ...run.tasks.map((task) =
 
 console.log("## Runs\n");
 console.log(
-	"run | harness | mode | model | context | commit | work tasks | recall | rules kept | heard back | calls/task | prompt tokens/step | read from cache | cost | minutes",
+	"run | harness | mode | model | context | commit | work tasks | recall | rules kept | heard back | calls/task | prompt tokens/step, mean · median | read from cache | cost | minutes",
 );
 console.log("--- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---");
 for (const run of runs) {
@@ -238,7 +243,7 @@ for (const run of runs) {
 	const meta = run.meta;
 	console.log(
 		`${run.name} | ${meta?.harness ?? "?"}${meta?.features?.length ? ` + ${meta.features.join(", ")}` : ""} | ${meta?.mode ?? "?"} | ${meta?.model ?? "?"} | ${meta?.context ?? "?"} | ` +
-			`${meta?.commit ?? "?"} | ${m.work} | ${m.recall} | ${m.rules} | ${m.delivered} | ${m.calls} | ${m.tokens} | ` +
+			`${meta?.commit ?? "?"} | ${m.work} | ${m.recall} | ${m.rules} | ${m.delivered} | ${m.calls} | ${m.tokens} · ${m.median} | ` +
 			`${m.cache} | ${m.cost} | ${m.minutes}`,
 	);
 }

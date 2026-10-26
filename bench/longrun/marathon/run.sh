@@ -34,6 +34,23 @@ home="${BOTTEGA_HOME:-$HOME/.bottega}"
 commit="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 [ -n "$(git -C "$repo" status --porcelain -- ':(exclude,glob)**/*.md' 2>/dev/null)" ] && commit="$commit+dirty"
 
+# The provider every request is pinned to (`route` in providers.toml), unless
+# the caller set one; `BOTTEGA_OPENROUTER_ROUTING=default` lets OpenRouter route.
+if [ -z "${BOTTEGA_OPENROUTER_ROUTING:-}" ]; then
+	model=deepseek/deepseek-v4.1-flash
+	provider=openrouter
+	args=("$@")
+	for ((i = 0; i < ${#args[@]} - 1; i++)); do
+		case "${args[i]}" in
+		--model) model="${args[i + 1]}" ;;
+		--provider) provider="${args[i + 1]}" ;;
+		esac
+	done
+	BOTTEGA_OPENROUTER_ROUTING="$(python3 "$repo/bench/terminal_bench/providers.py" route "$provider/$model")"
+	[ -n "$BOTTEGA_OPENROUTER_ROUTING" ] || BOTTEGA_OPENROUTER_ROUTING=default
+fi
+export BOTTEGA_OPENROUTER_ROUTING
+
 mounts=(-v "$repo:/repo:ro" -v "$node:/opt/node:ro" -v "$(cd "$runs" && pwd):/runs")
 for shared in .env catalog settings.json; do
 	[ -e "$home/$shared" ] && mounts+=(-v "$home/$shared:/root/.bottega/$shared:ro")
@@ -41,5 +58,6 @@ done
 
 exec docker run --rm --platform "linux/$(uname -m | sed 's/x86_64/amd64/')" "${mounts[@]}" \
 	-e HOME=/root -e PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin -e PYTHONDONTWRITEBYTECODE=1 -e "MARATHON_COMMIT=$commit" \
+	-e BOTTEGA_OPENROUTER_ROUTING \
 	-w /repo/bench python:3.13-slim \
 	node "longrun/marathon/$driver" --out "/runs/$tag" "$@"

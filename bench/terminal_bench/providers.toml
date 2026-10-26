@@ -5,9 +5,13 @@
 # and the first segment picks the table. Prices are dollars per million tokens
 # at list, the one figure that compares across harnesses — each harness bills
 # itself by a card of its own, and they disagree. A cached input token costs
-# `cached_input` of a fresh one unless the model says otherwise. A model
-# OpenRouter routes to many providers at different prices has no one list
-# price; its entry is what OpenRouter billed on average, and says so.
+# `cached_input` of a fresh one unless the model says otherwise.
+#
+# OpenRouter spreads an open model over many providers, priced up to 3× apart
+# for the same tokens and changing with the hour, and a measurement can then
+# not tell its arms from its routing. Such a model has a `route`: OpenRouter's
+# provider preferences, sent on every request of every harness, pinning one
+# provider with no fallback. Its prices are that provider's.
 
 [openrouter]
 name = "OpenRouter"
@@ -54,6 +58,7 @@ cache_read = 1.0
 input = 2.0
 output = 10.0
 cache_read = 0.1
+route = { order = ["openai"], allow_fallbacks = false }
 [openrouter.models."openai/gpt-6-luna"]
 input = 0.1
 output = 0.5
@@ -62,13 +67,21 @@ cache_read = 0.01
 input = 0.239
 output = 11.936
 cache_read = 0.21
-# Billed, not listed: 13 providers serve it, at up to 3× apart for the same
-# tokens. Fitted on 1,370 calls' OpenRouter generation records (2026-10-27);
-# a run's bill lands within about ±50% of these, by where its calls went.
+# DeepInfra at fp8. Pinned 2026-10-27: on the IM Monday it kept the default
+# route's quality at a half to four fifths of its bill, 0 errors in 242 calls.
 [openrouter.models."deepseek/deepseek-v4.1-flash"]
-input = 0.127
-output = 0.486
-cache_read = 0.011
+input = 0.14
+output = 0.42
+cache_read = 0.0042
+route = { order = ["deepinfra/fp8"], allow_fallbacks = false }
+# Chutes at fp8. Pinned 2026-10-27: the default route's quality and bill, with
+# the bill's spread from routing ±25% → ±4%, and fp8 for a route that was a
+# quarter 4-bit.
+[openrouter.models."qwen/qwen3.8-27b"]
+input = 0.039
+output = 1.25
+cache_read = 0.0039
+route = { order = ["chutes/fp8"], allow_fallbacks = false }
 
 [cerebras]
 name = "Cerebras"

@@ -287,6 +287,10 @@ harness, the model, the context and the commit the run was made from —
 other work changes the code under it), `steps.jsonl`, `tasks.jsonl` and the
 session (bottega's frames, which `replay.ts` and `probe.ts` read; pi's
 session file and its compactions). `--days 1` is the smoke run's Monday.
+`run.sh` pins the model to the provider `route` names in
+`bench/terminal_bench/providers.toml`. bottega and pi both get it, and
+`meta.json` records it. `BOTTEGA_OPENROUTER_ROUTING=default` lets
+OpenRouter route instead, as a run that must match an older one may need.
 
 The report gives, per run and per day: work tasks passed, questions about
 earlier days answered, rules kept, model calls per task, prompt tokens a step

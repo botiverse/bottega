@@ -16,8 +16,9 @@ so they are said once:
   reached directly; any other is reached through the proxy on the host, which the
   containers see as `host.docker.internal`.
 
-    python providers.py hosts     # what the firewall allows, one per line
-    python providers.py litellm   # the proxy's configuration
+    python providers.py hosts          # what the firewall allows, one per line
+    python providers.py litellm        # the proxy's configuration
+    python providers.py route <model>  # the provider preferences its requests carry, if any
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ class Model:
     cache_write: float
     context: int | None = None
     max_output: int | None = None
+    #: OpenRouter's provider preferences every request carries, pinning one provider.
+    route: dict | None = None
 
     @property
     def described(self) -> bool:
@@ -93,6 +96,7 @@ def providers() -> dict[str, Provider]:
                 cache_write=float(m.get("cache_write", m["input"])),
                 context=m.get("context"),
                 max_output=m.get("max_output"),
+                route=m.get("route"),
             )
         out[pid] = Provider(
             id=pid,
@@ -189,6 +193,12 @@ def harness_env(harness: str, ref: str, keys: dict[str, str]) -> dict[str, str]:
     return {"ANTHROPIC_BASE_URL": provider.messages_api or "", "ANTHROPIC_API_KEY": keys[provider.key]}
 
 
+def routing(ref: str) -> dict | None:
+    """The provider preferences a model's requests carry (`route` in the registry), or None."""
+    model = model_of(ref)
+    return model.route if model else None
+
+
 def bottega_settings(ref: str) -> dict | None:
     """bottega's `settings.json` for a model its catalogs do not describe: an endpoint entry
     that extends the provider pi already ships. None when the catalogs suffice."""
@@ -219,6 +229,10 @@ def pi_models(ref: str) -> dict | None:
     provider of that name, or defining the provider when pi has none."""
     provider, mid = split(ref)
     model = provider.models.get(mid)
+    if model and model.route and not model.described:
+        # A model pi knows: only the route goes on top of its own entry.
+        overrides = {mid: {"compat": {"openRouterRouting": model.route}}}
+        return {"providers": {provider.id: {"modelOverrides": overrides}}}
     if not model or not model.described:
         return None
     entry = {
@@ -234,6 +248,8 @@ def pi_models(ref: str) -> dict | None:
     }
     if model.max_output:
         entry["maxTokens"] = model.max_output
+    if model.route:
+        entry["compat"] = {"openRouterRouting": model.route}
     return {
         "providers": {
             provider.id: {
@@ -324,5 +340,9 @@ if __name__ == "__main__":
         print(json.dumps(bottega_settings(sys.argv[2]), indent=2))
     elif what == "pi-models":
         print(json.dumps(pi_models(sys.argv[2]), indent=2))
+    elif what == "route":
+        # Empty when the model has none, so a shell can test it.
+        route = routing(sys.argv[2])
+        print(json.dumps(route, separators=(",", ":")) if route else "")
     else:
         sys.exit(__doc__)

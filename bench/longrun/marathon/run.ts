@@ -31,7 +31,7 @@ import { step } from "bottega/loop.ts";
 import { screenBudget } from "bottega/models.ts";
 import { routeThroughEnvProxy } from "bottega/proxy.ts";
 import type { Runtime } from "bottega/runtime.ts";
-import { addUsage, dropFiles, judge, noUsage, prepare } from "./drive.ts";
+import { addUsage, dropFiles, judge, noUsage, prepare, routingOf } from "./drive.ts";
 import { snapshot, type Task } from "./week.ts";
 
 const { values } = parseArgs({
@@ -81,6 +81,7 @@ const run = prepare(
 		context: Number(values.context),
 		days: Number(values.days),
 		...(features.length ? { features } : {}),
+		...(routingOf() ? { routing: routingOf() } : {}),
 	},
 	values.tasks ? Number(values.tasks) : undefined,
 );

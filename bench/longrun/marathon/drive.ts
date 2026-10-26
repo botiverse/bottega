@@ -21,6 +21,12 @@ import {
 	type World,
 } from "./week.ts";
 
+/** The provider preferences a run's requests carry, from the environment `run.sh` sets. */
+export function routingOf(env: NodeJS.ProcessEnv = process.env): unknown {
+	const raw = env.BOTTEGA_OPENROUTER_ROUTING;
+	return raw && raw !== "default" ? JSON.parse(raw) : undefined;
+}
+
 /** What a run was, so its numbers can be read against the code and the model that made them. */
 export interface Meta {
 	harness: "bottega" | "pi";
@@ -37,6 +43,8 @@ export interface Meta {
 	days: number;
 	/** bottega's harness features turned on for the run, when any (`--features`). */
 	features?: string[];
+	/** OpenRouter's provider preferences every request carried (`BOTTEGA_OPENROUTER_ROUTING`), when any. */
+	routing?: unknown;
 	/** The commit the run was made from, `+dirty` when the tree had changes; set by run.sh from outside the container. */
 	commit: string;
 	started: string;

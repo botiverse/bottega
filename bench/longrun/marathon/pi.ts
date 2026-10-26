@@ -42,7 +42,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFi
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { loadKeys } from "@bottega/host/store.ts";
-import { addUsage, dropFiles, judge, noUsage, prepare, type Usage } from "./drive.ts";
+import { addUsage, dropFiles, judge, noUsage, prepare, routingOf, type Usage } from "./drive.ts";
 import { snapshot } from "./week.ts";
 
 const { values } = parseArgs({
@@ -78,6 +78,7 @@ const run = prepare(
 		thinking: values.thinking,
 		context: Number(values.context),
 		days: Number(values.days),
+		...(routingOf() ? { routing: routingOf() } : {}),
 	},
 	values.tasks ? Number(values.tasks) : undefined,
 );
@@ -95,7 +96,7 @@ writeFileSync(
 );
 writeFileSync(
 	join(agentDir, "models.json"),
-	`${JSON.stringify({ providers: { [values.provider]: { modelOverrides: { [values.model]: { contextWindow: context + reserve } } } } }, null, 2)}\n`,
+	`${JSON.stringify({ providers: { [values.provider]: { modelOverrides: { [values.model]: { contextWindow: context + reserve, ...(routingOf() ? { compat: { openRouterRouting: routingOf() } } : {}) } } } } }, null, 2)}\n`,
 );
 
 /* -- the team chat, in IM mode ---------------------------------------------------------------- */

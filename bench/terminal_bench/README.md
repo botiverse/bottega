@@ -75,9 +75,13 @@ as if it were Claude. The board in `../board` shows all of it live.
 
 `providers.toml` is the one place a provider is described: host, base URL, key
 variable, whether it serves the Anthropic messages API, whether it validates its
-input strictly, the price of a cached input token, and per model the price (list, or billed on average where providers differ)
+input strictly, the price of a cached input token, and per model the price
 and — for a model the harnesses' own catalogs do not know yet — the context
-window and output limit. A model is `provider/model` everywhere
+window and output limit. A model OpenRouter spreads over many providers, at
+prices up to 3× apart, has a `route` that pins one: bottega gets it as
+`BOTTEGA_OPENROUTER_ROUTING`, pi in its `models.json`, and the price is that
+provider's. Claude Code cannot send it, and Claude's price is the same on
+every route. A model is `provider/model` everywhere
 (`openrouter/deepseek/deepseek-v4.1-flash`, `cerebras/qwen-3.8-27b`), and the
 first segment decides the rest: the firewall's allow-list, the key each harness
 is handed, the endpoint entry generated into bottega's settings and pi's

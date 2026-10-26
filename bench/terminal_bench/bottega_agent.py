@@ -349,6 +349,9 @@ class RuntimeAgent(BaseInstalledAgent):
         env = {key: os.environ[key] for key in wanted if os.environ.get(key)}
         if wanted and not env:
             raise ValueError(f"provider '{provider}' needs one of {wanted} in the environment")
+        route = providers.routing(self.model_name or "")
+        if route:
+            env["BOTTEGA_OPENROUTER_ROUTING"] = json.dumps(route)
 
         command = self.command(self.render_instruction(instruction), self._deadline_for(environment))
         await self.exec_as_agent(

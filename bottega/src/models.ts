@@ -129,8 +129,24 @@ export function resolveTarget(config: WorkspaceConfig, script = "", next?: () =>
 		);
 	}
 	const { baseUrl } = runtimeOf(config);
-	const model = baseUrl ? { ...found, baseUrl } : found;
+	const routed = openRouterRouting(config.provider, found);
+	const model = baseUrl ? { ...routed, baseUrl } : routed;
 	return { models, model };
+}
+
+/**
+ * OpenRouter's provider preferences (`provider` on the request: order, only,
+ * allow_fallbacks…) from `BOTTEGA_OPENROUTER_ROUTING`, as JSON; `default`
+ * leaves OpenRouter to route. A bench's switch, not a setting: OpenRouter
+ * spreads an open model over providers whose prices for the same tokens differ
+ * up to 3×, so a measurement pins one (`bench/terminal_bench/providers.toml`).
+ * pi-ai sends it on the OpenAI-compatible API only, not on Anthropic's.
+ */
+function openRouterRouting(provider: string, model: Model<Api>): Model<Api> {
+	const raw = provider === "openrouter" ? process.env.BOTTEGA_OPENROUTER_ROUTING : undefined;
+	if (!raw || raw === "default") return model;
+	const compat = (model as { compat?: Record<string, unknown> }).compat ?? {};
+	return { ...model, compat: { ...compat, openRouterRouting: JSON.parse(raw) } } as Model<Api>;
 }
 
 // -- faux provider ------------------------------------------------------------

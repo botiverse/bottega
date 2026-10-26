@@ -68,6 +68,17 @@ class PerHarness(unittest.TestCase):
         self.assertEqual(pi["apiKey"], "$CEREBRAS_API_KEY")
         self.assertEqual(pi["models"][0]["cost"]["cacheRead"], 0.99)
 
+    def test_a_routed_model_carries_its_route_to_every_harness(self):
+        route = {"order": ["deepinfra/fp8"], "allow_fallbacks": False}
+        self.assertEqual(providers.routing("openrouter/deepseek/deepseek-v4.1-flash"), route)
+        self.assertEqual(providers.routing("deepseek/deepseek-v4.1-flash"), route, "the provider is optional")
+        self.assertIsNone(providers.routing("cerebras/qwen-3.8-27b"))
+        # pi knows the model already: only the route goes on top of its entry.
+        pi = providers.pi_models("openrouter/deepseek/deepseek-v4.1-flash")["providers"]["openrouter"]
+        self.assertEqual(
+            pi, {"modelOverrides": {"deepseek/deepseek-v4.1-flash": {"compat": {"openRouterRouting": route}}}}
+        )
+
 
 class Records(unittest.TestCase):
     def test_a_trial_record_names_its_reference(self):
@@ -97,10 +108,10 @@ class Prices(unittest.TestCase):
             providers.list_cost("openrouter/anthropic/claude-haiku-4.5", 2_000_000, 1_000_000, 1_000_000),
             1.0 + 0.1 + 5.0,
         )
-        # A model's own cache price wins: DeepSeek's is what OpenRouter billed.
+        # A model's own cache price wins: DeepSeek's is the provider it is pinned to.
         self.assertAlmostEqual(
             providers.list_cost("openrouter/deepseek/deepseek-v4.1-flash", 2_000_000, 1_000_000, 1_000_000),
-            0.127 + 0.011 + 0.486,
+            0.14 + 0.0042 + 0.42,
         )
         self.assertAlmostEqual(
             providers.list_cost("cerebras/qwen-3.8-27b", 2_000_000, 1_000_000, 1_000_000), 0.99 + 0.99 + 1.49

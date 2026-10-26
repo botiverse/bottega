@@ -16,12 +16,16 @@
  * pi counts its reply inside the model's window and bottega does not — a
  * screen is the prompt, and the reply is thrown away — so the same `--context`
  * means the same prompt only if pi's window is the context plus room to
- * answer. That room is pi's own reserve, 16,384 tokens: the window is written
- * into a private agent directory as `context + 16,384`, and pi compacts when
- * the transcript passes the context, keeping its last `keepRecentTokens` whole
- * (pi's 20,000, or three eighths of a context under 32,000). Given a window of
- * just the context, pi left itself one token to answer in once the transcript
- * neared it, and stopped answering.
+ * answer. That room is pi's reserve, set to 65,536 tokens: the window is
+ * written into a private agent directory as `context + 65,536`, and pi
+ * compacts when the transcript passes the context, keeping its last
+ * `keepRecentTokens` whole (pi's 20,000, or three eighths of a context under
+ * 32,000). The summary is written in that room too. Given a window of just the
+ * context, pi left itself one token to answer in once the transcript neared it,
+ * and stopped answering; given pi's default room of 16,384, deepseek's
+ * summaries hit the cap ("generation hit the token cap and the summary is
+ * incomplete") from Tuesday of the week at 16k, every compaction failed, and pi
+ * answered one token a turn to the end (2026-10-26).
  *
  *     node pi.ts --context 16000 --out ../.runs/pi-flash-16k
  *     node pi.ts --context 16000 --days 1 --out ../.runs/pi-smoke
@@ -81,7 +85,7 @@ const repo = resolve(import.meta.dirname, "..", "..", "..");
 const cli = join(repo, "hosts", "pi", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
 
 const context = Number(values.context);
-const reserve = 16_384;
+const reserve = 65_536;
 const keep = context < 32_000 ? Math.round((context * 3) / 8) : 20_000;
 const agentDir = join(run.out, "pi", "agent");
 mkdirSync(agentDir, { recursive: true });
@@ -219,6 +223,8 @@ interface Compaction {
 	ok: boolean;
 	tokensBefore?: number;
 	tokensAfter?: number;
+	/** pi's reason, when the compaction failed. */
+	error?: string;
 	usage: Usage;
 }
 
@@ -287,6 +293,7 @@ function prompt(
 					ok: Boolean(result),
 					tokensBefore: result?.tokensBefore,
 					tokensAfter: result?.estimatedTokensAfter,
+					...(result ? {} : { error: String(event.errorMessage ?? (event.aborted ? "aborted" : "")) }),
 					usage: usageOf(result?.usage),
 				});
 			} else if (event.type === "agent_settled") {

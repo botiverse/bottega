@@ -143,10 +143,11 @@ export function resolveTarget(config: WorkspaceConfig, script = "", next?: () =>
  *     action: open {"app": "shell"}
  *     json: {"thinking": "...", "text": "...", "calls": [{"name": "open", "arguments": {}}]}
  *     stop: length
+ *     stop: error the provider's words
  *
  * `action:` is spelled that way because that is what the tools are here.
  * `stop:` is how the turn ended, when not as its calls say: `length` is an
- * answer the provider cut at the output limit.
+ * answer the provider cut at the output limit, `error` a request it failed.
  *
  * The first three are for humans to write. `json:` is the lossless form the
  * trajectory recorder emits and `bottega replay` consumes: the line-oriented
@@ -197,9 +198,12 @@ function fauxTurn(script: string) {
 	const content: FauxContentBlock[] = blocks.length
 		? blocks
 		: [fauxText("(faux: no scripted turns left — queue one with `bottega script <workspace> '...'`)")];
-	const stop = /^\s*stop:\s*length\s*$/m.test(script) ? "length" : undefined;
+	const stop = /^\s*stop:\s*(length|error)\s*(.*)$/m.exec(script);
 	return fauxAssistantMessage(content, {
-		stopReason: stop ?? (content.some((block) => block.type === "toolCall") ? "toolUse" : "stop"),
+		stopReason:
+			(stop?.[1] as "length" | "error" | undefined) ??
+			(content.some((block) => block.type === "toolCall") ? "toolUse" : "stop"),
+		...(stop?.[1] === "error" ? { errorMessage: stop[2] || "faux: the request failed" } : {}),
 	});
 }
 

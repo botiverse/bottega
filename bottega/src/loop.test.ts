@@ -172,4 +172,44 @@ describe("an answer cut at the output limit", () => {
 		);
 		assert.equal((ws.data.config.runtime as { thinking?: string }).thinking, "medium");
 	});
+
+	test("costs at most eight answers at the limit for one step, however provider failures fall between them", async () => {
+		// Each try is cut three times and then fails as a provider does, in words
+		// pi does not retry itself: the failure must not restart the count, nor
+		// give the step the provider-failure allowance.
+		const round = [
+			"stop: length\nthink: a",
+			"stop: length\nthink: b",
+			"stop: length\nthink: c",
+			"stop: error the provider refused the request",
+		];
+		const ws = await session(Array.from({ length: 6 }, () => round).flat());
+		ws.data.config.runtime = { ...ws.data.config.runtime, retries: 3 };
+		const shift = ws.shiftScript.bind(ws);
+		let cut = 0;
+		ws.shiftScript = () => {
+			const turn = shift();
+			if (turn?.includes("stop: length")) cut += 1;
+			return turn;
+		};
+		const { outcome } = await runSession(ws, { limit: 10 });
+		assert.match(outcome, /^inference_error: /);
+		assert.ok(cut <= 8, `${cut} answers at the limit`);
+		assert.equal(ws.data.cutAnswers?.count, cut);
+	});
+
+	test("is an answer that reached the limit, whatever the provider called its stop", async () => {
+		// The faux model's limit is 16,384 tokens; this answer writes past it and
+		// stops "as a call" with the call cut mid-way.
+		const long = "x".repeat(16_384 * 4 + 8);
+		const ws = await session([
+			`think: ${long}\naction: write {"path": "cut.txt", "content": "the first ha"}`,
+			'action: write {"path": "whole.txt", "content": "the whole file"}',
+			"text: (stops)",
+		]);
+		await runSession(ws, { limit: 10 });
+		const workdir = ws.data.config.workdir;
+		assert.equal(existsSync(join(workdir, "cut.txt")), false);
+		assert.equal(readFileSync(join(workdir, "whole.txt"), "utf8"), "the whole file");
+	});
 });

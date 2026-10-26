@@ -374,6 +374,11 @@ export interface WorkspaceData {
 	tokens?: TokenCount;
 	/** Consecutive provider failures on the step now being retried, and the last message; absent once a step succeeds. */
 	inferenceFailures?: { count: number; last: string; step: number };
+	/**
+	 * Answers to the step now being taken that the output limit cut, over every
+	 * try of it; absent once a step stands. A runtime bounds a step by it.
+	 */
+	cutAnswers?: { step: number; count: number };
 	/** The run's time budget, when the runtime was told one: when it is up (epoch ms) and how long it was; the turn window shows the time left. */
 	deadline?: { at: number; seconds: number };
 	/**

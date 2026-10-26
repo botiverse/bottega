@@ -65,6 +65,14 @@ const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 90_000];
  */
 const CUT_RETRIES = 1;
 
+/**
+ * The most answers at the output limit one step may cost, over every try of
+ * it, whatever else fails between them. Counting tries alone let a provider
+ * failure in the middle restart the count: a deepseek trial on 2026-10-26
+ * could have written seventeen.
+ */
+const MAX_CUT_ANSWERS = 8;
+
 /** Every answer to one step was cut at the output limit: the step failed, not the provider. */
 export class CutShortError extends WorkspaceError {}
 
@@ -88,8 +96,11 @@ export async function runSession(
 			// ended on one of these — a content filter, a torn stream, a provider
 			// error, ninety seconds of silence — where pi and Claude Code carry on.
 			const failures = (ws.data.inferenceFailures?.count ?? 0) + 1;
-			const cutShort = error instanceof CutShortError;
-			if (failures > (cutShort ? CUT_RETRIES : INFERENCE_RETRIES)) {
+			// A step the limit has cut once is a step that writes to the limit: any
+			// failure of it after that is held to the cut's allowance.
+			const cuts = ws.data.cutAnswers?.step === ws.data.step + 1 ? ws.data.cutAnswers.count : 0;
+			const cutShort = error instanceof CutShortError || cuts > 0;
+			if (failures > (cutShort ? CUT_RETRIES : INFERENCE_RETRIES) || cuts >= MAX_CUT_ANSWERS) {
 				outcome = `inference_error: ${message}`;
 				break;
 			}
@@ -256,6 +267,18 @@ function lessThinking(level: ThinkingLevel | null): ThinkingLevel | null {
 	return at > 1 ? (THINKING_LEVELS[at - 1] as ThinkingLevel) : level;
 }
 
+/**
+ * Whether an answer is one the output limit cut. The provider says so with
+ * `length`, or does not: a deepseek-v4.1-flash trial on 2026-10-26 wrote
+ * answers of 32,000 tokens that stopped as calls, each a half-written `write`
+ * or `notes_add`. An answer that reached the limit was stopped by it, whatever
+ * it is called, and a call it carries may have been cut anywhere — a string
+ * cut short still parses.
+ */
+function cutShort(message: AssistantMessage, limit: number): boolean {
+	return message.stopReason === "length" || message.usage.output >= limit;
+}
+
 /** Two calls' usage as one: what a step that asked more than once cost. */
 function addUsage(a: Usage, b: Usage): Usage {
 	return {
@@ -353,27 +376,33 @@ export async function step(
 	// again, out loud, and what the cut answers cost is kept on the one that
 	// stands. Measured on Terminal-Bench (2026-10-26): all four qwen3.8-27b
 	// trials that died did so on one step of 32,000 reasoning tokens.
+	const limit = Math.min(model.maxTokens, MAX_OUTPUT_TOKENS);
 	const cut: Usage[] = [];
-	for (
-		let attempt = 1;
-		attempt <= runtime.retries && assistant.stopReason === "length" && !signal?.aborted;
-		attempt += 1
-	) {
+	let cuts = ws.data.cutAnswers?.step === begun.step ? ws.data.cutAnswers.count : 0;
+	// For this step only, one level less thinking once it has been cut: the cut
+	// was the thinking. A step tried again after a cut starts there.
+	if (cuts) thinking = lessThinking(runtime.thinking);
+	while (cutShort(assistant, limit) && !signal?.aborted) {
+		cuts += 1;
+		ws.data.cutAnswers = { step: begun.step, count: cuts };
 		cut.push(assistant.usage);
-		// For this step only, one level less thinking: the cut was the thinking.
-		if (attempt === 1) thinking = lessThinking(thinking);
+		if (cut.length > runtime.retries || cuts >= MAX_CUT_ANSWERS) break;
+		thinking = lessThinking(runtime.thinking);
 		console.error(
-			`! answer cut at the output limit (${assistant.usage.output} tokens) before any action — asking again (${attempt} of ${runtime.retries}) at thinking ${thinking ?? "off"}`,
+			`! answer cut at the output limit (${assistant.usage.output} tokens) before any action — asking again (${cut.length} of ${runtime.retries}) at thinking ${thinking ?? "off"}`,
 		);
 		assistant = await ask();
 	}
 	const written = assistant.usage.output;
-	if (cut.length) assistant = { ...assistant, usage: cut.reduce(addUsage, assistant.usage) };
-	if (assistant.stopReason === "length") {
+	const standing = !cutShort(assistant, limit);
+	// The answer in hand is the last of `cut` when it too was cut.
+	if (cut.length)
+		assistant = { ...assistant, usage: (standing ? cut : cut.slice(0, -1)).reduce(addUsage, assistant.usage) };
+	if (!standing) {
 		// Paid for whether or not a step comes of it: a run's bill reads this record.
 		ws.recordUsage(assistant.usage);
 		throw new CutShortError(
-			`the answer was cut at the output limit (${written} tokens) ${cut.length + 1} times before any action — the workspace is untouched`,
+			`the answer was cut at the output limit (${written} tokens) ${cut.length} times before any action, ${cuts} in all for this step — the workspace is untouched`,
 		);
 	}
 	// "Off" is sent as no effort at all, which a model that always reasons
@@ -412,6 +441,8 @@ export async function step(
 		);
 	}
 
+	// The step stands: what cut it before is behind it.
+	delete ws.data.cutAnswers;
 	const { calls } = splitAssistant(assistant.content);
 	const actions: Action[] = [];
 	for (const call of calls) {

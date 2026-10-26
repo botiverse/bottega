@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { toolsFor } from "@bottega/core/actions.ts";
 import { systemPrompt } from "@bottega/core/prompt.ts";
+import { renderWindow } from "@bottega/core/render.ts";
 import { isSpeaking, personSays, transcript } from "@bottega/core/roles.ts";
 import { fixture } from "./testing.ts";
 
@@ -39,10 +40,7 @@ describe("roles", () => {
 			[["user", "hello there"]],
 		);
 		const chat = ws.windows.find((win) => win.app === "chat");
-		assert.ok(
-			chat?.lines.some((line) => line.includes("hello there")),
-			"the chat window shows what was said",
-		);
+		assert.ok(chat && renderWindow(ws, chat).join("\n").includes("hello there"), "the chat window shows what was said");
 		const apps = ws.data.config.apps;
 		assert.equal(isSpeaking(apps, { name: "chat_post", arguments: { text: "on it" } }), true);
 		assert.equal(isSpeaking(apps, { name: "chat_refresh", arguments: {} }), false);

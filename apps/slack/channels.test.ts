@@ -64,6 +64,21 @@ const USERS = {
 /** Newest first, as `conversations.history` really answers. */
 let HISTORY: Record<string, any> = {};
 
+/** What `pins.list` answers: a pinned message in #eng, none readable elsewhere (a token without `pins:read`). */
+const PINS: Record<string, any> = {
+	C_ENG: {
+		ok: true,
+		items: [
+			{
+				type: "message",
+				created: 1756299500,
+				message: { type: "message", user: "U_ALICE", text: "Deploys freeze on Fridays.", ts: "1756200000.000100" },
+			},
+			{ type: "file", created: 1756299600, file: { id: "F1", name: "runbook.pdf" } },
+		],
+	},
+};
+
 function resetService(): void {
 	HISTORY = {
 		C_ENG: {
@@ -111,6 +126,10 @@ function service(argv: string[], _seconds?: number, input?: string): Promise<str
 	if (url.includes("conversations.list")) return Promise.resolve(JSON.stringify(CHANNELS));
 	if (url.includes("users.list")) return Promise.resolve(JSON.stringify(USERS));
 	if (url.includes("conversations.replies")) return Promise.resolve(JSON.stringify(REPLIES));
+	if (url.includes("pins.list")) {
+		const channel = new URL(url).searchParams.get("channel") ?? "";
+		return Promise.resolve(JSON.stringify(PINS[channel] ?? { ok: false, error: "missing_scope", needed: "pins:read" }));
+	}
 	if (url.includes("conversations.join")) {
 		const body = JSON.parse(argv[argv.indexOf("-d") + 1] as string);
 		const channel = CHANNELS.channels.find((c) => c.id === body.channel);
@@ -268,6 +287,16 @@ describe("the slack app", () => {
 		assert.match(eng, /\[1\] .* alice: can you look at build 42\? \(2 replies\)/, eng);
 		assert.match(eng, /\[2\] .* Bob Loblaw: on it @alice/, "ids become names, in the text too");
 		assert.doesNotMatch(eng, /has joined/, "joins and leaves are not worth a token");
+	});
+
+	test("what the channel pinned is drawn in its window, and a channel without readable pins still opens", async () => {
+		const { ws } = await fixture();
+		await verb(ws, "open #eng");
+		await verb(ws, "open #general");
+		const screen = renderWorkspace(ws);
+		assert.match(block(screen, idOf(ws, "#eng")), /^pinned · .* alice: Deploys freeze on Fridays\.$/m);
+		assert.doesNotMatch(block(screen, idOf(ws, "#eng")), /runbook/, "a pinned file is not a message");
+		assert.doesNotMatch(block(screen, idOf(ws, "#general")), /pinned/);
 	});
 
 	test("the directory says which channels are already on screen", async () => {

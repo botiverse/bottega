@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { after } from "node:test";
 import { applyAction, bootstrapWorkspace, openWindow, personActs } from "@bottega/core/actions.ts";
 import { getApp, type JsonObject } from "@bottega/core/app.ts";
+import type { Feature } from "@bottega/core/features.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { WindowState, Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { DEFAULT_APPS, installStandardApps } from "./index.ts";
@@ -35,6 +36,8 @@ export interface FixtureOptions {
 	budget?: number;
 	/** The context length the run was asked to occupy. */
 	contextBudget?: number;
+	/** Features the workspace turns on. */
+	features?: Feature[];
 	/**
 	 * Which apps open their first window, in this order. Absent, every app that
 	 * opens one at the start of a run does; `[]` opens nothing.
@@ -67,6 +70,7 @@ export async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
 		apps: options.apps ?? [...DEFAULT_APPS],
 		order: "stable",
 		...(options.contextBudget !== undefined ? { contextBudget: options.contextBudget } : {}),
+		...(options.features ? { features: options.features } : {}),
 	};
 	const bare = options.windows !== undefined;
 	const ws = await bootstrapWorkspace("test", config, {

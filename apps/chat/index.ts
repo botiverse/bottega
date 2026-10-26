@@ -85,12 +85,27 @@ have said nothing since, there is nothing to do.`,
 		// Nothing to warn about: there is no service to drop anything on the way.
 		return undefined;
 	},
+	async pins(ctx) {
+		return pinsOf(ctx);
+	},
 };
+
+/**
+ * What the conversation keeps pinned: every line the person wrote, so none of
+ * it scrolls off while the agent's own replies do. A rule said in passing is
+ * the line a long session loses: on the marathon week at 16k, Claude Haiku 5.5
+ * kept 75% of 302 rule checks with only the opening message pinned and 95% with
+ * every line of the person's, and answered 12–13 of 18 questions about earlier
+ * days against 18.
+ */
+function pinsOf(ctx: Ctx): Message[] {
+	return asMessages(conversation(ctx.ws).filter((turn) => turn.who === "user"));
+}
 
 /** The person said something: into the log first, then onto the window the agent reads. */
 function hear(text: string, ctx: Ctx): void {
 	append(ctx.ws, "user", text, ctx.step);
-	redraw(localBackend, ctx, asMessages(conversation(ctx.ws)));
+	redraw(localBackend, ctx, asMessages(conversation(ctx.ws)), pinsOf(ctx));
 }
 
 const SPEAK = `${NAME}_post`;

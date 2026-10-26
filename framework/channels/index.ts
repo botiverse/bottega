@@ -55,8 +55,15 @@ import type { Backend, Channel, Message } from "./backend.ts";
 /** How much of a channel one window asks for. An app-level policy, not a service's. */
 const PAGE = 50;
 
-/** How much of a solo conversation's opening message its window keeps: see `chrome`. */
-const OPENING_KEPT = 16_000;
+/**
+ * How much of one pinned message a window draws, past which a pointer to
+ * `find` stands in: a quarter of the screen, so a long brief is whole on a
+ * large one, and never less than this.
+ */
+const PIN_TOKENS = 600;
+
+/** How much of a pinned message the workspace file keeps. */
+const PIN_KEPT = 200_000;
 
 /**
  * How far back `find` reaches.
@@ -86,11 +93,11 @@ export type State = {
 	/** Whether the window starts in the middle of the channel. */
 	more?: boolean;
 	/**
-	 * A solo service's opening message, as its lines and where they start in the
-	 * buffer (-1 once it is older than the page). Kept so the window can show it
-	 * when the rest no longer fits: see `chrome`.
+	 * What is pinned in the channel: each message as the lines the window draws
+	 * for it, and where those start in the buffer (-1 when it is older than the
+	 * page). See `pinned`.
 	 */
-	opening?: { message: Message; lines: string[]; at: number };
+	pins?: { ts: string; at: number; count?: number; lines?: string[] }[];
 	/** On the home window: the directory, the user map, and whom the service declined to name. */
 	channels?: Channel[];
 	users?: Record<string, string>;
@@ -300,7 +307,7 @@ function render(
 	messages: Message[],
 	who: Record<string, string>,
 	more = false,
-	opening?: Message,
+	pins: Message[] = [],
 ): void {
 	win.state.ids = messages.map((m) => m.ts);
 	if (!messages.length) {
@@ -310,6 +317,7 @@ function render(
 	const mention = (text: string) => text.replace(/<@([^>|]+)(?:\|[^>]*)?>/g, (_, id: string) => `@${who[id] ?? id}`);
 	const said = (message: Message) =>
 		`${clock(message.at)} ${who[message.who] ?? message.who}: ${mention(message.text)}`;
+	const starts = new Map<string, number>();
 	const lines: string[] = [];
 	let date = "";
 	messages.forEach((message, index) => {
@@ -319,17 +327,19 @@ function render(
 			lines.push(`── ${on} ──`);
 		}
 		const thread = message.replies ? ` (${message.replies} ${message.replies === 1 ? "reply" : "replies"})` : "";
+		starts.set(message.ts, lines.join("\n").split("\n").length - (lines.length ? 0 : 1));
 		lines.push(`[${index + 1}] ${said(message)}${thread}`);
 	});
-	if (opening) {
-		// The opening is the page's first message or older than the page; only a
-		// date line can come before it in the buffer.
-		const at = messages[0]?.ts === opening.ts ? (lines[0]?.startsWith("── ") ? 1 : 0) : -1;
-		// A copy of one message in the workspace file, bounded: past this it could
-		// never be shown in a third of the window anyway.
-		const message = { ...opening, text: opening.text.slice(0, OPENING_KEPT) };
-		win.state.opening = { message, lines: `${at >= 0 ? "[1] " : ""}${said(message)}`.split("\n"), at };
-	}
+	// A copy of each pinned message in the workspace file, bounded: past this it
+	// could never be drawn anyway.
+	// A pin on this page is drawn from the buffer it is already in. Only one older
+	// than the page is copied into the workspace file, bounded: past this it
+	// could never be drawn anyway.
+	win.state.pins = pins.map((m) => {
+		const at = starts.get(m.ts);
+		const lines = said({ ...m, text: m.text.slice(0, PIN_KEPT) }).split("\n");
+		return at === undefined ? { ts: m.ts, at: -1, lines } : { ts: m.ts, at, count: lines.length };
+	});
 	// Not a line in the buffer. It was, and the buffer's first line is the first
 	// thing a tight budget drops — so the one notice whose whole job is to say
 	// "there is more behind this" was reliably the part that fell off. It is
@@ -354,6 +364,7 @@ export function redraw<K extends Schema | undefined>(
 	backend: Backend<K>,
 	ctx: Ctx<Settings<K>>,
 	history: Message[],
+	pins: Message[] = [],
 ): void {
 	const win = ctx.ws.windows.find((w) => w.app === backend.name && w.primary === true);
 	if (!win) return;
@@ -361,7 +372,7 @@ export function redraw<K extends Schema | undefined>(
 	// name; a solo service's one window is named by its app alone.
 	win.title = "";
 	const shown = history.slice(-PAGE);
-	render(win, shown, names(win), history.length > shown.length, history[0]);
+	render(win, shown, names(win), history.length > shown.length, pins);
 	win.scroll = 0;
 }
 
@@ -447,6 +458,15 @@ function moreBehind(messages: Message[]): boolean {
 	return (messages as Message[] & { more?: boolean }).more === true;
 }
 
+/** What is pinned in a channel. Extra: a token that may not read pins still reads the channel. */
+async function pinsOf<K extends Schema | undefined>(
+	backend: Backend<K>,
+	ctx: Ctx<Settings<K>>,
+	channel: string,
+): Promise<Message[]> {
+	return backend.pins ? backend.pins(ctx, channel).catch(() => []) : [];
+}
+
 /** Re-read one channel or thread window that is already open. */
 async function project<K extends Schema | undefined>(
 	backend: Backend<K>,
@@ -456,9 +476,9 @@ async function project<K extends Schema | undefined>(
 ): Promise<number> {
 	const root = stateString(win, "root");
 	const messages = await fetchMessages(backend, ctx, home, stateString(win, "channel"), root || undefined);
-	const more = moreBehind(messages);
-	const opening = backend.solo ? (more ? (win.state as State).opening?.message : messages[0]) : undefined;
-	render(win, messages, names(home), more, opening);
+	// A thread's pins are its channel's, drawn in the channel's window.
+	const pins = root ? [] : await pinsOf(backend, ctx, stateString(win, "channel"));
+	render(win, messages, names(home), moreBehind(messages), pins);
 	win.scroll = 0;
 	return messages.length;
 }
@@ -610,7 +630,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				// Read first. Nothing is opened for a channel that refuses to be read.
 				const messages = await fetchMessages(backend, ctx, at, channel.id);
 				const win = await channelWindow(backend, ctx, channel);
-				render(win, messages, names(at), moreBehind(messages));
+				render(win, messages, names(at), moreBehind(messages), await pinsOf(backend, ctx, channel.id));
 				win.scroll = 0;
 				renderList(backend, ctx, at);
 				ctx.focus(win);
@@ -721,6 +741,8 @@ function textArg(text: string, what: string): string {
 }
 
 export function channelsApp<K extends Schema | undefined = undefined>(backend: Backend<K>): AppDef<State, K> {
+	const earlier = (win: WindowState<State>) =>
+		win.state.more === true ? [`⋯ earlier messages before [1] — \`${hint(backend, "find", "…")}\` reaches them`] : [];
 	// The service's settings are the app's: the schema goes up as declared, and
 	// the check against the service goes up as one function, so a runtime with a
 	// settings page has both without knowing what a backend is.
@@ -790,22 +812,40 @@ export function channelsApp<K extends Schema | undefined = undefined>(backend: B
 		 * there, and it will answer as though the earlier half does not exist.
 		 */
 		chrome(win) {
-			const earlier =
-				win.state.more === true
-					? [`⋯ earlier messages before [1] — \`${hint(backend, "find", "…")}\` reaches them`]
-					: [];
-			const opening = win.state.opening;
-			if (!opening?.lines.length) return earlier;
-			// The person's opening message stays in sight once the conversation has
-			// outgrown the window, because that is where a standing rule is said. At
-			// a 16k context the marathon's rule, said once first thing, was on screen
-			// at 25 of 130 steps and broken three times. A third of the window at
-			// most: the conversation is still what the window is for.
-			const pinned = takeWithin(opening.lines, Math.max(60, Math.floor(win.budget / 3)));
-			const cut =
-				opening.lines.length > pinned.length ? [`  ⋯ cut — \`${hint(backend, "find", "…")}\` reaches the rest`] : [];
-			const lines = [`the conversation began: ${pinned[0]}`, ...pinned.slice(1), ...cut, ...earlier];
-			return opening.at < 0 || sliceUnder(win, lines).above > opening.at ? lines : earlier;
+			return earlier(win);
+		},
+
+		/**
+		 * What the people in the channel pinned — for the local conversation, the
+		 * person's opening message — drawn on every step above everything else,
+		 * since that is where a standing rule is said. Before the opening message
+		 * was kept in sight, a rule said once first thing on the marathon day at
+		 * 16k was on the screen at 19-23% of steps; kept, at all of them.
+		 */
+		pinned(win, ctx) {
+			const most = Math.max(PIN_TOKENS, Math.floor(ctx.ws.data.viewport.budget / 4));
+			// A pin the conversation still shows is read where it was said; only one
+			// that has scrolled out of the window, or whose window stood down, is
+			// drawn here. Drawing them all here leaves the newest request a stub at
+			// the end of the chat: Haiku then re-read the chat three steps running
+			// before it worked, at 59% more calls a day.
+			const first = win.collapsed ? Number.POSITIVE_INFINITY : sliceUnder(win, earlier(win)).above;
+			const out = ((win.state as State).pins ?? []).filter((pin) => pin.at < 0 || pin.at < first);
+			return out.flatMap((pin) => {
+				// From the buffer, the `[n] ` handle off its first line: the handle belongs to the page.
+				const lines =
+					pin.lines ??
+					win.lines
+						.slice(pin.at, pin.at + (pin.count ?? 1))
+						.map((line, i) => (i ? line : line.replace(/^\[\d+\] /, "")));
+				const shown = takeWithin(lines, most);
+				const cut = shown.length < lines.length || shown.at(-1) !== lines[shown.length - 1];
+				return [
+					`pinned · ${shown[0] ?? ""}`,
+					...shown.slice(1),
+					...(cut ? [`  ⋯ cut — \`${hint(backend, "find", "…")}\` reaches the rest`] : []),
+				];
+			});
 		},
 
 		/**

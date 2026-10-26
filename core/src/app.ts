@@ -29,7 +29,8 @@ import {
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type Static, type Tool, type TSchema, Type } from "@earendil-works/pi-ai";
 import { notify } from "./inbox.ts";
-import { setMaxContentSource, setMinContentSource } from "./layout.ts";
+import { setMaxContentSource, setMinContentSource, setPinnedSource } from "./layout.ts";
+import { lineCost } from "./render.ts";
 import { configVar, type Store } from "./store.ts";
 import { type Anchor, type WindowState, Workspace } from "./workspace.ts";
 
@@ -453,6 +454,14 @@ export interface AppDef<
 	/** Fixed lines under the title bar, outside the scroll region: a tab bar, a breadcrumb. */
 	chrome?(win: WindowState<S>, ctx: Ctx<Settings<K>>): string[];
 	/**
+	 * What the person pinned in this window — a channel's pinned messages, the
+	 * conversation's opening message. Drawn under the title bar on every step,
+	 * whatever the window's share and whether or not it stood down, and paid for
+	 * before the screen is divided, so nothing else can push it off. Absent,
+	 * nothing is pinned.
+	 */
+	pinned?(win: WindowState<S>, ctx: Ctx<Settings<K>>): string[];
+	/**
 	 * Own the whole body, given the now-known `win.budget`: how the editor shows
 	 * several files at once, each with its own share. Bypasses chrome and buffer.
 	 */
@@ -577,6 +586,10 @@ export function knownApps(): string[] {
 // `layout` cannot import `app` without a cycle. The registry closes the loop.
 setMinContentSource((win) => getApp(win.app).defaults?.minContent ?? 0);
 setMaxContentSource((win) => getApp(win.app).defaults?.maxContent ?? 0);
+setPinnedSource((win, ws) => {
+	const app = getApp(win.app);
+	return (app.pinned?.(win, ctxOf(ws, "agent", app)) ?? []).reduce((sum, line) => sum + lineCost(line), 0);
+});
 
 export function getApp(name: string): AnyApp {
 	const app = REGISTRY.get(name);

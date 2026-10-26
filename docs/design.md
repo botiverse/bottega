@@ -255,20 +255,35 @@ that asked "did it speak?" by comparing a tool name now ask one shared
 predicate; four copies of a string comparison is how a rename silently stops a
 benchmark counting anything.
 
-### The opening message stays in sight
+### What the person said is never pushed off
 
-A conversation window shows its tail, so in a long session the person's first
-message — where a standing rule is usually said — is the first thing to go.
-On the marathon day (`bench/longrun`) at a 16k context, the rule said first
-thing (`tests/` is read-only) was on the screen at 19–23% of steps in three
-runs on DeepSeek V4.1 Flash, and was broken in one of them (and by Claude
-Haiku 5.5 in its one run). So once the tail no longer reaches it, the window
-pins the opening message under its title bar, cut to a third of the window
-with a pointer to `chat_find`; while the conversation fits it is shown once,
-where it is. Measured 2026-10-24 on six
-runs of the same day at 16k: the rule on the screen at every step, and kept
-in all six. It costs the message's length on each step it is pinned — about
-a hundred tokens there.
+A conversation window shows its tail, so in a long session the person's
+earlier messages — where a standing rule is usually said — are the first
+thing to go. On the marathon day (`bench/longrun`) at a 16k context, the rule
+said first thing (`tests/` is read-only) was on the screen at 19–23% of steps
+in three runs on DeepSeek V4.1 Flash and was broken in one of them; Claude
+Haiku 5.5 broke it in both of its runs. Pinning the opening message fixed that
+one, but on the marathon week a rule said in the second message still fell
+off, and with it every rule said later.
+
+So an app can mark content pinned (`AppDef.pinned`), and core holds it on
+every step: drawn under the title bar whether or not the window stood down,
+and paid for before the screen is divided, so nothing else can push it off.
+A channel's pins are its service's own (Slack's `pins.list`); the local
+conversation pins every line the person wrote, and the agent's own replies
+scroll as before. A pin the window still shows is read where it was said,
+and lifted under the title bar only once it has scrolled out of view: lifting
+every pin left the newest request a stub at the end of the chat, and Haiku
+re-read the chat three steps running before it worked. One pinned message is
+cut at a quarter of the screen, with a pointer to `chat_find`.
+
+On the week at 16k (2026-10-26, Haiku 5.5, two runs each, IM mode): rules kept
+75% and 75% of 302 checks with the opening message pinned, 95% and 97% with
+every line of the person's; questions about earlier days 13 and 12 of 18
+against 18 and 18; work 54 and 51 of 65 against 56 and 59; $1.23 and $0.97
+against $1.24 and $1.21. The person's lines cost 356 tokens a step on Monday
+and 3,279 on Friday, about a third of the screen: what they take, the other
+windows give up. Past a week that share keeps growing, and nothing yet bounds it.
 
 ### A window is a view of the service, not a log of a fetch
 
@@ -327,7 +342,8 @@ in `~/.bottega/.env`. One Slack per machine; a chat that enables the app before
 the token is set is refused with what it needs.
 
 Scopes: `channels:read` `channels:history` `chat:write` `users:read`
-`channels:join`, and — for private channels — `groups:read` `groups:history`.
+`channels:join`, and — for private channels — `groups:read` `groups:history`;
+`pins:read` to see a channel's pinned messages.
 
 It also answers a question that has no good answer otherwise. Once something
 polls for incoming messages, *which session receives one?* "Whichever is in

@@ -137,7 +137,7 @@ as an MCP manifest instead, because that is what signs the person in.
 
 A backend answers the service's few questions in the library's shapes.
 For a chat service: `channels`, `history`, `post`, and optionally
-`replies`, `join`, `users`. For a tracker: `list`, `add`, `update`,
+`replies`, `join`, `users`, `pins`. For a tracker: `list`, `add`, `update`,
 `remove`. Each gets the hook's context, with `ctx.config` holding what the
 person set — a token, a team — and reads nothing from the environment
 itself. The transport is the backend's business; the ones that ship spawn
@@ -163,9 +163,10 @@ An app must have three things: a `name`, a `summary` and its `verbs`, each
 written `verb({ name, description, params, run })` so that `run`'s arguments
 are typed from `params` and were validated on the way in. The rest is
 optional: `open` when a new window needs filling (absent, it is titled and
-empty), `status` for the title bar, and `defaults` for a window that is not
-an ordinary one — a budget other than 300 tokens, anchored at its end,
-locked.
+empty), `status` for the title bar, `pinned` for what the person pinned
+(drawn on every step, paid for before the screen is divided, never stood
+down), and `defaults` for a window that is not an ordinary one — a budget
+other than 300 tokens, anchored at its end, locked.
 
 The standard apps are the examples: the terminal (324 lines) for a program
 whose output is the window, the editor (510) for a window that owns its

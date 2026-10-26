@@ -132,6 +132,13 @@ export interface Backend<K extends Schema | undefined = undefined> {
 	join?(ctx: Ctx<Settings<K>>, channel: string): Promise<void>;
 	/** Who is who. Optional: a service whose messages carry names needs no map. */
 	users?(ctx: Ctx<Settings<K>>): Promise<Record<string, string>>;
+	/**
+	 * What is pinned in a channel, oldest first: drawn in the channel's window on
+	 * every step, whatever else it has room for (`AppDef.pinned`). The service's
+	 * own pins for Slack; for the local conversation, its opening message.
+	 * Optional: a service without pins says nothing.
+	 */
+	pins?(ctx: Ctx<Settings<K>>, channel: string): Promise<Message[]>;
 }
 
 /** The layout facts an app of this kind may override. */

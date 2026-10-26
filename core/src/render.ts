@@ -214,13 +214,16 @@ export function renderBlock(ws: Workspace, win: WindowState): { bar: string; bod
 		locked: win.locked,
 		range: ranged(collapsed, win.app) ? view : undefined,
 	});
+	// What the person pinned is drawn whatever else the window can afford: the
+	// allocator paid for it before dividing the screen.
+	const pins = app.pinned?.(win, ctx) ?? [];
 	// Collapsed: the screen could not afford this window's full form.
-	if (collapsed) return { bar, body: [collapsedLine(app, win, ctx)], view };
+	if (collapsed) return { bar, body: [...pins, collapsedLine(app, win, ctx)], view };
 	// An app may own its whole body given the now-known budget — the editor lays
 	// out several files this way, each with a share, rather than one file and a
 	// sliver of the rest.
-	if (app.body) return { bar, body: app.body(win, ctx), view };
-	const out = [...chromeOf(win, ctx)];
+	if (app.body) return { bar, body: [...pins, ...app.body(win, ctx)], view };
+	const out = [...pins, ...chromeOf(win, ctx)];
 	// A window that is short of its own content because it hit its *ceiling* —
 	// rather than because the screen is crowded — has to say how to get past the
 	// ceiling. Every other hiding in this layout names its way back (a collapsed

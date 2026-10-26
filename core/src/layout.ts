@@ -32,6 +32,22 @@ export function setMaxContentSource(fn: (win: WindowState) => number): void {
 	maxContentOf = fn;
 }
 
+/** What a window's pinned lines cost (`AppDef.pinned`), from the same registry. */
+let pinnedOf: (win: WindowState, ws: Workspace) => number = () => 0;
+
+export function setPinnedSource(fn: (win: WindowState, ws: Workspace) => number): void {
+	pinnedOf = fn;
+}
+
+/**
+ * The screen the windows divide: what is left once every pin is paid for.
+ * Pins are drawn whatever a window is given, so they come off the top.
+ */
+function room(ws: Workspace): number {
+	const pins = ws.onScreen().reduce((sum, win) => sum + pinnedOf(win, ws), 0);
+	return Math.max(MIN_WINDOW_BUDGET, ws.data.viewport.budget - pins);
+}
+
 /**
  * Tokens a window would need to render its whole buffer — its demand in the
  * budget water-fill. Approximate (buffer only, ignoring app chrome) and kept in
@@ -67,7 +83,7 @@ export function allocateBudgets(ws: Workspace): void {
 	// anything — until it is `MARGIN` of the screen, and the screen is divided
 	// again. Past that are the floors of the windows that may not stand down,
 	// which the screen owes them whatever it holds.
-	const screen = ws.data.viewport.budget;
+	const screen = room(ws);
 	for (;;) {
 		divide(ws);
 		const open = ws.onScreen();
@@ -124,11 +140,11 @@ function divide(ws: Workspace): void {
 	const dynamic = visible.filter((win) => win.fixed == null);
 	// The screen budget is every window's real ceiling: none can render more
 	// than the whole context window holds.
-	const screen = ws.data.viewport.budget;
+	const screen = room(ws);
 
 	for (const win of fixed) win.budget = clampBudget(win.fixed ?? MIN_WINDOW_BUDGET, screen);
 	const spent = fixed.reduce((sum, win) => sum + win.budget, 0);
-	let pool = Math.max(0, ws.data.viewport.budget - spent);
+	let pool = Math.max(0, screen - spent);
 
 	// Water-filling: hand out the pool in proportion to weight, but never more
 	// than a window can actually use — a three-line chat does not need an

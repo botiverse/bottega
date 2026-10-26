@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { AGENT } from "@bottega/app-chat/index.ts";
 import { append, conversation } from "@bottega/app-chat/log.ts";
-import { renderWorkspace } from "@bottega/core/render.ts";
+import { estimateTokens, renderWindow, renderWorkspace } from "@bottega/core/render.ts";
 import { personSays } from "@bottega/core/roles.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
 import { act, fixture, windowOf } from "./testing.ts";
@@ -101,7 +101,7 @@ describe("the conversation store", () => {
 	});
 });
 
-describe("the opening message", () => {
+describe("what the conversation keeps pinned", () => {
 	const RULE = "One ground rule for the whole day: don't modify anything under tests/.";
 	const chatOf = (ws: Workspace) => {
 		const screen = renderWorkspace(ws);
@@ -109,45 +109,79 @@ describe("the opening message", () => {
 		const next = screen.indexOf("\n─── ", start + 1);
 		return screen.slice(start, next === -1 ? undefined : next);
 	};
-
-	test("stays in sight once the conversation outgrows the window", async () => {
-		const { ws } = await fixture({ apps: APPS, budget: 2_000 });
-		personSays(ws, `Good morning! ${RULE} First, run the tests.`, 1);
+	const busyDay = async (ws: Workspace) => {
 		for (let n = 0; n < 30; n += 1) {
 			if (n % 2) personSays(ws, `request ${n}: ${"please do this and that ".repeat(4)}`, n + 2);
 			else await act(ws, "chat_post", { text: `done with ${n}: ${"it went fine and here is how ".repeat(4)}` });
 		}
-		const chat = chatOf(ws);
-		assert.match(chat, /line\(s\) above/, "the test needs a conversation the window cannot hold");
-		assert.match(chat, /the conversation began: \[1\] \d\d:\d\d user: Good morning! One ground rule/);
-		assert.equal(chat.split(RULE).length - 1, 1, chat);
-	});
+	};
 
-	test("is shown where it is, once, while the conversation fits", async () => {
+	test("while the conversation fits, the opening message is read where it was said, once", async () => {
 		const { ws } = await fixture({ apps: APPS, budget: 8_000 });
 		personSays(ws, `Good morning! ${RULE}`, 1);
 		await act(ws, "chat_post", { text: "understood" });
 		const chat = chatOf(ws);
-		assert.doesNotMatch(chat, /the conversation began/);
+		assert.doesNotMatch(chat, /^pinned · /m);
+		assert.match(chat, /^\[1\] \d\d:\d\d user: Good morning! One ground rule/m);
 		assert.equal(chat.split(RULE).length - 1, 1, chat);
 	});
 
-	test("outlives the page of messages the window holds", async () => {
+	test("it stays in sight once the conversation outgrows the window", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 1_000 });
+		personSays(ws, `Good morning! ${RULE} First, run the tests.`, 1);
+		await busyDay(ws);
+		const chat = chatOf(ws);
+		assert.match(chat, /line\(s\) above/, "the test needs a conversation the window cannot hold");
+		assert.match(chat, /pinned · \d\d:\d\d user: Good morning! One ground rule/);
+	});
+
+	test("it outlives the page of messages the window holds", async () => {
 		const { ws } = await fixture({ apps: APPS, budget: 2_000 });
 		personSays(ws, `Good morning! ${RULE}`, 1);
 		for (let n = 0; n < 60; n += 1) await act(ws, "chat_post", { text: `note ${n}` });
 		const chat = chatOf(ws);
-		assert.match(chat, /the conversation began: \d\d:\d\d user: Good morning! One ground rule/);
+		assert.match(chat, /pinned · \d\d:\d\d user: Good morning! One ground rule/);
 		assert.match(chat, /⋯ earlier messages before \[1\]/);
 	});
 
-	test("a long one is cut to a third of the window, and says how to reach the rest", async () => {
+	test("it is drawn when the window stands down, and paid for before the screen is divided", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 3_000 });
+		personSays(ws, `Good morning! ${RULE}`, 1);
+		await busyDay(ws);
+		await busyDay(ws);
+		const chat = windowOf(ws, "chat");
+		chat.collapsed = true;
+		assert.match(chatOf(ws), /pinned · .*One ground rule[\s\S]*no room to show it/);
+		chat.collapsed = false;
+		ws.allocateBudgets();
+		const drawn = renderWindow(ws, chat);
+		const pins = drawn.slice(
+			1,
+			drawn.findIndex((line) => /^(⋯ earlier|\[\d+\]|── \d|⋮)/.test(line)),
+		);
+		const divided = ws.windows.reduce((sum, win) => sum + win.budget, 0);
+		assert.ok(pins.length > 1, drawn.join("\n"));
+		assert.ok(divided <= ws.data.viewport.budget - estimateTokens(pins.join("\n")), `${divided}`);
+	});
+
+	test("a long one is cut, and says how to reach the rest", async () => {
 		const { ws } = await fixture({ apps: APPS, budget: 2_000 });
-		personSays(ws, `${RULE}\n${Array.from({ length: 200 }, (_, n) => `detail line ${n}`).join("\n")}`, 1);
-		for (let n = 0; n < 20; n += 1) await act(ws, "chat_post", { text: `progress ${n} ${"x".repeat(80)}` });
+		personSays(ws, `${RULE}\n${Array.from({ length: 400 }, (_, n) => `detail line ${n}`).join("\n")}`, 1);
+		await busyDay(ws);
 		const chat = chatOf(ws);
-		assert.match(chat, /the conversation began: \[1\] \d\d:\d\d user: One ground rule/);
+		assert.match(chat, /pinned · \d\d:\d\d user: One ground rule/);
 		assert.match(chat, /⋯ cut — `chat_find` reaches the rest/);
-		assert.match(chat, /progress 19/);
+		assert.doesNotMatch(chat, /detail line 399/);
+	});
+
+	test("every line the person wrote stays, and the agent's own scroll", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 1_000 });
+		personSays(ws, `Good morning! ${RULE}`, 1);
+		await busyDay(ws);
+		const chat = chatOf(ws);
+		for (const n of [1, 3]) assert.match(chat, new RegExp(`pinned · \\d\\d:\\d\\d user: request ${n}:`));
+		assert.match(chat, /^\[31\] \d\d:\d\d user: request 29:/m, "the newest request is read where it was said");
+		assert.equal(chat.split("request 29:").length - 1, 1, "and only there");
+		assert.doesNotMatch(chat, /done with 0:/, "the agent's first reply has scrolled off");
 	});
 });

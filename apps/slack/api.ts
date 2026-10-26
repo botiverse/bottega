@@ -50,7 +50,8 @@ const config = Type.Object({
 	token: Type.String({
 		title: "Bot token",
 		secret: true,
-		description: "xoxb-…, from the app's OAuth page; needs channels:read, channels:history, chat:write, users:read.",
+		description:
+			"xoxb-…, from the app's OAuth page; needs channels:read, channels:history, chat:write, users:read; pins:read to see pinned messages.",
 	}),
 	baseUrl: Type.Optional(
 		Type.String({
@@ -210,9 +211,13 @@ function readChannels(stdout: string, base: string): Channel[] {
 }
 
 function readMessages(stdout: string, what: string, base: string): Message[] {
-	const json = body(stdout, what, base);
+	return toMessages(body(stdout, what, base).messages ?? []);
+}
+
+/** Slack's message objects as `Message`s, oldest first: what `history`, `replies` and `pins.list` all carry. */
+function toMessages(raws: any[]): Message[] {
 	const messages: Message[] = [];
-	for (const raw of json.messages ?? []) {
+	for (const raw of raws) {
 		// Joins, leaves, pins and channel renames are `message` too, with a
 		// `subtype`. They are noise in a window that costs tokens.
 		if (raw.subtype && raw.subtype !== "bot_message" && raw.subtype !== "thread_broadcast") continue;
@@ -299,6 +304,16 @@ export const slackBackend: Backend<typeof config> = {
 
 	async join({ config: settings }, channel) {
 		body(await call(send(settings, "conversations.join", { channel })), "conversations.join", api(settings));
+	},
+
+	/** The channel's pinned messages (`pins:read`); pinned files and the rest are not messages. */
+	async pins({ config: settings }, channel) {
+		const json = body(await call(get(settings, "pins.list", { channel })), "pins.list", api(settings));
+		return toMessages(
+			(json.items ?? [])
+				.filter((item: any) => item.type === "message" && item.message)
+				.map((item: any) => item.message),
+		);
 	},
 
 	async users({ config: settings }) {

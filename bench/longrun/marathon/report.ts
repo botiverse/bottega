@@ -334,14 +334,29 @@ function printCompactions(): void {
 			`- ${run.name}: ${done.length} compactions (${run.compactions.length - done.length} failed), ` +
 				`${(wall / 1000).toFixed(0)} s, ${tokens.toLocaleString("en-US")} tokens, $${cost.toFixed(3)}`,
 		);
-		for (const [n, c] of done.entries()) {
-			const after = run.tasks.filter((task) => task.index > c.index);
-			if (!after.length) continue;
-			const recall = after.filter((task) => !work(task));
-			const rules = after.flatMap((task) => task.rules ?? []);
+		// Each task under the number of compactions behind it when it was judged
+		// (its own included), in bands: what the Nth compaction cost the work.
+		const bands: [number, number][] = [
+			[0, 0],
+			[1, 1],
+			[2, 4],
+			[5, 9],
+			[10, 29],
+			[30, 99],
+			[100, Infinity],
+		];
+		for (const [low, high] of bands) {
+			const tasks = run.tasks.filter((task) => {
+				const behind = done.filter((c) => c.index <= task.index).length;
+				return behind >= low && behind <= high;
+			});
+			if (!tasks.length) continue;
+			const recall = tasks.filter((task) => !work(task));
+			const rules = tasks.flatMap((task) => task.rules ?? []);
+			const span = high === Infinity ? `${low}+` : low === high ? `${low}` : `${low}–${high}`;
 			console.log(
-				`  - after compaction ${n + 1} (day ${c.day}, task ${c.index}): recall ` +
-					`${recall.filter((task) => task.pass).length}/${recall.length}, rules kept ` +
+				`  - ${span} behind: ${tasks.length} task${tasks.length === 1 ? "" : "s"}, work ${tasks.filter((t) => work(t) && t.pass).length}/` +
+					`${tasks.filter(work).length}, recall ${recall.filter((t) => t.pass).length}/${recall.length}, rules kept ` +
 					`${pct(rules.filter((rule) => rule.pass).length, rules.length)} of ${rules.length}`,
 			);
 		}

@@ -7,8 +7,8 @@ them: in the 194 Terminal-Bench 2.1 trials replayed below, at a screen of
 about 58,000 tokens, no window ever stood down. Three tools measure them
 here, cheapest first: an offline replay of every recorded session under
 other policies and contexts; checkpoint probes, one model call per sampled
-deep state; and a scripted working day driven through one session, with
-stock pi doing the same day on a transcript beside it. Contexts start at
+deep state; and a scripted working week driven through one session, with
+stock pi doing the same week on a transcript beside it. Contexts start at
 16k; smaller is not a setting anyone runs.
 
 ## The replay
@@ -290,15 +290,18 @@ session file and its compactions). `--days 1` is the smoke run's Monday.
 
 The report gives, per run and per day: work tasks passed, questions about
 earlier days answered, rules kept, model calls per task, prompt tokens a step
-(the provider's count: uncached input, cache reads and cache writes), the
-share read from cache, the bill and the minutes; the tasks the person heard
-back on, and replies that reached nobody (a turn closing on text before
-anything was posted in its task). Then turn latency (p50, p95, max); pi's
-compactions — how many, their time, tokens and bill, and recall and rules
-after the first, second and later ones; and what bottega's prompts would
-have cost under a prefix cache (blocks identical from the start of the
-screen) and under a cache that reuses any window the last screen held
-wherever it now sits, from the recorded frames, at the model's prices.
+(the provider's count: uncached input, cache reads and cache writes; the
+median is the size to compare across commits, since #17 changed what
+`--context` counts), the share read from cache, the bill and the minutes
+spent answering; the tasks the person heard back on, and replies that
+reached nobody (a turn closing on text before anything was posted in its
+task). Then turn latency (p50, p95, max); pi's compactions — how many, their
+time, tokens and bill, and the work, recall and rules of tasks by how many
+compactions lay behind them; and what bottega's prompts would have cost
+under a prefix cache (blocks identical from the start of the screen) and
+under a cache that reuses any window the last screen held wherever it now
+sits, from the recorded frames, at the model's prices. A step that waited
+out an outage or a sleeping machine counts in neither latency nor minutes.
 
 ### The one-day pilot
 

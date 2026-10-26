@@ -46,8 +46,9 @@ question the budgets, stand-downs and window controls exist for, and the one
 short tasks never ask. An offline replay of every recorded session under
 other policies and contexts, scored against what each next step used;
 checkpoint probes that ask a model for its next step on those screens; and a
-scripted working day driven through one session, with dependencies across
-tasks, an interruption, a rule stated once and questions about the morning —
+scripted working week driven through one session — tasks that lean on
+earlier days' facts, rules and decisions, an interruption a day, questions
+about earlier days, and a person who hears only what goes through the chat —
 through bottega and, beside it, through stock pi on a transcript.
 
 ## tokens

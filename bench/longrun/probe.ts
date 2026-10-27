@@ -148,8 +148,9 @@ const models = allModels();
 async function ask(prompt: string, apps: string[]): Promise<Pick<Answer, "calls" | "text" | "error" | "usage">> {
 	const model = models.getModel(values.provider, values.model);
 	if (!model) throw new Error(`no model ${values.provider}/${values.model}`);
+	// One painted screen and nothing else is the fresh screen, and its system prompt says so.
 	const context: Context = {
-		systemPrompt: systemPrompt(apps),
+		systemPrompt: systemPrompt(apps, undefined, ["fresh-screen"]),
 		messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
 		tools: toolsFor(apps),
 	};

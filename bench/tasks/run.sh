@@ -3,7 +3,7 @@
 #
 #   bench/tasks/run.sh <provider> <model> [steps] [tag] [flags]
 #
-# `flags` is passed to `bottega solve` as is — `"--feature incremental-context"`,
+# `flags` is passed to `bottega solve` as is — `"--feature fresh-screen"`,
 # `"--context 32000"` — so an arm of a comparison is one word on this line.
 #
 # Each task gets a fresh sandbox and a fresh workspace, so runs are independent.

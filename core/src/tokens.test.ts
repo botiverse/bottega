@@ -164,6 +164,8 @@ describe("a step", () => {
 
 	test("teaches the count what the provider counted, cache writes included", async () => {
 		const ws = await workspace();
+		// The chrome is learned from a screen sent as the one message.
+		ws.data.config.features = ["fresh-screen"];
 		ws.data.tokens = startCount("acme/model", ESTIMATED);
 		const overhead = overheadTokens([]);
 		// Claude's way of reporting a prompt: the fixed part read from the cache,

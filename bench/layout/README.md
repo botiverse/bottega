@@ -19,10 +19,11 @@ Two things, both in core:
   the one user message every step, cut where its cache breakpoints go; `incremental`
   sends it whole once, then each step one message with only the windows
   that changed, after the model's own answer and its tools' results, which
-  are kept — until what is kept reaches the screen budget, when the screen
-  goes whole again and the transcript is dropped. Nothing is summarized. It
-  is the `incremental-context` feature; the system prompt's context section
-  says which it is.
+  are kept — until the person speaks or what is kept reaches the screen
+  budget, when the screen goes whole again and the transcript is dropped.
+  Nothing is summarized. `incremental` is the default and `fresh` the
+  `fresh-screen` feature; the system prompt's context section says which it
+  is.
 
 ## The replay
 

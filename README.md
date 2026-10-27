@@ -11,10 +11,13 @@ apps that both of you can see and both of you can use.
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 The agent's world is the state of its apps: the files it has open, the
-commands it has run, the conversation, its notes, its plan, its journal. On
-every turn the model is shown one screen — a window onto each of those,
-rendered fresh against a token budget — and nothing else. There is no
-transcript to grow, truncate or compact.
+commands it has run, the conversation, its notes, its plan, its journal. Each
+turn starts on one screen — a window onto each of those, rendered fresh
+against a token budget. Within the turn the model keeps its own answers and
+what they returned, and each step adds only the windows that changed; when
+the person speaks again, or what is kept would pass the budget, the screen is
+drawn whole and the rest dropped. There is no transcript to grow, truncate or
+compact.
 
 ![the bottega desktop: a conversation on the left, the agent's windows on the right, in the order they are painted into the prompt](docs/desktop.png)
 

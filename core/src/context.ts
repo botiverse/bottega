@@ -11,13 +11,14 @@
  * - **incremental** sends the screen whole once, then keeps the transcript
  *   the way a conventional agent loop does — the model's answer, its tools'
  *   results — and each step adds one user message carrying only the windows
- *   whose block changed. When what is kept reaches the screen budget, the
- *   screen is sent whole again and the transcript before it dropped. Nothing
- *   is summarized: the screen *is* the summary, and it is always current.
+ *   whose block changed. When the person has said something, or what is kept
+ *   reaches the screen budget, the screen is sent whole again and the
+ *   transcript before it dropped. Nothing is summarized: the screen *is* the
+ *   summary, and it is always current.
  *
  * `step.ts` asks the strategy twice per step, before the model and after; the
- * runtimes send what it returns and never look inside. Which strategy a
- * workspace runs is the `incremental-context` feature (`features.ts`).
+ * runtimes send what it returns and never look inside. A workspace runs the
+ * incremental one unless it turned on `fresh-screen` (`features.ts`).
  */
 
 import { createHash } from "node:crypto";
@@ -86,7 +87,7 @@ export interface ContextStrategy {
 
 /** The strategy a workspace runs. */
 export function contextOf(ws: Workspace): ContextStrategy {
-	return hasFeature(ws.data.config.features, "incremental-context") ? incremental : fresh;
+	return hasFeature(ws.data.config.features, "fresh-screen") ? fresh : incremental;
 }
 
 function user(content: string | Block[]): Message {
@@ -231,12 +232,13 @@ export interface KeptContext {
 }
 
 /**
- * Whether the person has said something since the screen last went whole,
- * with `checkpoint-turn` on: a turn then starts on a whole screen, and its
- * transcript holds that turn alone.
+ * Whether the person has said something since the screen last went whole: a
+ * turn then starts on a whole screen, and its transcript holds that turn
+ * alone — reasoning kept within a turn and dropped across turns, as open
+ * models are trained to see it.
  */
 function repaintsAtMessage(ws: Workspace, paintedAt: number | undefined): boolean {
-	if (paintedAt === undefined || !hasFeature(ws.data.config.features, "checkpoint-turn")) return false;
+	if (paintedAt === undefined) return false;
 	const said =
 		transcript(ws)
 			.filter((turn) => turn.who === "user")
@@ -247,11 +249,11 @@ function repaintsAtMessage(ws: Workspace, paintedAt: number | undefined): boolea
 /**
  * The screen once, then only what moved on it.
  *
- * Three things bring the whole screen back: nothing kept yet; the kept
- * transcript, plus this step's changes, would exceed the screen budget — the
- * one bound a `--context` setting puts on a request, honoured in either mode;
- * or the apps block changed, which the fresh screen repaints on line one too.
- * With `checkpoint-turn`, a fourth: the person said something since.
+ * Four things bring the whole screen back: nothing kept yet; the person said
+ * something since; the kept transcript, plus this step's changes, would
+ * exceed the screen budget — the one bound a `--context` setting puts on a
+ * request, honoured in either mode; or the apps block changed, which the
+ * fresh screen repaints on line one too.
  * A closed window is named as closed, since its absence from a delta would
  * look like stillness. A window that is itself the transcript (the journal)
  * goes only with the whole screen.

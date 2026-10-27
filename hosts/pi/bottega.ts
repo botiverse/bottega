@@ -28,6 +28,7 @@ import { join } from "node:path";
 import { DEFAULT_APPS } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace, personActs, toolsFor } from "@bottega/core/actions.ts";
 import { type Action, getApp, missingConfig } from "@bottega/core/app.ts";
+import type { Feature } from "@bottega/core/features.ts";
 import { overheadTokens, systemPrompt } from "@bottega/core/prompt.ts";
 import { resultFile, summarize, traceMeta, writeResult } from "@bottega/core/record.ts";
 import { renderWorkspace } from "@bottega/core/render.ts";
@@ -60,6 +61,14 @@ await installApps();
 
 /** The provider name a workspace carries when pi asks the model. */
 const PROVIDER = "pi";
+
+/**
+ * A fresh screen every step. Core's default, the screen kept as a transcript
+ * within a turn, was measured in bottega's own loop and never under pi's,
+ * whose loop owns the turn; until it is, this runtime keeps what it was
+ * measured with.
+ */
+const FEATURES: Feature[] = ["fresh-screen"];
 
 /**
  * The apps a session gets: every standard one, and Slack when it is configured
@@ -138,6 +147,8 @@ async function openWorkspace(ctx: ExtensionContext): Promise<Workspace> {
 		// budget follows it.
 		ws.data.config.model = ctx.model?.id ?? ws.data.config.model;
 		ws.data.config.contextBudget = contextAsked() ?? ctx.model?.contextWindow ?? DEFAULT_CONTEXT_BUDGET;
+		// A session kept before the default changed carries no features, which now means the other context.
+		ws.data.config.features = FEATURES;
 		countTokens(ctx, ws);
 		ws.data.viewport.budget = screenFor(ctx, ws);
 		return ws;
@@ -150,6 +161,7 @@ async function openWorkspace(ctx: ExtensionContext): Promise<Workspace> {
 		order: "stable",
 		contextBudget: contextAsked() ?? ctx.model?.contextWindow ?? DEFAULT_CONTEXT_BUDGET,
 		instructions: null,
+		features: FEATURES,
 	};
 	// Sized once it is counting, which takes a workspace to count in.
 	const ws = await bootstrapWorkspace(name, config, { store: store(), cwd: ctx.cwd });

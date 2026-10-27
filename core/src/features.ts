@@ -8,28 +8,20 @@
  */
 
 export const FEATURES = {
-	"incremental-context": {
-		title: "Incremental context",
+	"fresh-screen": {
+		title: "Fresh screen every step",
 		description:
-			"The screen is sent whole once, then each step sends only the windows that changed, after the " +
-			"model's own answer and its tools' results, which are kept — the usual transcript, without " +
-			"summaries. When what is kept reaches the screen budget the screen is sent whole again and the " +
-			"transcript before it dropped. Measured in bench/layout (2026-09-13): on the task set with " +
-			"deepseek-v4.1-flash, the same 8/10 for 41–50% less per run; on the turn benchmark 74% against 75% " +
-			"over three models, deepseek +9 points, qwen −11; offline over 933 recorded steps it costs more " +
-			"than the fresh screen unless the journal stays out of the deltas, which it does.",
-	},
-	"checkpoint-turn": {
-		title: "Repaint at each message",
-		description:
-			"With the incremental context, the screen is also sent whole when the person has said something " +
-			"since it last was, so each turn starts on a whole screen with only its own transcript behind it: " +
-			"reasoning kept within a turn and dropped across turns, as open models are trained to see it. " +
-			"Measured on the marathon's IM Monday (2026-10-26, 18 tasks a day, against fresh screens): " +
-			"qwen3.8-27b $0.136 → $0.084 a day at 16k (n=3) and $0.167 → $0.089 at 32k (n=2), its reasoning " +
-			"per step 656 → 283 and 864 → 206; deepseek-v4.1-flash −10% at 16k (within noise) and " +
-			"$0.045 → $0.031 at 32k. Tasks 1–2 in 54 lower, inside the spread; rules and recall held. " +
-			"Not yet measured on Claude, on Terminal-Bench or over the week.",
+			"Every step is shown the whole screen and nothing else: the model's earlier answers and its tools' " +
+			"results are gone, and what survives is what the windows hold. Without it, a turn starts on the " +
+			"whole screen, then each step sends only the windows that changed, after the model's own answers " +
+			"and its tools' results, which are kept until the person speaks or they would pass the screen " +
+			"budget; the screen then goes whole again. Nothing is summarized. That became the default on " +
+			"deepseek-v4.1-flash's measurements against this switch (2026-10-27): Terminal-Bench 2.1, ten tasks " +
+			"twice, 17 against 16 passed for $0.311 against $0.606, its output per step 3,070 tokens against " +
+			"8,496; the marathon's working week at --context 43700, two runs a side, 128 against 127 of 130 " +
+			"tasks, 602 against 601 of 604 standing-rule checks, $0.918 against $0.948. On the IM Monday: " +
+			"qwen3.8-27b $0.084 against $0.136 a day at 16k (n=3), Claude Haiku 5.5 $0.055 against $0.077 " +
+			"(n=2), rules held and tasks within the spread.",
 	},
 	"turn-procedure": {
 		title: "Turn procedure",

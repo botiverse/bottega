@@ -36,9 +36,10 @@ over the context fell from 39.3% to 0.2% and the calls a day rose from 109 to
 day took 105 calls and the same dollars, with no step over the context.
 
 Before either of those, a 32k session got about 18k: a quarter of the context
-was held back for the model's reply. With no transcript that is space kept against an accumulation
-that cannot happen — the reply is thrown away at the end of the turn and never
-enters another prompt. What the answer costs is room inside the *model's*
+was held back for the model's reply. That is space kept against an
+accumulation the screen does not allow: a reply stays in later prompts only
+while it fits the screen budget, and goes when the screen is drawn whole
+again. What the answer costs is room inside the *model's*
 window, so it is subtracted there: the screen is the smaller of the two bounds,
 and the second binds only when the policy approaches what the model can hold.
 

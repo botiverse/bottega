@@ -502,7 +502,7 @@ test("the screen is the context in the tokens pi's model counts, and each turn's
 	process.env.BOTTEGA_CONTEXT = "32000";
 	try {
 		await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
-		const overhead = overheadTokens(DEFAULT_APPS);
+		const overhead = overheadTokens(DEFAULT_APPS, null, ["fresh-screen"]);
 		const claude = familyRatios("openrouter/anthropic/claude-haiku-5.5");
 		const first = budget();
 		assert.ok(Math.abs(counted(claude, overhead, first) - 32_000) <= 2, `a 32k context bought a ${first}-token screen`);

@@ -18,7 +18,7 @@ copy before use.
 ```sh
 bash run.sh openrouter anthropic/claude-opus-5                 # every task, once
 bash run.sh openrouter deepseek/deepseek-v4.1-flash 24 arm-a   # a step cap and a tag for the run
-bash run.sh openrouter deepseek/deepseek-v4.1-flash 24 arm-b "--feature incremental-context"
+bash run.sh openrouter deepseek/deepseek-v4.1-flash 24 arm-b "--feature fresh-screen"
 ```
 
 The fifth argument is passed to `bottega solve` as is, so an arm of a comparison

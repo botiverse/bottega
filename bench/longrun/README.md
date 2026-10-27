@@ -276,7 +276,7 @@ judged on what was posted.
 bench/longrun/marathon/gate.sh <linux-node-dir> --smoke                     # Monday on bottega and pi: a few cents
 bench/longrun/marathon/gate.sh <linux-node-dir> --context 16000 --runs 2    # the week on both, twice
 bench/longrun/marathon/run.sh week-16k <linux-node-dir> --context 16000     # one harness (--pi for pi), in a container
-bench/longrun/marathon/run.sh c2-32k <linux-node-dir> --features incremental-context  # an arm with bottega features on
+bench/longrun/marathon/run.sh c0-32k <linux-node-dir> --features fresh-screen  # an arm with a bottega feature on
 node bench/longrun/marathon/report.ts bench/longrun/.runs/<run>…            # per-day aging; --tasks for every task
 node bench/longrun/marathon/run.ts --provider faux --out /tmp/m --tasks 3   # the plumbing, offline
 ```

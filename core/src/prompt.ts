@@ -146,7 +146,7 @@ ${yourTurn(talk ? speak : null, features)}`;
  * described as what it then is: painted once, then patched.
  */
 function contextSection(features: readonly string[] | undefined): string {
-	if (hasFeature(features, "incremental-context")) {
+	if (!hasFeature(features, "fresh-screen")) {
 		return `You are shown your windows whole, then on each step only the windows that
 changed since, with the rest standing as last shown; your earlier messages and
 tool results stay in your context until the screen is shown whole again, and

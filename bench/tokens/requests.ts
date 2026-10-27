@@ -38,10 +38,12 @@ const last = (path: string) => readFileSync(path, "utf8").trim().split("\n").at(
 
 for (const dir of process.argv.slice(2).flatMap((root) => sessions(root))) {
 	const config = JSON.parse(readFileSync(join(dir, "workspace.json"), "utf8")).config as WorkspaceConfig;
-	// An incremental context sends more than the last screen.
-	if (config.provider === "faux" || config.features?.length) continue;
+	if (config.provider === "faux") continue;
 	const usage = JSON.parse(last(join(dir, "usage.jsonl")));
 	const frame = JSON.parse(last(join(dir, "frames.jsonl"))) as Frame;
+	// An incremental context sends more than the last screen. Its frames say so; a
+	// session's features do not, since what a session without any runs changed.
+	if (frame.context?.mode === "incremental") continue;
 	const screen = readFileSync(join(dir, "last-prompt.txt"), "utf8");
 	const system = systemPrompt(config.apps, config.instructions ?? undefined, config.features);
 	// Within a sentence of the prompt that was sent: close enough for a ratio, not for a byte count.

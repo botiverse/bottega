@@ -1,4 +1,4 @@
-/** The dogfood host, end to end on the offline provider: the person says, the agent answers, the host idles, wakes and stops.
+/** The dogfood host, end to end on the offline provider: tasks in, answers out, idle, woken, judged, stopped.
  *
  *     node --test dogfood/host.test.ts
  *
@@ -14,20 +14,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { notify } from "@bottega/core/inbox.ts";
-import { post, readNew, status, waitIdle } from "./df.ts";
+import { events, nextTask, post, readNew, status, waitIdle } from "./df.ts";
 
 const roots: string[] = [];
 after(() => {
 	for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-/** A host on the offline provider, in a fresh state folder. */
-function host(extra: string[] = []): { state: string; child: ChildProcess; exited: Promise<number | null> } {
-	const root = mkdtempSync(join(tmpdir(), "dogfood-"));
-	roots.push(root);
+/** A host on the offline provider, in a fresh state folder or the one a host before it used. */
+function host(
+	extra: string[] = [],
+	again?: string,
+): { root: string; state: string; child: ChildProcess; alive: () => boolean; exited: Promise<number | null> } {
+	const root = again ?? mkdtempSync(join(tmpdir(), "dogfood-"));
 	const state = join(root, "state");
-	mkdirSync(join(state, "home"), { recursive: true });
-	mkdirSync(join(root, "project"));
+	if (!again) {
+		roots.push(root);
+		mkdirSync(join(state, "home"), { recursive: true });
+		mkdirSync(join(root, "project"));
+	}
 	const child = spawn(
 		process.execPath,
 		[
@@ -38,12 +43,20 @@ function host(extra: string[] = []): { state: string; child: ChildProcess; exite
 			join(root, "project"),
 			"--provider",
 			"faux",
+			"--model",
+			"faux",
 			...extra,
 		],
 		{ env: { ...process.env, BOTTEGA_HOME: join(state, "home") }, stdio: ["ignore", "ignore", "pipe"] },
 	);
-	const exited = new Promise<number | null>((done) => child.on("exit", (code) => done(code)));
-	return { state, child, exited };
+	let alive = true;
+	const exited = new Promise<number | null>((done) =>
+		child.on("exit", (code) => {
+			alive = false;
+			done(code);
+		}),
+	);
+	return { root, state, child, alive: () => alive, exited };
 }
 
 /** One scripted turn: say this to the person, then wait. */
@@ -60,29 +73,35 @@ const up = async (state: string) => {
 	assert.ok(status(state), "the host wrote its status");
 };
 
-test("the person says, the agent answers, the host idles, is woken twice and stops", async () => {
-	const { state, child, exited } = host();
-	let alive = true;
-	child.on("exit", () => {
-		alive = false;
-	});
+const agentSaid = (state: string) => readNew(state).filter((line) => line.startsWith("agent"));
+
+test("tasks in, answers out; idle, woken by the person and by the inbox; judged; stopped", async () => {
+	const { state, alive, exited } = host();
 	await up(state);
 
-	post(state, { say: "hello", script: [reply("hello back")] });
-	let s = await waitIdle(state, 30, () => alive);
+	assert.equal(nextTask(state), "T1");
+	post(state, { say: "hello", task: "T1", round: 0, sentAt: Date.now(), script: [reply("hello back")] });
+	let s = await waitIdle(state, 30, alive);
 	assert.equal(s?.state, "idle");
-	assert.deepEqual(
-		readNew(state).filter((line) => line.startsWith("agent")),
-		["agent (step 1): hello back"],
-	);
+	assert.deepEqual(agentSaid(state), ["agent [T1] (step 1): hello back"]);
+	post(state, { verdict: { task: "T1", verdict: "accepted" } });
 
-	// Idle, then spoken to again: the loop wakes for the person.
-	post(state, { say: "and again", script: [reply("again back")] });
-	s = await waitIdle(state, 30, () => alive);
-	assert.deepEqual(
-		readNew(state).filter((line) => line.startsWith("agent")),
-		["agent (step 2): again back"],
-	);
+	// Idle, then a second task, sent back once before it is accepted.
+	assert.equal(nextTask(state), "T2");
+	post(state, { say: "do the thing", task: "T2", round: 0, sentAt: Date.now(), script: [reply("done, I think")] });
+	await waitIdle(state, 30, alive);
+	assert.deepEqual(agentSaid(state), ["agent [T2] (step 2): done, I think"]);
+	post(state, {
+		verdict: { task: "T2", verdict: "rework", note: "not quite" },
+		say: "not quite",
+		task: "T2",
+		round: 1,
+		sentAt: Date.now(),
+		script: [reply("fixed")],
+	});
+	await waitIdle(state, 30, alive);
+	assert.deepEqual(agentSaid(state), ["agent [T2] (step 3): fixed"]);
+	post(state, { verdict: { task: "T2", verdict: "accepted" } });
 
 	// Idle, then the world says something: the inbox wakes it without the person.
 	post(state, { script: [reply("saw the build")] });
@@ -90,28 +109,87 @@ test("the person says, the agent answers, the host idles, is woken twice and sto
 	const { root } = JSON.parse(readFileSync(join(state, "session.json"), "utf8")) as { root: string };
 	notify(root, "ci", { subject: "build", line: "build 42 failed", urgency: "wake" });
 	await new Promise((done) => setTimeout(done, 2000));
-	s = await waitIdle(state, 30, () => alive);
-	assert.deepEqual(
-		readNew(state).filter((line) => line.startsWith("agent")),
-		["agent (step 3): saw the build"],
-	);
+	s = await waitIdle(state, 30, alive);
+	assert.ok(agentSaid(state).some((line) => line.endsWith("saw the build")));
+	assert.equal(s?.age, 4);
+	assert.equal(s?.tasks, 2);
 
 	post(state, { stop: true });
 	assert.equal(await exited, 0);
 	assert.equal(status(state)?.state, "stopped");
-	assert.ok(readNew(state).includes("(stopped by the person)"));
+
+	// The one log holds the account: steps against the session's age, rounds, verdicts, the host's life.
+	const log = events(state);
+	const steps = log.filter((event) => event.kind === "step");
+	assert.deepEqual(
+		steps.map((event) => [event.step, event.task]),
+		[
+			[1, "T1"],
+			[2, "T2"],
+			[3, "T2"],
+			[4, "T2"],
+		],
+	);
+	assert.ok(steps.every((event) => typeof event.ms === "number" && typeof event.prompt === "number"));
+	const rounds = log.filter((event) => event.kind === "task_round");
+	assert.deepEqual(
+		rounds.slice(0, 3).map((event) => [event.task, event.round]),
+		[
+			["T1", 0],
+			["T2", 0],
+			["T2", 1],
+		],
+	);
+	assert.ok(rounds.every((event) => event.firstReplyS !== null && event.finalPostS >= event.firstReplyS));
+	assert.deepEqual(
+		log.filter((event) => event.kind === "verdict").map((event) => [event.task, event.verdict]),
+		[
+			["T1", "accepted"],
+			["T2", "rework"],
+			["T2", "accepted"],
+		],
+	);
+	assert.deepEqual(
+		log.filter((event) => ["host_start", "host_exit", "crash"].includes(event.kind)).map((event) => event.kind),
+		["host_start", "host_exit"],
+	);
+});
+
+test("a host that went away without a clean end is a crash, logged when the next one starts", async () => {
+	const first = host();
+	await up(first.state);
+	post(first.state, { say: "hello", task: "T1", round: 0, sentAt: Date.now(), script: [reply("hi")] });
+	await waitIdle(first.state, 30, first.alive);
+	// Killed, as a container is when the machine runs out of memory: no clean end is written.
+	first.child.kill("SIGKILL");
+	await first.exited;
+	const second = host([], first.root);
+	for (let tries = 0; tries < 100; tries += 1) {
+		if (events(second.state).filter((event) => event.kind === "host_start").length === 2) break;
+		await new Promise((done) => setTimeout(done, 100));
+	}
+	const crash = events(second.state).find((event) => event.kind === "crash");
+	assert.equal(crash?.lastState, "idle");
+	assert.equal(crash?.lastStep, 1);
+	// The second host carries the account on: the same session, its age, its task.
+	post(second.state, { say: "still there?", task: "T2", round: 0, sentAt: Date.now(), script: [reply("yes")] });
+	const s = await waitIdle(second.state, 30, second.alive);
+	assert.equal(s?.age, 2);
+	assert.equal(s?.tasks, 2);
+	post(second.state, { stop: true });
+	assert.equal(await second.exited, 0);
 });
 
 test("a cost cap stops the host as the first step past it begins", async () => {
 	const { state, exited } = host(["--cap", "0"]);
 	await up(state);
-	post(state, { say: "hello", script: [reply("never said")] });
+	post(state, { say: "hello", task: "T1", round: 0, sentAt: Date.now(), script: [reply("never said")] });
 	assert.equal(await exited, 0);
 	assert.equal(status(state)?.state, "capped");
 	const said = readNew(state);
 	assert.ok(!said.some((line) => line.includes("never said")), said.join("\n"));
 	assert.ok(
-		said.some((line) => line.includes("cap")),
-		said.join("\n"),
+		events(state).some((event) => event.kind === "capped"),
+		"the cap is on the log",
 	);
 });

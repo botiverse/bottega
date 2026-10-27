@@ -1,28 +1,47 @@
-/** A bottega session that stays up: the desktop's loop, headless, for a person who talks to it through files.
+/** A bottega session that stays up for hours: the desktop's loop, headless, with everything it does on one log.
  *
  *     BOTTEGA_HOME=<state>/home node dogfood/host.ts --state <state> --workdir <project>
  *
  * The loop is the desktop's own (`bottega/src/session.ts`): a line from the
  * person, steps until the agent yields, then idle until the person speaks or
- * the inbox wakes it. What the desktop's window does, files do here, all under
- * `--state`, which is a bind mount the host machine reads:
+ * the inbox wakes it. One session takes task after task, so what it costs can
+ * be read against how old it is. The person speaks through `mail/*.json`
+ * (`df.ts` writes them); everything else goes to `events.jsonl`, one JSON
+ * object a line, append-only, which `df.ts report` reads:
  *
- * - `mail/*.json` — what the person sends: `{ "say": "…" }` or `{ "stop": true }`,
- *   taken in name order and removed once handled. `df.ts` writes them.
- * - `posts.jsonl` — every turn of the conversation and every note the loop makes.
- * - `actions.jsonl` — every action the agent took, as the journal records it.
- * - `status.json` — working or idle, the step, what it is doing, and the cost:
- *   recorded (the catalog's price × the provider's tokens, after every step) and
- *   billed (OpenRouter's own record of each answer, looked up a minute behind).
- * - `session.json` — which workspace this is, so a restarted host reopens it.
+ * - the host: `host_start`, `host_exit`, and `crash` with its cause when the
+ *   last host left without a clean end;
+ * - the person: `say` (a task's id and round, when it was sent), `verdict`,
+ *   `intervene`;
+ * - the conversation: `post`, `note`, `action`;
+ * - the work: `turn_start`, `turn_end`, `task_round` (when the person spoke,
+ *   the first and the last reply, steps), and `step`: the session's age in
+ *   steps, the task, its wall time, prompt tokens, cache read, output, recorded
+ *   cost, the provider's answer id, refused and failed calls;
+ * - trouble: `provider_retry` (and `recovered` once a step completes after
+ *   one), `provider_error` (the loop gave up), `cut`, `empty_answer`,
+ *   `screen_refused`, `hold` (a turn owing a reply held open), `step_cap`,
+ *   `hang` and `hang_end` (working, and no step for `--hang-minutes`), `capped`.
  *
- * The session itself lives under `<state>/home/projects/`, as any bottega
- * session lives under its home. A cost cap stops the host when the recorded
- * cost reaches it: checked as each step begins, so the step that would start
- * past it is cut off as its request goes out.
+ * `status.json` holds the running totals. Billed cost is OpenRouter's own
+ * record of each answer (`billed.jsonl`), looked up behind the run; until a
+ * record arrives the answer counts at the run's billed/recorded ratio, and
+ * that estimate is what the cap stops on, as each step begins.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	closeSync,
+	existsSync,
+	mkdirSync,
+	openSync,
+	readdirSync,
+	readFileSync,
+	readSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Turn } from "@bottega/core/app.ts";
@@ -33,28 +52,38 @@ import { createWorkspace, newWorkspaceConfig } from "bottega/config.ts";
 import { routeThroughEnvProxy } from "bottega/proxy.ts";
 import { type Presenter, Session } from "bottega/session.ts";
 import { readSettings } from "bottega/settings.ts";
-import { answersOf, billed, billsOf } from "../longrun/billed.ts";
+import { billsOf } from "../longrun/billed.ts";
 
 const { values } = parseArgs({
 	options: {
 		state: { type: "string" },
 		workdir: { type: "string", default: "/work/project" },
 		provider: { type: "string", default: "openrouter" },
-		model: { type: "string", default: "anthropic/claude-opus-5.5" },
+		model: { type: "string", default: "deepseek/deepseek-v4.1-flash" },
+		/** OpenRouter's provider, no fallback (`deepinfra/fp8`), or `default` to let it route. */
+		route: { type: "string", default: "default" },
 		// The desktop's new chat: a 64k working desk, reasoning on.
 		thinking: { type: "string", default: "medium" },
 		context: { type: "string", default: "64000" },
 		/** The desktop's standard set, and git: github needs a token and the browser a Chrome, neither of which the box has. */
 		apps: { type: "string", default: "chat,files,editor,terminal,notes,tasks,journal,board,git" },
-		/** Dollars, recorded; the host stops when the session has cost this much. */
-		cap: { type: "string", default: "3" },
+		/** Dollars billed (or estimated, before OpenRouter's record arrives); the host stops there. */
+		cap: { type: "string", default: "1" },
 		/** Steps a turn may take before it has to come back, as the desktop allows. */
 		"max-steps": { type: "string", default: "30" },
+		/**
+		 * Working, and no step finished for this long: a hang. Ten minutes is past
+		 * the loop's own ninety-second watchdog on a silent provider and past a long
+		 * test run, so what it catches is a session that has stopped moving.
+		 */
+		"hang-minutes": { type: "string", default: "10" },
 	},
 });
 
 if (!values.state) {
-	console.error("usage: node host.ts --state <dir> [--workdir <project>] [--model id] [--cap dollars]");
+	console.error(
+		"usage: node host.ts --state <dir> [--workdir <project>] [--model id] [--route provider] [--cap dollars]",
+	);
 	process.exit(2);
 }
 const state = resolve(values.state);
@@ -65,9 +94,72 @@ if (resolve(process.env.BOTTEGA_HOME ?? "") !== join(state, "home")) {
 const mail = join(state, "mail");
 mkdirSync(mail, { recursive: true });
 const cap = Number(values.cap);
+const hangMs = Number(values["hang-minutes"]) * 60_000;
+const route =
+	values.route && values.route !== "default"
+		? values.route.trim().startsWith("{")
+			? (JSON.parse(values.route) as Record<string, unknown>)
+			: { order: [values.route], allow_fallbacks: false }
+		: undefined;
+// bottega's own loop reads it at every step (#36).
+if (route) process.env.BOTTEGA_OPENROUTER_ROUTING = JSON.stringify(route);
 
-const append = (file: string, record: unknown) =>
-	appendFileSync(join(state, file), `${JSON.stringify({ at: Date.now(), ...(record as object) })}\n`);
+const eventsFile = join(state, "events.jsonl");
+type Event = Record<string, unknown> & { kind: string; at: number };
+function log(kind: string, record: Record<string, unknown> = {}): void {
+	appendFileSync(eventsFile, `${JSON.stringify({ at: Date.now(), kind, ...record })}\n`);
+}
+function events(): Event[] {
+	if (!existsSync(eventsFile)) return [];
+	return readFileSync(eventsFile, "utf8")
+		.split("\n")
+		.filter(Boolean)
+		.flatMap((line) => {
+			try {
+				return [JSON.parse(line) as Event];
+			} catch {
+				return [];
+			}
+		});
+}
+
+/** The lines of the host's own log that say why it went away: the last error, or the last words. */
+function causeOfDeath(): string {
+	const file = join(state, "host.log");
+	if (!existsSync(file)) return "no host log";
+	const lines = readFileSync(file, "utf8").split("\n").filter(Boolean).slice(-40);
+	const error = lines.findLastIndex((line) => /error|exception|killed|out of memory|ENO|EPIPE|SIG/i.test(line));
+	return (
+		(error >= 0 ? lines.slice(error, error + 3) : lines.slice(-3)).join(" | ").slice(0, 600) || "the host log is empty"
+	);
+}
+
+// The last host's end, as its status left it: anything but a clean end is a crash.
+const previous = existsSync(join(state, "status.json"))
+	? (JSON.parse(readFileSync(join(state, "status.json"), "utf8")) as { state?: string; age?: number })
+	: undefined;
+if (previous && !["stopped", "capped"].includes(previous.state ?? "")) {
+	log("crash", { lastState: previous.state, lastStep: previous.age, cause: causeOfDeath() });
+}
+
+let session: Session | undefined;
+
+// The loop says its retries out loud; each is a line here, and whether it recovered is the next step's to say.
+let retries = 0;
+const stderr = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+	const line = args.map(String).join(" ");
+	const step = (session?.ws.data.step ?? 0) + 1;
+	if (line.startsWith("! inference failed")) {
+		retries += 1;
+		log("provider_retry", { step, message: line.slice(2, 600) });
+	} else if (line.startsWith("! answer cut at the output limit")) log("cut", { step, message: line.slice(2, 300) });
+	else if (line.startsWith("! an answer with no call and no text"))
+		log("empty_answer", { step, message: line.slice(2, 300) });
+	else if (line.startsWith("! the provider refused the screen"))
+		log("screen_refused", { step, message: line.slice(2, 300) });
+	stderr(...args);
+};
 
 await installApps();
 if (values.provider !== "faux") {
@@ -96,148 +188,377 @@ async function workspace(): Promise<Workspace> {
 		{ contextBudget: 64_000, thinking: "medium" },
 	);
 	const ws = await createWorkspace(Workspace.newSessionId(), config);
-	writeFileSync(file, `${JSON.stringify({ id: ws.name, root: ws.root, workdir, model: config.model, cap })}\n`);
+	writeFileSync(file, `${JSON.stringify({ id: ws.name, root: ws.root, workdir, model: config.model })}\n`);
 	return ws;
 }
 
 const ws = await workspace();
-
-const status = {
-	state: "idle" as "idle" | "working" | "stopped" | "capped" | "error",
-	step: ws.data.step,
-	doing: "",
-	model: ws.data.config.model,
-	recorded: 0,
-	billed: null as null | { dollars: number; answers: number; of: number; providers: Record<string, number> },
-	billedNote: "",
-	cap,
-	session: ws.root,
+const started = Date.now();
+log("host_start", {
 	pid: process.pid,
-	updated: 0,
-};
+	model: ws.data.config.model,
+	route: route ?? "default",
+	cap,
+	step: ws.data.step,
+});
 
-function recorded(): number {
-	return session.ws.totalUsage()?.cost.total ?? 0;
+/* -- the running account, rebuilt from the log so a restarted host carries on -------------------- */
+
+interface StepRow {
+	step: number;
+	task?: string;
+	recorded: number;
+	id?: string;
+	prompt: number;
+	cacheRead: number;
+	output: number;
+}
+const past = events();
+const totals = {
+	firstStart: (past.find((event) => event.kind === "host_start")?.at as number | undefined) ?? started,
+	steps: past.filter((event) => event.kind === "step") as unknown as StepRow[],
+	workingMs: past.filter((event) => event.kind === "turn_end").reduce((sum, event) => sum + Number(event.ms ?? 0), 0),
+	tasks: new Set(past.filter((event) => event.kind === "say").map((event) => String(event.task))),
+	bills: new Map<string, number>(),
+};
+let task = [...past].reverse().find((event) => event.kind === "say") as unknown as
+	| { task: string; round: number; sentAt: number }
+	| undefined;
+
+/** The ratio OpenRouter has billed against what was recorded, once it has billed a few answers; until then a guess by model. */
+function ratio(): number {
+	let billed = 0;
+	let recorded = 0;
+	for (const row of totals.steps) {
+		const bill = row.id ? totals.bills.get(row.id) : undefined;
+		if (bill === undefined) continue;
+		billed += bill;
+		recorded += row.recorded;
+	}
+	if (recorded > 0 && totals.bills.size >= 3) return billed / recorded;
+	return /claude/.test(String(ws.data.config.model)) ? 1 : 4;
 }
 
+/** Billed so far, and what the answers still waiting for their record come to, at the ratio. */
+function billedNow(): { billed: number; pending: number } {
+	// Claude answers through Anthropic's API, which gives no OpenRouter generation id, and bills at list price.
+	if (!totals.steps.some((row) => row.id?.startsWith("gen-"))) {
+		return { billed: totals.steps.reduce((sum, row) => sum + row.recorded, 0), pending: 0 };
+	}
+	let billed = 0;
+	let pendingRecorded = 0;
+	for (const row of totals.steps) {
+		const bill = row.id ? totals.bills.get(row.id) : undefined;
+		if (bill === undefined) pendingRecorded += row.recorded;
+		else billed += bill;
+	}
+	return { billed, pending: pendingRecorded * ratio() };
+}
+
+const status: Record<string, unknown> = { state: "idle" };
+let working = false;
+let turnStarted = 0;
+
 function writeStatus(): void {
-	status.step = session.ws.data.step;
-	status.recorded = recorded();
-	status.updated = Date.now();
+	const now = Date.now();
+	const sum = (pick: (row: StepRow) => number) => totals.steps.reduce((total, row) => total + pick(row), 0);
+	const prompt = sum((row) => row.prompt);
+	const bill = billedNow();
+	Object.assign(status, {
+		age: (session?.ws ?? ws).data.step,
+		tasks: totals.tasks.size,
+		model: ws.data.config.model,
+		route: route ?? "default",
+		upMinutes: Math.round((now - totals.firstStart) / 60_000),
+		workingMinutes: Math.round((totals.workingMs + (working ? now - turnStarted : 0)) / 60_000),
+		prompt,
+		cacheShare: prompt ? sum((row) => row.cacheRead) / prompt : 0,
+		output: sum((row) => row.output),
+		recorded: sum((row) => row.recorded),
+		billed: bill.billed,
+		billedPending: bill.pending,
+		cap,
+		session: (session?.ws ?? ws).root,
+		updated: now,
+	});
 	writeFileSync(join(state, "status.json"), `${JSON.stringify(status, null, "\t")}\n`);
 }
 
-let ending: "stopped" | "capped" | "error" | undefined;
+/* -- the steps, read off the session's frames as they land --------------------------------------- */
 
+let framesOffset = existsSync(ws.framesPath) ? statSync(ws.framesPath).size : 0;
+let lastStepAt = Date.now();
+let refusedThisStep = 0;
+let failedThisStep = 0;
+let lastHeld = JSON.stringify(ws.data.held ?? null);
+let hangOpen = 0;
+let turnSteps = 0;
+let firstReply = 0;
+let lastReply = 0;
+
+/** The frames the loop has written since the last look: one a step. */
+function newFrames(): Record<string, unknown>[] {
+	const path = (session?.ws ?? ws).framesPath;
+	if (!existsSync(path)) return [];
+	const size = statSync(path).size;
+	if (size <= framesOffset) return [];
+	const fd = openSync(path, "r");
+	const buffer = Buffer.alloc(size - framesOffset);
+	readSync(fd, buffer, 0, buffer.length, framesOffset);
+	closeSync(fd);
+	const end = buffer.lastIndexOf(10);
+	if (end < 0) return [];
+	framesOffset += end + 1;
+	return buffer
+		.subarray(0, end)
+		.toString("utf8")
+		.split("\n")
+		.filter(Boolean)
+		.map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+function stepsDone(): void {
+	for (const frame of newFrames()) {
+		const now = Date.now();
+		const usage = (frame.usage ?? {}) as {
+			input?: number;
+			output?: number;
+			cacheRead?: number;
+			cacheWrite?: number;
+			cost?: number;
+		};
+		const prompt = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+		const row: StepRow = {
+			step: Number(frame.step ?? 0),
+			...(task ? { task: task.task } : {}),
+			recorded: usage.cost ?? 0,
+			...(frame.responseId ? { id: String(frame.responseId) } : {}),
+			prompt,
+			cacheRead: usage.cacheRead ?? 0,
+			output: usage.output ?? 0,
+		};
+		totals.steps.push(row);
+		turnSteps += 1;
+		log("step", {
+			...row,
+			...(task ? { round: task.round } : {}),
+			ms: now - lastStepAt,
+			input: usage.input ?? 0,
+			cacheWrite: usage.cacheWrite ?? 0,
+			cacheShare: prompt ? (usage.cacheRead ?? 0) / prompt : 0,
+			refused: refusedThisStep,
+			failed: failedThisStep,
+		});
+		lastStepAt = now;
+		refusedThisStep = 0;
+		failedThisStep = 0;
+		if (retries) {
+			log("recovered", { step: row.step, after: retries });
+			retries = 0;
+		}
+		if (hangOpen) {
+			log("hang_end", { minutes: Math.round((now - hangOpen) / 60_000) });
+			hangOpen = 0;
+		}
+		const held = JSON.stringify((session?.ws ?? ws).data.held ?? null);
+		if (held !== lastHeld && held !== "null") log("hold", { step: row.step, held: JSON.parse(held) });
+		lastHeld = held;
+	}
+}
+
+/* -- the presenter: the desktop's window, as lines on the log ------------------------------------ */
+
+let ending: "stopped" | "capped" | "error" | undefined;
 function end(why: "stopped" | "capped" | "error", note?: string): void {
 	if (ending) return;
 	ending = why;
-	if (note) append("posts.jsonl", { kind: "note", text: note });
-	session.leave();
+	if (note) log("note", { text: note });
+	session?.leave();
 }
 
 const view: Presenter = {
 	turn(turn: Turn) {
-		append("posts.jsonl", { kind: "turn", id: turn.id, who: turn.who, text: turn.text, step: turn.step });
+		log("post", { id: turn.id, who: turn.who, text: turn.text, step: turn.step, ...(task ? { task: task.task } : {}) });
+		if (turn.who === "agent") {
+			firstReply ||= Date.now();
+			lastReply = Date.now();
+		}
 	},
 	note(text) {
-		append("posts.jsonl", { kind: "note", text });
+		log("note", { text });
+		if (/still working after \d+ steps/.test(text)) log("step_cap", { step: session?.ws.data.step });
+		if (/the agent hit an error/.test(text)) {
+			log("provider_error", { step: session?.ws.data.step, message: text.slice(0, 600), recovered: false });
+			retries = 0;
+		}
 	},
 	action(entry) {
-		append("actions.jsonl", { step: entry.step, tool: entry.tool, args: entry.args.slice(0, 2000), note: entry.note });
+		log("action", {
+			step: entry.step,
+			tool: entry.tool,
+			args: entry.args.slice(0, 2000),
+			note: entry.note.slice(0, 2000),
+		});
+		if (entry.note.startsWith("[refused]") || /^\S+ rejected:/.test(entry.note)) refusedThisStep += 1;
+		else if (/^\S+ failed:/.test(entry.note)) failedThisStep += 1;
 	},
 	show(doc) {
 		writeFileSync(join(state, `${doc.kind}.txt`), doc.body);
 	},
 	busy(what) {
+		stepsDone();
+		const now = Date.now();
+		if (what && !working) {
+			working = true;
+			turnStarted = now;
+			turnSteps = 0;
+			lastStepAt = now;
+			log("turn_start", { step: session?.ws.data.step, ...(task ? { task: task.task, round: task.round } : {}) });
+		} else if (!what && working) {
+			working = false;
+			totals.workingMs += now - turnStarted;
+			log("turn_end", {
+				step: session?.ws.data.step,
+				steps: turnSteps,
+				ms: now - turnStarted,
+				...(task ? { task: task.task } : {}),
+			});
+			if (task) {
+				log("task_round", {
+					task: task.task,
+					round: task.round,
+					sentAt: task.sentAt,
+					firstReplyS: firstReply ? (firstReply - task.sentAt) / 1000 : null,
+					finalPostS: lastReply ? (lastReply - task.sentAt) / 1000 : null,
+					steps: turnSteps,
+				});
+			}
+			firstReply = 0;
+			lastReply = 0;
+		}
 		status.state = what ? "working" : "idle";
 		status.doing = what?.text ?? "";
 		writeStatus();
 		// A step is about to ask the model: past the cap, it is cut off as it goes
 		// out. The session's stop is set up after this returns, so leave a tick later.
-		if (what?.text.startsWith("thinking") && recorded() >= cap) {
-			queueMicrotask(() =>
-				end("capped", `(the session has cost $${recorded().toFixed(2)}, at its $${cap.toFixed(2)} cap — host stopped)`),
-			);
+		if (what?.text.startsWith("thinking")) {
+			const bill = billedNow();
+			const spent = bill.billed + bill.pending;
+			if (spent >= cap) {
+				log("capped", { step: session?.ws.data.step, billed: bill.billed, estimated: bill.pending, cap });
+				queueMicrotask(() =>
+					end("capped", `(the session has cost ~$${spent.toFixed(3)} billed, at its $${cap} cap — host stopped)`),
+				);
+			}
 		}
 	},
 };
 
-const session = new Session(ws, view, { maxSteps: Number(values["max-steps"]) });
+session = new Session(ws, view, { maxSteps: Number(values["max-steps"]) });
 writeStatus();
-append("posts.jsonl", { kind: "note", text: `(host up · ${ws.data.config.model} · session ${ws.name} · cap $${cap})` });
 
-/** What the person sent: a line for the agent, or the word to stop. */
+/* -- the mailbox --------------------------------------------------------------------------------- */
+
+interface Letter {
+	say?: string;
+	task?: string;
+	round?: number;
+	sentAt?: number;
+	stop?: boolean;
+	script?: string[];
+	verdict?: { task: string; verdict: string; note?: string };
+	intervene?: string;
+}
+
 function readMail(): void {
 	for (const name of readdirSync(mail).sort()) {
 		if (!name.endsWith(".json")) continue;
 		const path = join(mail, name);
-		let letter: { say?: string; stop?: boolean; script?: string[] };
+		let letter: Letter;
 		try {
 			letter = JSON.parse(readFileSync(path, "utf8"));
 		} catch {
 			continue; // still being written
 		}
 		rmSync(path);
+		if (letter.verdict) log("verdict", letter.verdict);
+		if (letter.intervene) log("intervene", { text: letter.intervene });
 		if (letter.stop) {
 			end("stopped", "(stopped by the person)");
 			return;
 		}
 		// The offline provider's turns, queued before the line that will call for them.
-		for (const turn of letter.script ?? []) session.ws.pushScript(turn);
-		if (letter.say !== undefined) session.submit(letter.say);
+		for (const turn of letter.script ?? []) session?.ws.pushScript(turn);
+		if (letter.say !== undefined) {
+			task = {
+				task: letter.task ?? `T${totals.tasks.size + 1}`,
+				round: letter.round ?? 0,
+				sentAt: letter.sentAt ?? Date.now(),
+			};
+			totals.tasks.add(task.task);
+			log("say", { ...task, text: letter.say, whileWorking: working });
+			session?.submit(letter.say);
+		}
 	}
 }
 
+/* -- clocks: the mailbox, the bills, a hang ------------------------------------------------------ */
+
 const key = values.provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined;
 
-/** OpenRouter's own record of what each answer cost; a record can take half a minute to appear. */
 async function lookUpBills(): Promise<void> {
 	if (!key) return;
+	const answers = totals.steps.flatMap((row) =>
+		row.id?.startsWith("gen-") && !totals.bills.has(row.id) ? [{ id: row.id, recorded: row.recorded }] : [],
+	);
+	if (!answers.length) return;
 	try {
-		const answers = answersOf(session.ws.root);
-		// Claude answers through Anthropic's API, which gives its own message id and
-		// no OpenRouter generation id: nothing to look up, and it bills at list price.
-		if (answers.length && !answers.some((answer) => answer.id?.startsWith("gen-"))) {
-			status.billed = null;
-			status.billedNote = "no OpenRouter generation ids (Anthropic API): billed = recorded at list price";
-			writeStatus();
-			return;
-		}
-		const bills = billed(answers, await billsOf(state, answers, key));
-		status.billed = {
-			dollars: bills.billed,
-			answers: bills.billedAnswers,
-			of: bills.answers,
-			providers: bills.providers,
-		};
+		for (const [id, bill] of await billsOf(state, answers, key)) totals.bills.set(id, bill.cost);
 		writeStatus();
 	} catch {
 		// The next look tries again.
 	}
 }
 
+// What a restarted host already looked up.
+if (existsSync(join(state, "billed.jsonl"))) {
+	for (const line of readFileSync(join(state, "billed.jsonl"), "utf8").split("\n").filter(Boolean)) {
+		const bill = JSON.parse(line) as { id: string; cost: number };
+		totals.bills.set(bill.id, bill.cost);
+	}
+}
+
+function watchHang(): void {
+	if (!working || hangOpen) return;
+	const since = Math.max(lastStepAt, turnStarted);
+	if (Date.now() - since > hangMs) {
+		hangOpen = since;
+		log("hang", {
+			step: session?.ws.data.step,
+			minutes: Math.round((Date.now() - since) / 60_000),
+			doing: status.doing,
+		});
+	}
+}
+
 // `docker stop`, or the machine going down: the same clean end as the person's stop.
 process.on("SIGTERM", () => end("stopped", "(the host was told to stop)"));
 
-const mailbox = setInterval(readMail, 300);
-const bills = setInterval(lookUpBills, 60_000);
+const clocks = [setInterval(readMail, 300), setInterval(lookUpBills, 20_000), setInterval(watchHang, 30_000)];
 readMail();
 
 try {
 	await session.run();
 } catch (error) {
 	ending = "error";
-	append("posts.jsonl", {
-		kind: "note",
-		text: `(host error: ${error instanceof Error ? error.message : String(error)})`,
-	});
+	log("note", { text: `(host error: ${error instanceof Error ? error.message : String(error)})` });
 }
-clearInterval(mailbox);
-clearInterval(bills);
+for (const clock of clocks) clearInterval(clock);
 session.ws.save();
+stepsDone();
 await lookUpBills();
 status.state = ending ?? "stopped";
 status.doing = "";
 writeStatus();
+log("host_exit", { why: status.state, upMinutes: Math.round((Date.now() - started) / 60_000) });
 process.exit(ending === "error" ? 1 : 0);

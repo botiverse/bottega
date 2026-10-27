@@ -21,9 +21,10 @@ command and any model; the check decides, never the agent's word.
 
 ## dogfood
 
-A session that stays up in a container, for a person who works with it from
-this machine: say, read, review its branch, stop. The desktop's loop,
-headless, with a cost cap; how the owner's sessions hand an agent real work.
+One session kept up in a container for hours and given small real tasks one
+after another from this machine: say, read, review its branch, accept or send
+back. One append-only log of its stability, time and cost against the
+session's age, a report over it, and a billed cost cap.
 
 ## polyglot
 

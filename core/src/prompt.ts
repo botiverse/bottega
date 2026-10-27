@@ -8,7 +8,7 @@
 
 import { toolsFor } from "./actions.ts";
 import { enabledApps } from "./app.ts";
-import { hasFeature } from "./features.ts";
+import { answersKept, hasFeature } from "./features.ts";
 import { estimateTokens } from "./render.ts";
 import { conversationApp } from "./roles.ts";
 
@@ -147,10 +147,14 @@ ${yourTurn(talk ? speak : null, features)}`;
  */
 function contextSection(features: readonly string[] | undefined): string {
 	if (!hasFeature(features, "fresh-screen")) {
+		const kept = answersKept(features);
+		const gone = kept
+			? `then all but your last ${kept === 1 ? "answer" : `${kept} answers`} and ${kept === 1 ? "its" : "their"} results are gone`
+			: "then they are gone";
 		return `You are shown your windows whole, then on each step only the windows that
 changed since, with the rest standing as last shown; your earlier messages and
 tool results stay in your context until the screen is shown whole again, and
-then they are gone. What survives for certain is whatever the windows hold.`;
+${gone}. What survives for certain is whatever the windows hold.`;
 	}
 	return `You have no conversation history. Every turn you are shown one fresh snapshot of
 your windows, and that snapshot is the entire context you get. Your previous

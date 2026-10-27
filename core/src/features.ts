@@ -28,6 +28,38 @@ export const FEATURES = {
 			"qwen3.8-27b $0.084 against $0.136 a day at 16k (n=3), Claude Haiku 5.5 $0.055 against $0.077 " +
 			"(n=2), rules held and tasks within the spread.",
 	},
+	"keep-answers-1": {
+		title: "Keep the last answer",
+		description:
+			"When the screen goes whole again, the model's last answer that called something — its reasoning, " +
+			"its text and its calls, with their results — is kept after the whole screen instead of dropped, " +
+			"so a repaint, whatever caused it, does not cut the model off from what it was doing. The windows " +
+			"leave an eighth of the screen budget for it, so a request stays inside the budget; an answer that " +
+			"does not fit is not kept. Not measured live. Replayed on recorded IM days, weeks and streams " +
+			"(deepseek-v4.1-flash and qwen3.8-27b, 16k to 64k, 2026-10-27): a step sees its own last answer " +
+			"91–98% of the time against the default's 48–80%, for −2 to +19 points of fresh screens' input " +
+			"against the default's — the least on full screens, the most on small ones. What it saves in " +
+			"reasoning, the replay cannot see.",
+	},
+	"keep-answers-3": {
+		title: "Keep the last three answers",
+		description:
+			"`keep-answers-1`, with the last three answers that called something, as many of them as fit, newest " +
+			"first: whole answers, never part of one. The windows leave a quarter of the screen budget. Not " +
+			"measured live; replayed the same way, +5 to +45 points of input against the default.",
+	},
+	"repaint-on-cost": {
+		title: "Repaint on cost",
+		description:
+			"The screen goes whole again when carrying the history since it last did has cost as much as a " +
+			"whole screen would, or when the history no longer fits — never because the person spoke, whose " +
+			"message is then one more changed window. A turn that never ends, or a stream of messages from " +
+			"many people, neither keeps the history forever nor drops it at every message. Carrying is " +
+			"priced as the cache reads it adds: each step, a tenth of what was appended since the last whole " +
+			"screen. An answer that called nothing is named as such in the next change, so the history does " +
+			"not read as if its text had reached anyone. Not measured live. Replayed the same way: the " +
+			"default's input within −1 to +4 points, with 8–35% fewer repaints.",
+	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:
@@ -47,4 +79,31 @@ export function isFeature(name: string): name is Feature {
 /** Whether a workspace turned this feature on. */
 export function hasFeature(features: readonly string[] | undefined, name: Feature): boolean {
 	return features?.includes(name) ?? false;
+}
+
+/** How many of its own answers the model keeps across a repaint: `keep-answers-*`, or none. */
+export function answersKept(features: readonly string[] | undefined): number {
+	if (hasFeature(features, "keep-answers-3")) return 3;
+	return hasFeature(features, "keep-answers-1") ? 1 : 0;
+}
+
+/**
+ * The share of the screen budget the windows leave for each answer kept, and
+ * the most they leave. An answer — its reasoning, its text and its calls,
+ * with their results — came to 7–12% of the screen on average in the
+ * marathon's records: deepseek-v4.1-flash at 16k, 43.7k and 64k, qwen3.8-27b
+ * at 16k.
+ */
+const ANSWER_SHARE = 1 / 8;
+const MOST_KEPT_SHARE = 1 / 4;
+
+/**
+ * Tokens of the screen budget held back from the windows for the answers a
+ * repaint keeps: none unless `keep-answers-*`. Fixed for the session, so the
+ * windows' shares, and so their title bars and the cached prefix, do not move
+ * with the size of an answer.
+ */
+export function carryRoom(features: readonly string[] | undefined, budget: number): number {
+	if (hasFeature(features, "fresh-screen")) return 0;
+	return Math.floor(budget * Math.min(MOST_KEPT_SHARE, answersKept(features) * ANSWER_SHARE));
 }

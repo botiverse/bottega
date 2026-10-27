@@ -238,7 +238,12 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		damaged,
 		reusablePrefixTokens,
 		reusablePrefixShare,
-		context: { mode: contextOf(ws).mode, sent: estimateTokens(prompt), painted: begun.painted },
+		context: {
+			mode: contextOf(ws).mode,
+			sent: estimateTokens(prompt),
+			painted: begun.painted,
+			...(begun.kept ? { kept: begun.kept } : {}),
+		},
 		...(usage
 			? {
 					usage: {

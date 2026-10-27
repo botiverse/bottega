@@ -10,6 +10,7 @@
  * be divided differently, that when what is kept on disk does.
  */
 
+import { carryRoom } from "./features.ts";
 import { COLLAPSED_BUDGET, clampBudget, MIN_WINDOW_BUDGET, type WindowState, type Workspace } from "./workspace.ts";
 
 /**
@@ -40,12 +41,15 @@ export function setPinnedSource(fn: (win: WindowState, ws: Workspace) => number)
 }
 
 /**
- * The screen the windows divide: what is left once every pin is paid for.
- * Pins are drawn whatever a window is given, so they come off the top.
+ * The screen the windows divide: what is left once every pin is paid for,
+ * and the room `keep-answers-*` holds back for the answers a repaint keeps
+ * (`carryRoom`). Pins are drawn whatever a window is given, so they come off
+ * the top, from the whole budget as before.
  */
 function room(ws: Workspace): number {
 	const pins = ws.onScreen().reduce((sum, win) => sum + pinnedOf(win, ws), 0);
-	return Math.max(MIN_WINDOW_BUDGET, ws.data.viewport.budget - pins);
+	const carried = carryRoom(ws.data.config.features, ws.data.viewport.budget);
+	return Math.max(MIN_WINDOW_BUDGET, ws.data.viewport.budget - pins - carried);
 }
 
 /**

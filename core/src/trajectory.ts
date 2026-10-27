@@ -96,10 +96,11 @@ export interface Frame {
 	reusablePrefixShare: number;
 	/**
 	 * How the screen reached the model: the strategy, the tokens new this step,
-	 * and whether the screen went whole. Frames from before 2026-09-13 omit it
-	 * and were all fresh.
+	 * and whether the screen went whole — with how many of the model's own
+	 * answers were kept after it (`keep-answers-*`), when any were. Frames from
+	 * before 2026-09-13 omit it and were all fresh.
 	 */
-	context?: { mode: ContextMode; sent: number; painted: boolean };
+	context?: { mode: ContextMode; sent: number; painted: boolean; kept?: number };
 	/**
 	 * What the provider counted. The prompt is `input + cacheRead + cacheWrite`;
 	 * frames from before 2026-10-24 omit `cacheWrite`, which on Claude is most

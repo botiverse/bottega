@@ -7,9 +7,10 @@
  * slice as the world, which is a lower bound on what was there.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Frame } from "@bottega/core/trajectory.ts";
+import { lines } from "./lines.ts";
 
 export interface Session {
 	name: string;
@@ -26,11 +27,7 @@ export interface Session {
 }
 
 export function readFrames(path: string): Frame[] {
-	return readFileSync(path, "utf8")
-		.split("\n")
-		.filter((line) => line.trim())
-		.map((line) => JSON.parse(line) as Frame)
-		.sort((a, b) => a.step - b.step);
+	return Array.from(lines(path), (entry) => entry as unknown as Frame).sort((a, b) => a.step - b.step);
 }
 
 /** Every frames.jsonl under a directory, however deep. */

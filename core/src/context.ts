@@ -14,7 +14,11 @@
  *   whose block changed. When the person has said something, or what is kept
  *   reaches the screen budget, the screen is sent whole again and the
  *   transcript before it dropped. Nothing is summarized: the screen *is* the
- *   summary, and it is always current.
+ *   summary, and it is always current. Two switches loosen that from the
+ *   person's turns, for a stream of events in which a turn may never end:
+ *   `keep-answers-*` keeps the model's last answers across a repaint, and
+ *   `repaint-on-cost` repaints when carrying has cost a whole screen, not when
+ *   the person speaks.
  *
  * `step.ts` asks the strategy twice per step, before the model and after; the
  * runtimes send what it returns and never look inside. A workspace runs the
@@ -25,7 +29,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Message, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { getApp } from "./app.ts";
-import { hasFeature } from "./features.ts";
+import { answersKept, hasFeature } from "./features.ts";
 import {
 	composited,
 	estimateTokens,
@@ -35,7 +39,7 @@ import {
 	screenStatus,
 	trackDamage,
 } from "./render.ts";
-import { transcript } from "./roles.ts";
+import { conversationApp, transcript } from "./roles.ts";
 import type { StepOutcome } from "./step.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -71,6 +75,10 @@ export interface Shown {
 	painted: boolean;
 	/** Under `incremental`, the step the screen last went whole at, carried to the next step. */
 	paintedAt?: number;
+	/** Under `incremental`, what carrying has cost since then (`repaint-on-cost`), carried to the next step. */
+	carrying?: Carrying;
+	/** Of the model's own answers, how many a repaint kept after the whole screen (`keep-answers-*`). */
+	kept?: number;
 }
 
 export interface ContextStrategy {
@@ -229,7 +237,25 @@ export interface KeptContext {
 	apps: string;
 	/** The step the screen last went whole at (`repaintsAtMessage`). Absent in a context kept before it was recorded. */
 	paintedAt?: number;
+	/** What carrying has cost since the screen last went whole (`repaint-on-cost`). */
+	carrying?: Carrying;
 }
+
+/**
+ * The screen as last sent whole, and what carrying the history since has
+ * cost: each step, the part appended since that request at the price of a
+ * cache read, counted in uncached tokens.
+ */
+export interface Carrying {
+	/** Tokens of the whole screen: what sending it again would cost, uncached. */
+	screen: number;
+	/** Tokens of the request it went in, answers kept after it included. */
+	base: number;
+	rent: number;
+}
+
+/** What a cached token costs against an uncached one, at most providers. */
+const READ_PRICE = 0.1;
 
 /**
  * Whether the person has said something since the screen last went whole: a
@@ -247,13 +273,60 @@ function repaintsAtMessage(ws: Workspace, paintedAt: number | undefined): boolea
 }
 
 /**
+ * Whether the screen goes whole now though what is kept still fits: at the
+ * person's message by default; under `repaint-on-cost`, once carrying has
+ * cost what a whole screen would — ski rental, renting until the rent paid
+ * reaches the price of buying — whoever spoke.
+ */
+function repaintDue(ws: Workspace, kept: KeptContext): boolean {
+	if (!hasFeature(ws.data.config.features, "repaint-on-cost")) return repaintsAtMessage(ws, kept.paintedAt);
+	return kept.carrying !== undefined && kept.carrying.rent >= kept.carrying.screen;
+}
+
+/**
+ * The model's last answers that called something, each with its calls'
+ * results, oldest first: at most `count` of them, newest first, as many as
+ * `room` holds. Whole answers only — a signed reasoning block is replayed
+ * as it was signed or not at all — and an answer that called nothing is no
+ * answer to keep: it ended a turn, and kept, its text would read as if it
+ * had reached somebody.
+ */
+function lastAnswers(
+	kept: KeptContext | undefined,
+	count: number,
+	room: number,
+): { messages: Message[]; tokens: number } {
+	const answers: Message[][] = [];
+	for (const [index, message] of (kept?.messages ?? []).entries()) {
+		if (message.role !== "assistant" || !message.content.some((block) => block.type === "toolCall")) continue;
+		const results: Message[] = [];
+		for (const next of kept?.messages.slice(index + 1) ?? []) {
+			if (next.role !== "toolResult") break;
+			results.push(next);
+		}
+		answers.push([message, ...results]);
+	}
+	const chosen: Message[][] = [];
+	let tokens = 0;
+	for (const answer of answers.reverse()) {
+		const cost = answer.reduce((sum, message) => sum + tokensOf(message), 0);
+		if (chosen.length === count || tokens + cost > room) break;
+		chosen.unshift(answer);
+		tokens += cost;
+	}
+	return { messages: chosen.flat(), tokens };
+}
+
+/**
  * The screen once, then only what moved on it.
  *
  * Four things bring the whole screen back: nothing kept yet; the person said
- * something since; the kept transcript, plus this step's changes, would
- * exceed the screen budget — the one bound a `--context` setting puts on a
- * request, honoured in either mode; or the apps block changed, which the
- * fresh screen repaints on line one too.
+ * something since (or, under `repaint-on-cost`, carrying has cost a whole
+ * screen); the kept transcript, plus this step's changes, would exceed the
+ * screen budget — the one bound a `--context` setting puts on a request,
+ * honoured in either mode; or the apps block changed, which the fresh screen
+ * repaints on line one too. A repaint drops the transcript, but for the
+ * model's last answers under `keep-answers-*`, which follow the whole screen.
  * A closed window is named as closed, since its absence from a delta would
  * look like stillness. A window that is itself the transcript (the journal)
  * goes only with the whole screen.
@@ -262,27 +335,52 @@ export const incremental: ContextStrategy = {
 	mode: "incremental",
 	begin(ws, step) {
 		const kept = ws.data.context;
+		const budget = ws.data.viewport.budget;
 		// Stamped first: a delta is exactly the windows the stamp names.
 		const damaged = trackDamage(ws, step);
 		const onScreen = composited(ws);
 		const ids = new Set(onScreen.map((win) => win.id));
 		const closed = kept?.shown.filter((id) => !ids.has(id)) ?? [];
 		const apps = ws.data.config.apps.join(",");
-		const delta = kept && kept.apps === apps ? renderDelta(ws, damaged, closed) : null;
-		const fits = delta !== null && kept !== undefined && kept.tokens + estimateTokens(delta) <= ws.data.viewport.budget;
-		const keep = fits && !repaintsAtMessage(ws, kept.paintedAt);
-		const whole = keep ? undefined : repaint(ws);
-		const sent = whole?.text ?? delta ?? "";
-		writeFileSync(ws.promptPath, sent);
-		const reused = keep ? kept.tokens : 0;
+		const delta = kept && kept.apps === apps ? renderDelta(ws, damaged, closed, kept) : null;
+		const fits = delta !== null && kept !== undefined && kept.tokens + estimateTokens(delta) <= budget;
+		if (fits && !repaintDue(ws, kept)) {
+			writeFileSync(ws.promptPath, delta);
+			const carrying = kept.carrying && {
+				...kept.carrying,
+				rent: kept.carrying.rent + READ_PRICE * (kept.tokens - kept.carrying.base),
+			};
+			return {
+				messages: [...kept.messages, user(delta)],
+				sent: delta,
+				total: kept.tokens + estimateTokens(delta),
+				reused: kept.tokens,
+				damaged,
+				painted: false,
+				paintedAt: kept.paintedAt ?? step,
+				...(carrying ? { carrying } : {}),
+			};
+		}
+		const screen = renderScreen(ws);
+		const count = answersKept(ws.data.config.features);
+		const room = budget - estimateTokens(screen.text) - estimateTokens(closingNote(count));
+		const answers = lastAnswers(kept, count, room);
+		const carried = answers.messages.filter((message) => message.role === "assistant").length;
+		const whole = repaint(ws, screen, carried > 0);
+		writeFileSync(ws.promptPath, whole.text);
+		const after = carried ? [...answers.messages, user(closingNote(carried))] : [];
+		const total = estimateTokens(whole.text) + after.reduce((sum, message) => sum + tokensOf(message), 0);
+		const costed = hasFeature(ws.data.config.features, "repaint-on-cost");
 		return {
-			messages: [...(keep ? kept.messages : []), user(whole?.content ?? sent)],
-			sent,
-			total: reused + estimateTokens(sent),
-			reused,
+			messages: [user(whole.content), ...after],
+			sent: whole.text,
+			total,
+			reused: 0,
 			damaged,
-			painted: !keep,
-			paintedAt: keep ? (kept.paintedAt ?? step) : step,
+			painted: true,
+			paintedAt: step,
+			...(costed ? { carrying: { screen: estimateTokens(whole.text), base: total, rent: 0 } } : {}),
+			...(carried ? { kept: carried } : {}),
 		};
 	},
 	finish(ws, shown, { message, actions }) {
@@ -293,9 +391,20 @@ export const incremental: ContextStrategy = {
 			shown: composited(ws).map((win) => win.id),
 			apps: ws.data.config.apps.join(","),
 			paintedAt: shown.paintedAt,
+			...(shown.carrying ? { carrying: shown.carrying } : {}),
 		};
 	},
 };
+
+/**
+ * The line after the answers a repaint kept: the whole screen in front of
+ * them was drawn after them, so it is the world as it stands, not as it was
+ * when they were given.
+ */
+function closingNote(count: number): string {
+	const answers = count === 1 ? "your last answer" : `your last ${count} answers`;
+	return `WORKSPACE · the whole screen above was drawn after ${answers}, kept between it and this line — nothing has changed since\n`;
+}
 
 /**
  * A kept message without core's cache marks. A repaint's marks are for the
@@ -322,12 +431,27 @@ function unmarked(message: Message): Message {
  * repaint. Between repaints a delta carries no mark of core's, so pi-ai's,
  * on its last block, covers everything kept. The prompt file holds deltas
  * then, so an entry is read wherever its prefix still matches.
+ *
+ * With answers kept after it, pi-ai puts its mark on the last of those, and
+ * Anthropic refuses a fifth breakpoint: so the screen is still cut at both
+ * places but marked only where its tail begins, and the entry it would have
+ * read is found by that mark walking back to the cut, as a delta's is.
  */
-function repaint(ws: Workspace): { text: string; content: string | TextBlock[] } {
-	const { text, tail } = renderScreen(ws);
+function repaint(
+	ws: Workspace,
+	{ text, tail }: { text: string; tail: number },
+	followed: boolean,
+): { text: string; content: string | TextBlock[] } {
 	const placed = placeMarks(ws.data.cacheEntries ?? [], text, text.length, tail);
 	ws.data.cacheEntries = placed.entries;
 	const cut = splitForCache(text, placed.marks);
+	if (followed) {
+		let at = 0;
+		for (const block of cut) {
+			at += block.text.length;
+			if (at !== tail) delete block.cacheControl;
+		}
+	}
 	return { text, content: cut.length > 1 ? cut : text };
 }
 
@@ -336,7 +460,7 @@ function repaint(ws: Workspace): { text: string; content: string | TextBlock[] }
  * windows follow and that the rest stand as last shown, then those windows'
  * blocks as the whole screen would paint them, then the status line.
  */
-function renderDelta(ws: Workspace, damaged: string[], closed: string[]): string {
+function renderDelta(ws: Workspace, damaged: string[], closed: string[], kept: KeptContext): string {
 	const visible = composited(ws);
 	// A window that is the transcript says what the kept messages say; it goes
 	// only when the screen goes whole. See `AppDefaults.transcript`.
@@ -347,9 +471,29 @@ function renderDelta(ws: Workspace, damaged: string[], closed: string[]): string
 			: "WORKSPACE · nothing on the screen changed since the last screen",
 	];
 	if (closed.length) header.push(`closed: ${closed.join(", ")}`);
+	const unsent = unsentText(ws, kept);
+	if (unsent) header.push(unsent);
 	const parts = [header.join("\n"), ...moved.map((win) => renderWindow(ws, win).join("\n"))];
 	parts.push(screenStatus(ws, visible, false).join("\n"));
 	return `${parts.join("\n\n").trimEnd()}\n`;
+}
+
+/**
+ * Where the history is carried past a turn's end, the line saying that the
+ * answer which ended it reached nobody. Kept, an answer of text alone and
+ * then the person's next message read as a conversation in which that text
+ * was the reply: on IM Monday under repaint-by-cost's first version, every
+ * one of Flash's four undelivered tasks was answered in its own text and
+ * ended with no call (2026-10-25, before the turn was held open for it).
+ */
+function unsentText(ws: Workspace, kept: KeptContext): string | undefined {
+	const features = ws.data.config.features;
+	if (!hasFeature(features, "repaint-on-cost") && !answersKept(features)) return undefined;
+	const last = kept.messages.at(-1);
+	if (last?.role !== "assistant" || last.content.some((block) => block.type === "toolCall")) return undefined;
+	if (!last.content.some((block) => block.type === "text" && block.text.trim())) return undefined;
+	const speak = conversationApp(ws.data.config.apps)?.conversation?.speak;
+	return `your last answer called nothing, so its text reached nobody${speak ? ` — only what you send with ${speak} is seen` : ""}`;
 }
 
 /** Each call's result, paired with the call in the order both were made. */

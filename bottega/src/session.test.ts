@@ -270,6 +270,55 @@ describe("session", () => {
 			`expected a note about silence, got: ${view.notes.join(" | ")}`,
 		);
 	});
+
+	// On the dogfood host an agent posted "I'll fix it and commit", worked on,
+	// and stopped at the cap: the person had a promise and then nothing, because
+	// the cap was noted only for a run that had said nothing.
+	test("a run stopped at the cap says so, with the count and how to go on, though the agent spoke", async () => {
+		const { ws, view } = await fixture([
+			'action: chat_post {"text": "on it — I will fix it and commit"}',
+			'action: read {"path": "data.py"}',
+			'action: sh {"command": "true"}',
+		]);
+		const session = new Session(ws, view, { maxSteps: 2 });
+		session.submit("fix data.py and commit");
+		view.onIdle = () => session.leave();
+		await session.run();
+
+		const cap = view.notes.find((note) => note.includes("stopped at 2 steps"));
+		assert.ok(cap, `no note of the cap, though the run reached it: ${view.notes.join(" | ")}`);
+		assert.match(cap, /say "continue"/, "the note does not say how to go on");
+		assert.doesNotMatch(cap, /hasn't said anything/, "the agent did speak");
+		assert.equal(ws.data.step, 2, "the cap did not stop the run");
+	});
+
+	test("a silent run stopped at the cap says both", async () => {
+		const { ws, view } = await fixture(['action: read {"path": "data.py"}', 'action: sh {"command": "true"}']);
+		const session = new Session(ws, view, { maxSteps: 2 });
+		session.submit("look at data.py");
+		view.onIdle = () => session.leave();
+		await session.run();
+
+		assert.deepEqual(
+			view.notes.filter((note) => note.includes("steps")),
+			[
+				'(stopped at 2 steps, the most one message gives it, before it finished its turn, and hasn\'t said anything — say "continue" and it goes on from where it is)',
+			],
+		);
+	});
+
+	test("a run that ends its own turn on its last step is not stopped at the cap", async () => {
+		const { ws, view } = await fixture([
+			'action: read {"path": "data.py"}',
+			'action: chat_post {"text": "it adds where it should multiply"}\naction: wait {}',
+		]);
+		const session = new Session(ws, view, { maxSteps: 2 });
+		session.submit("what is wrong with data.py?");
+		view.onIdle = () => session.leave();
+		await session.run();
+
+		assert.deepEqual(view.notes, [], "a turn the agent ended was reported as cut short");
+	});
 });
 
 /** The screen the agent took a step from, as its frame recorded it. */

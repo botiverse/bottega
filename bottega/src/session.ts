@@ -496,16 +496,15 @@ export class Session {
 		}
 		this.running = false;
 		// Both of these are the agent's doing, not the person's, so say them
-		// rather than letting the prompt come back in silence.
+		// rather than letting the prompt come back in silence. The cap is said
+		// whatever the agent said before it: a progress line promises more, and on
+		// the dogfood host (2026-10-27) one that said "I'll fix it and commit"
+		// was the last the person heard — the run stopped at the cap 26 steps
+		// later, and they were not told.
 		const spoke = transcript(this.ws).length > before;
 		if (!this.quit) {
-			if (!spoke && taken >= this.options.maxSteps) {
-				this.view.note(
-					`(still working after ${this.options.maxSteps} steps and hasn't said anything — ask it to continue)`,
-				);
-			} else if (!spoke) {
-				this.view.note("(the agent stopped without saying anything)");
-			}
+			if (taken >= this.options.maxSteps) this.view.note(capped(this.options.maxSteps, spoke));
+			else if (!spoke) this.view.note("(the agent stopped without saying anything)");
 		}
 		this.view.busy?.(null);
 	}
@@ -532,6 +531,12 @@ export class Session {
 		const size = progress.chars > 999 ? `${(progress.chars / 1000).toFixed(1)}k` : `${progress.chars}`;
 		this.view.busy?.({ text: `thinking${step} · ${size} chars` });
 	}
+}
+
+/** What the person is told when a run stops at the cap rather than at the agent's own end. */
+function capped(steps: number, spoke: boolean): string {
+	const silent = spoke ? "" : ", and hasn't said anything";
+	return `(stopped at ${steps} steps, the most one message gives it, before it finished its turn${silent} — say "continue" and it goes on from where it is)`;
 }
 
 /**

@@ -274,8 +274,11 @@ conversation pins every line the person wrote, and the agent's own replies
 scroll as before. A pin the window still shows is read where it was said,
 and lifted under the title bar only once it has scrolled out of view: lifting
 every pin left the newest request a stub at the end of the chat, and Haiku
-re-read the chat three steps running before it worked. One pinned message is
-cut at a quarter of the screen, with a pointer to `chat_find`.
+re-read the chat three steps running before it worked. Pins are drawn only in
+the conversation's own window, never in a search's: a refresh used to re-read
+every search into a copy of the conversation, pins and all, and those copies
+took 7–21% of each screen over the marathon week, 33% on one Friday. One pinned
+message is cut at a quarter of the screen, with a pointer to `chat_find`.
 
 On the week at 16k (2026-10-26, Haiku 5.5, two runs each, IM mode): rules kept
 75% and 75% of 302 checks with the opening message pinned, 95% and 97% with

@@ -573,7 +573,11 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 
 	const refresh = async (ctx: Act): Promise<string> => {
 		const at = await home(ctx);
-		const open = ctx.ws.windows.filter((win) => win.app === backend.name && kindOf(backend, win) !== "list");
+		// Not a search's window: it answers one question, and asking it again is
+		// what refreshes it. Re-read here, it became a copy of the conversation.
+		const open = ctx.ws.windows.filter(
+			(win) => win.app === backend.name && kindOf(backend, win) !== "list" && win.result === undefined,
+		);
 		let total = 0;
 		for (const win of open) total += await project(backend, ctx, at, win);
 		if (directory(at).length) {
@@ -825,6 +829,10 @@ export function channelsApp<K extends Schema | undefined = undefined>(backend: B
 		 * 16k was on the screen at 19-23% of steps; kept, at all of them.
 		 */
 		pinned(win, ctx, room) {
+			// Only the conversation's own window: a search's answer, or any other
+			// window of a solo service, would draw the same pins again. A copy in each
+			// cost the marathon week up to a fifth of every screen.
+			if (win.result !== undefined || (backend.solo && !win.primary)) return [];
 			const most = Math.min(room, Math.max(PIN_TOKENS, Math.floor(ctx.ws.data.viewport.budget / 4)));
 			// A pin the conversation still shows is read where it was said; only one
 			// that has scrolled out of the window, or whose window stood down, is

@@ -17,7 +17,7 @@ import { pinRoom } from "@bottega/core/app.ts";
 import { estimateTokens, renderWindow, renderWorkspace } from "@bottega/core/render.ts";
 import { personSays } from "@bottega/core/roles.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
-import { act, fixture, windowOf } from "./testing.ts";
+import { act, block, fixture, windowOf } from "./testing.ts";
 
 const APPS = ["chat", "journal"];
 
@@ -189,6 +189,25 @@ describe("what the conversation keeps pinned", () => {
 			1,
 			"the agent's first reply of the day before has scrolled off",
 		);
+	});
+
+	test("the pins are drawn once, in the conversation's window, however many searches are open", async () => {
+		const { ws } = await fixture({ apps: APPS, budget: 2_000 });
+		personSays(ws, `Good morning! ${RULE}`, 1);
+		await busyDay(ws);
+		const room = pinRoom(ws);
+		await act(ws, "chat_find", { query: "request 3" });
+		await act(ws, "chat_find", { query: "done with" });
+		await act(ws, "chat_refresh", {});
+		// Back in the conversation, so no search holds the focus and the floor it is owed.
+		await act(ws, "chat_post", { text: "found them" });
+		const screen = renderWorkspace(ws);
+		assert.equal((screen.match(/^pinned · .*Good morning/gm) ?? []).length, 1, screen);
+		assert.equal(pinRoom(ws), room, "an open search does not take a share of the pins' room");
+		const search = ws.windows.find((win) => win.app === "chat" && win.result?.includes("request 3"));
+		assert.ok(search, "the search has a window");
+		assert.match(block(screen, search.id), /request 3:/, "and a refresh leaves its answer in it");
+		assert.doesNotMatch(block(screen, search.id), /request 29:/, "rather than a copy of the conversation");
 	});
 
 	test("on a small, full screen the pins and every window together stay within the budget", async () => {

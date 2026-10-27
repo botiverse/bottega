@@ -608,7 +608,9 @@ export function pinRoom(ws: Workspace): number {
 	const screen = ws.data.viewport.budget;
 	const windows = ws.onScreen();
 	const floors = windows.filter((win) => win.locked || win.id === ws.data.focus).length * MIN_WINDOW_BUDGET;
-	const pinning = windows.filter((win) => hasApp(win.app) && getApp(win.app).pinned).length || 1;
+	// A window holding the answer to a search pins nothing: only the windows that are an app itself share the room.
+	const pinning =
+		windows.filter((win) => win.result === undefined && hasApp(win.app) && getApp(win.app).pinned).length || 1;
 	return Math.max(0, Math.floor(Math.min(screen * PIN_SHARE, screen - floors) / pinning));
 }
 

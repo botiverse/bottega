@@ -100,3 +100,18 @@ test("a log is read a piece at a time, and a line still being written waits for 
 		["gen-1", "gen-2", "gen-3"],
 	);
 });
+
+test("a lookup the network drops is left for the next look, not the end of the guard", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "billed-"));
+	jsonl(join(dir, "projects", "p", "marathon", "frames.jsonl"), [
+		{ step: 1, usage: { cost: 0.001 }, responseId: "gen-1" },
+	]);
+	const answers = answersOf(dir);
+	const dropped = (async () => {
+		throw new TypeError("fetch failed");
+	}) as typeof fetch;
+	assert.equal((await billsOf(dir, answers, "key", dropped)).size, 0);
+
+	const { get } = openRouter({ "gen-1": { cost: 0.004, provider: "DeepInfra" } });
+	assert.equal(billed(answers, await billsOf(dir, answers, "key", get)).billedAnswers, 1);
+});

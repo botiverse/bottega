@@ -86,13 +86,23 @@ export function answersOf(dir: string): Answer[] {
 	);
 }
 
-/** OpenRouter's record of one generation, or null when it has none (yet: a record can take half a minute). */
+/**
+ * OpenRouter's record of one generation, or null when there is none yet: a
+ * record can take half a minute, and a lookup the network drops or that takes
+ * past half a minute is asked again on the next look.
+ */
 export async function lookUp(id: string, key: string, get: typeof fetch = fetch): Promise<Bill | null> {
-	const response = await get(`https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(id)}`, {
-		headers: { Authorization: `Bearer ${key}` },
-	});
-	if (!response.ok) return null;
-	const data = ((await response.json()) as { data?: Record<string, unknown> }).data;
+	let data: Record<string, unknown> | undefined;
+	try {
+		const response = await get(`https://openrouter.ai/api/v1/generation?id=${encodeURIComponent(id)}`, {
+			headers: { Authorization: `Bearer ${key}` },
+			signal: AbortSignal.timeout(30_000),
+		});
+		if (!response.ok) return null;
+		data = ((await response.json()) as { data?: Record<string, unknown> }).data;
+	} catch {
+		return null;
+	}
 	if (!data || typeof data.total_cost !== "number") return null;
 	return {
 		id,

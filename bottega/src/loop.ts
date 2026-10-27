@@ -279,6 +279,15 @@ function cutShort(message: AssistantMessage, limit: number): boolean {
 	return message.stopReason === "length" || message.usage.output >= limit;
 }
 
+/**
+ * Whether an answer said nothing and did nothing — no call, no text, reasoning
+ * at most — though it stopped as finished, short of the output limit.
+ */
+function saysNothing(message: AssistantMessage, limit: number): boolean {
+	if (message.stopReason !== "stop" || cutShort(message, limit)) return false;
+	return message.content.every((block) => block.type === "thinking" || (block.type === "text" && !block.text.trim()));
+}
+
 /** Two calls' usage as one: what a step that asked more than once cost. */
 function addUsage(a: Usage, b: Usage): Usage {
 	return {
@@ -369,6 +378,21 @@ export async function step(
 		await new Promise((done) => setTimeout(done, 1000 * attempt));
 		assistant = await ask();
 	}
+	const limit = Math.min(model.maxTokens, MAX_OUTPUT_TOKENS);
+	// An answer that says nothing and does nothing, short of the limit, is not
+	// an answer either: it would end the turn as if the agent had finished. On
+	// Terminal-Bench (2026-10-26) a deepseek-v4.1-flash trial's fourth answer
+	// was reasoning alone, stopped mid-sentence at 1,189 tokens, and the run
+	// ended with nothing written. It is asked once more, at the same thinking —
+	// the length did not stop it — and a second like it stands as the end.
+	const unanswered: Usage[] = [];
+	if (saysNothing(assistant, limit) && !signal?.aborted) {
+		unanswered.push(assistant.usage);
+		console.error(
+			`! an answer with no call and no text (${assistant.usage.output} tokens), short of the output limit — asking again`,
+		);
+		assistant = await ask();
+	}
 	// An answer cut at the output limit is not an answer. Reasoning that never
 	// reached an action would end the turn as if the agent had finished, and a
 	// call cut mid-way carries arguments that stop wherever the limit fell — a
@@ -376,7 +400,6 @@ export async function step(
 	// again, out loud, and what the cut answers cost is kept on the one that
 	// stands. Measured on Terminal-Bench (2026-10-26): all four qwen3.8-27b
 	// trials that died did so on one step of 32,000 reasoning tokens.
-	const limit = Math.min(model.maxTokens, MAX_OUTPUT_TOKENS);
 	const cut: Usage[] = [];
 	let cuts = ws.data.cutAnswers?.step === begun.step ? ws.data.cutAnswers.count : 0;
 	// For this step only, one level less thinking once it has been cut: the cut
@@ -398,6 +421,7 @@ export async function step(
 	// The answer in hand is the last of `cut` when it too was cut.
 	if (cut.length)
 		assistant = { ...assistant, usage: (standing ? cut : cut.slice(0, -1)).reduce(addUsage, assistant.usage) };
+	if (unanswered.length) assistant = { ...assistant, usage: unanswered.reduce(addUsage, assistant.usage) };
 	if (!standing) {
 		// Paid for whether or not a step comes of it: a run's bill reads this record.
 		ws.recordUsage(assistant.usage);

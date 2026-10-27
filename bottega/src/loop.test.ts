@@ -214,6 +214,56 @@ describe("an answer cut at the output limit", () => {
 	});
 });
 
+describe("an answer that says nothing, short of the output limit", () => {
+	/** A headless solve: no conversation, so a step without a call ends the run. */
+	async function solve(turns: string[]): Promise<Workspace> {
+		const root = mkdtempSync(join(tmpdir(), "bottega-loop-"));
+		roots.push(root);
+		const workdir = join(root, "project");
+		mkdirSync(workdir, { recursive: true });
+		const config: WorkspaceConfig = {
+			provider: "faux",
+			model: "faux",
+			workdir,
+			apps: ["files", "editor", "terminal", "journal"],
+			order: "stable",
+		};
+		const ws = await bootstrapWorkspace(Workspace.newSessionId(), config, {
+			store: bottegaStore(),
+			budget: 8000,
+			cwd: workdir,
+		});
+		for (const turn of turns) ws.pushScript(turn);
+		return ws;
+	}
+
+	// The answer a deepseek-v4.1-flash trial stopped on (Terminal-Bench, 2026-10-26).
+	const midSentence = "think: as x increases, the active tangent index should";
+
+	test("is asked again within the step, not taken as the end of the run", async () => {
+		const ws = await solve([
+			midSentence,
+			'action: write {"path": "ars.R", "content": "ars <- function(f, domain, n) NULL"}',
+			"text: (stops)",
+		]);
+		const { steps } = await runSession(ws, { limit: 10 });
+		assert.equal(steps, 2);
+		assert.equal(readFileSync(join(ws.data.config.workdir, "ars.R"), "utf8"), "ars <- function(f, domain, n) NULL");
+	});
+
+	test("is asked again once: a second like it stands as the end", async () => {
+		const ws = await solve([
+			midSentence,
+			"think: nothing more to do",
+			'action: write {"path": "late.txt", "content": "never asked for"}',
+		]);
+		const { steps, outcome } = await runSession(ws, { limit: 10 });
+		assert.equal(outcome, "idle");
+		assert.equal(steps, 1);
+		assert.equal(existsSync(join(ws.data.config.workdir, "late.txt")), false);
+	});
+});
+
 describe("a request that comes after a run of short ones", () => {
 	test("is answered though the repeat guard refuses the agent's first wait", async () => {
 		// Six short exchanges, each closed by the same `wait`: the repeat guard's

@@ -16,8 +16,11 @@ import { before, describe, test } from "node:test";
 import { registerApps, Type } from "@bottega/core/app.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { counted } from "@bottega/core/tokens.ts";
+import { Workspace } from "@bottega/core/workspace.ts";
+import { createWorkspace as newWorkspace, newWorkspaceConfig } from "../../src/config.ts";
 import { runtimeOf } from "../../src/runtime.ts";
-import { settingsFile, updateSettings } from "../../src/settings.ts";
+import { readSettings, settingsFile, updateSettings } from "../../src/settings.ts";
+import { Agent } from "../main/agent.js";
 import { catalog, createWorkspace, DEFAULT_CONTEXT, screenFor } from "../main/workspaces.js";
 
 const dir = mkdtempSync(join(tmpdir(), "bottega-newchat-"));
@@ -38,12 +41,7 @@ describe("＋", () => {
 
 	before(async () => {
 		plain = await createWorkspace(dir);
-		chosen = await createWorkspace(dir, {
-			provider: "faux",
-			model: "faux",
-			contextBudget: 32_000,
-			thinking: "high",
-		});
+		chosen = await createWorkspace(dir, { provider: "faux", model: "faux", apps: ["chat", "files"] });
 	});
 
 	test("with nothing chosen, the default context buys a screen", () => {
@@ -76,14 +74,19 @@ describe("＋", () => {
 			config.provider === "faux" && config.model === "faux",
 			`model came out as ${config.provider}/${config.model}`,
 		);
-		assert.equal(config.contextBudget, 32_000, `context came out as ${config.contextBudget}`);
-		assert.equal(runtimeOf(config).thinking, "high", `thinking came out as ${runtimeOf(config).thinking}`);
+		assert.deepEqual(config.apps, ["chat", "files"], `apps came out as ${config.apps}`);
+		// The rest is not the dialog's to ask: the front end's working desk, reasoning on.
+		assert.equal(config.contextBudget, DEFAULT_CONTEXT, `context came out as ${config.contextBudget}`);
+		assert.equal(runtimeOf(config).thinking, "medium", `thinking came out as ${runtimeOf(config).thinking}`);
 		assert.equal(
 			chosen.data.viewport.budget,
 			screenFor(config),
 			"the screen budget is not what the configuration affords",
 		);
-		assert.ok(chosen.data.viewport.budget < 32_000, "the screen swallowed the whole context, overhead and all");
+		assert.ok(
+			chosen.data.viewport.budget < DEFAULT_CONTEXT,
+			"the screen swallowed the whole context, overhead and all",
+		);
 	});
 
 	test("two new chats are two sessions in the same project, not one reused", () => {
@@ -151,8 +154,8 @@ describe("＋", () => {
 			"the model chosen in Settings is not offered",
 		);
 		assert.equal(shelf.features, undefined, "the page is offered switches");
-		assert.equal(shelf.context, DEFAULT_CONTEXT);
-		assert.equal(shelf.defaults.thinking, "medium");
+		assert.equal(shelf.context, undefined, "the page is offered a context to pick");
+		assert.equal(shelf.thinking, undefined, "the page is offered a reasoning effort to pick");
 		const ws = await createWorkspace(dir);
 		const config = ws.data.config;
 		assert.ok(
@@ -172,5 +175,30 @@ describe("＋", () => {
 			apps: ["chat", "files"],
 		});
 		rmSync(settingsFile());
+	});
+
+	// A chat made when the sheet still asked, or by `bottega --context`, says
+	// in its workspace.json what it was given. It keeps it: the screen is a
+	// projection, so there is nothing to convert, and the sheet no longer sends
+	// either, so changing the model or the apps leaves them as they were.
+	test("a chat made with its own context and reasoning keeps them when opened and when its model or apps change", async () => {
+		const own = /** @type {const} */ ({ contextBudget: DEFAULT_CONTEXT, thinking: "medium" });
+		const choice = /** @type {const} */ ({
+			provider: "faux",
+			model: "faux",
+			workdir: dir,
+			contextBudget: 128_000,
+			thinking: "high",
+		});
+		const made = await newWorkspace(Workspace.newSessionId(), newWorkspaceConfig(choice, readSettings(), own));
+		const ws = await Agent.open({ workdir: dir, session: made.name, choice: undefined });
+		assert.equal(ws.data.config.contextBudget, 128_000, "the chat lost its context on opening");
+		assert.equal(runtimeOf(ws.data.config).thinking, "high", "the chat lost its reasoning on opening");
+		const agent = new Agent(ws, () => {});
+		assert.deepEqual(await agent.configure({ provider: "faux", model: "faux", apps: ["chat", "files"] }), { ok: true });
+		assert.equal(ws.data.config.contextBudget, 128_000, "changing the model or the apps reset the context");
+		assert.equal(runtimeOf(ws.data.config).thinking, "high", "changing the model or the apps reset the reasoning");
+		assert.equal(ws.data.viewport.budget, screenFor(ws.data.config));
+		await agent.leave();
 	});
 });

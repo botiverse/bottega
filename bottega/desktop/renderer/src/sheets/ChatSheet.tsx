@@ -1,11 +1,10 @@
 /** The chat sheet: what a chat is about — for one about to exist, or one that already does.
  *
- * The second half is the interesting one. Changing the context size of a
- * running chat is meaningless in a transcript harness: the history is the
- * context, and shrinking the budget can only mean throwing some of it away.
- * Here the screen is drawn from the apps every turn, so a new budget is simply
- * a different projection of the same state — nothing is lost and nothing has
- * to be rebuilt. The same goes for the apps: one that leaves takes its windows,
+ * Two things, because only a person can choose them: which model does the
+ * work, and which apps the agent may reach. How much screen it gets and how
+ * hard the model thinks are bottega's to set, measured and not asked. On a
+ * running chat either can change without anything being rebuilt: the screen
+ * is drawn from the apps every turn, so an app that leaves takes its windows,
  * one that arrives opens its first, and the agent sees the difference on its
  * next screen.
  */
@@ -14,9 +13,8 @@ import { Button } from "@bottega/ui/Button.tsx";
 import { Chip } from "@bottega/ui/Checkbox.tsx";
 import { Modal } from "@bottega/ui/Dialog.tsx";
 import { Field, Fields } from "@bottega/ui/Field.tsx";
-import { Select } from "@bottega/ui/Select.tsx";
 import { useEffect, useRef, useState } from "react";
-import { EFFORT, SIZES, short, tilde, useShelf } from "../state.ts";
+import { tilde, useShelf } from "../state.ts";
 import { ModelPicker, type Picked } from "../ui/ModelPicker.tsx";
 import type { Saved } from "./keys.ts";
 
@@ -44,8 +42,6 @@ export function ChatSheet({
 }) {
 	const shelf = useShelf();
 	const [picked, setPicked] = useState<Picked | null>(null);
-	const [context, setContext] = useState(64_000);
-	const [thinking, setThinking] = useState("medium");
 	const [apps, setApps] = useState<Set<string>>(new Set());
 	const [error, setError] = useState("");
 	const editing = target && "session" in target ? target.session : null;
@@ -63,18 +59,10 @@ export function ChatSheet({
 		if (!target || !ready || !shelf) return;
 		const first = shelf.providers[0];
 		const base = editing
-			? {
-					provider: editing.provider,
-					model: editing.model,
-					context: editing.contextBudget ?? shelf.context,
-					thinking: editing.thinking ?? "off",
-					apps: editing.apps,
-				}
+			? { provider: editing.provider, model: editing.model, apps: editing.apps }
 			: {
 					provider: shelf.suggested?.provider ?? first?.id,
 					model: shelf.suggested?.model ?? first?.models[0]?.id,
-					context: shelf.context,
-					thinking: shelf.defaults.thinking,
 					apps: shelf.defaults.apps,
 				};
 		const provider = prefer?.provider ?? base.provider;
@@ -82,29 +70,15 @@ export function ChatSheet({
 			? (prefer.model ?? shelf.providers.find((entry) => entry.id === provider)?.models[0]?.id)
 			: base.model;
 		setPicked(provider && model ? { provider, model } : null);
-		setContext(base.context);
-		setThinking(base.thinking);
 		setApps(new Set(base.apps));
 		setError("");
 	}, [target, ready, prefer, editing]);
 
-	const model = shelf?.providers
-		.find((provider) => provider.id === picked?.provider)
-		?.models.find((entry) => entry.id === picked?.model);
 	const unready = shelf?.apps.filter((app) => app.missing.length) ?? [];
-	const ceiling = model?.context || Infinity;
-	const sizes = SIZES.filter((size) => size <= ceiling);
-	if (!sizes.includes(context)) sizes.push(context);
 
 	const submit = async () => {
 		if (!target) return;
-		const choice: BottegaConfigPatch = {
-			provider: picked?.provider,
-			model: picked?.model,
-			contextBudget: context,
-			thinking,
-			apps: [...apps],
-		};
+		const choice: BottegaConfigPatch = { provider: picked?.provider, model: picked?.model, apps: [...apps] };
 		if ("workdir" in target) {
 			const refused = await onStart(target.workdir, choice);
 			if (refused) setError(refused);
@@ -129,13 +103,7 @@ export function ChatSheet({
 					Settings…
 				</Button>
 			}
-			note={
-				error ? (
-					<span className="error">{error}</span>
-				) : model && !model.reasoning ? (
-					"This model has no reasoning setting."
-				) : null
-			}
+			note={error ? <span className="error">{error}</span> : null}
 			end={
 				<>
 					<Button kind="ghost" onClick={onClose}>
@@ -155,22 +123,6 @@ export function ChatSheet({
 						value={picked}
 						onChoose={(next) => setPicked(next)}
 						onWant={(want) => onSettings(want.id)}
-					/>
-				</Field>
-				<Field label="Context" htmlFor="setup-context">
-					<Select
-						id="setup-context"
-						value={context}
-						onChange={setContext}
-						items={sizes.sort((a, b) => a - b).map((size) => ({ value: size, label: `${short(size)} tokens` }))}
-					/>
-				</Field>
-				<Field label="Reasoning" htmlFor="setup-thinking">
-					<Select
-						id="setup-thinking"
-						value={thinking}
-						onChange={setThinking}
-						items={(shelf?.thinking ?? []).map((level) => ({ value: level, label: EFFORT[level] ?? level }))}
 					/>
 				</Field>
 				{/* An app still missing a setting it needs is offered but cannot be

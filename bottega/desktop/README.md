@@ -46,13 +46,14 @@ pnpm install                 # at the workspace root
 pnpm --filter bottega start     # or `npm start` inside bottega/
 ```
 
-`＋` starts a chat and `Open a folder…` adds a directory. A sheet asks what
-the chat is about — the model, how hard it thinks, how much screen it gets,
-which apps it has — starting from the model and apps Settings chose, a 64k
-context and medium reasoning. All of it can change on a running chat from
-the status bar: an app that leaves takes its windows, one that arrives opens
-its first, and a smaller context is a different projection of the same
-state, not a history thrown away.
+`＋` starts a chat and `Open a folder…` adds a directory. A sheet asks the
+two things only you can choose — the model, and which apps the agent may
+reach — starting from what Settings chose. How much screen it gets and how
+hard the model thinks are set, not asked: a 64k context and medium
+reasoning, or what `bottega --context` gave a chat made there. Both choices
+can change on a running chat from the status bar: an app that leaves takes
+its windows, one that arrives opens its first, and a new model answers the
+next turn.
 
 **Settings** (⌘,) is everything about this machine. *Providers*: the
 services, their keys, and endpoints of your own — name one, say which of the

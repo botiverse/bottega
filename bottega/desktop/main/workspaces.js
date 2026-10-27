@@ -18,7 +18,6 @@ import { bottegaStore } from "@bottega/host/store.ts";
 import { createWorkspace as newWorkspace, newWorkspaceConfig, screenFor as screenOf } from "../../src/config.ts";
 import { offered } from "../../src/keys.ts";
 import { allModels, FAUX_PROVIDER } from "../../src/models.ts";
-import { THINKING_LEVELS } from "../../src/runtime.ts";
 import { readSettings } from "../../src/settings.ts";
 
 await installApps();
@@ -33,8 +32,6 @@ await installApps();
  */
 export const DEFAULT_CONTEXT = 64_000;
 
-/** What the picker offers. bottega stores `null` for off. */
-const THINKING = THINKING_LEVELS;
 /** A person is waiting on the answer and wants it thought about; the bench's `off` is `config.ts`'s to explain. */
 const DEFAULT_THINKING = "medium";
 
@@ -64,22 +61,20 @@ export function screenFor(config) {
 }
 
 /**
- * A fresh session in `workdir`, with whatever was picked for it — over the
- * settings, over this front end's own defaults: a working desk of a context,
- * and reasoning on. Without a provider picked anywhere, the keys on this
- * machine choose one, because a person opening an app has not passed
- * `--provider`, and asking them to before they can say anything is the kind of
- * thing a harness does and an app does not.
+ * A fresh session in `workdir`, with the model and apps picked for it — over
+ * the settings — on a working desk of a context with reasoning on, which are
+ * this front end's to set and nobody's to pick. Without a provider picked
+ * anywhere, the keys on this machine choose one, because a person opening an
+ * app has not passed `--provider`, and asking them to before they can say
+ * anything is the kind of thing a harness does and an app does not.
  */
 export async function createWorkspace(workdir, choice = {}) {
 	const config = newWorkspaceConfig(
 		{
 			provider: choice.provider,
 			model: choice.model,
-			thinking: choice.thinking,
 			workdir,
 			apps: choice.apps,
-			contextBudget: choice.contextBudget,
 			instructions: choice.instructions,
 		},
 		readSettings(),
@@ -152,12 +147,7 @@ export async function catalog() {
 		providers: list,
 		wants,
 		suggested: chosen ?? defaultTarget(),
-		context: DEFAULT_CONTEXT,
-		thinking: THINKING,
-		defaults: {
-			thinking: DEFAULT_THINKING,
-			apps: defaults.apps ?? [...DEFAULT_APPS],
-		},
+		defaults: { apps: defaults.apps ?? [...DEFAULT_APPS] },
 		// Every app this build knows and offers to a person — not one that is
 		// `unlisted`, which a bench turns on by name. The conversation cannot be
 		// dropped: a session nobody can talk to is not a session. One still

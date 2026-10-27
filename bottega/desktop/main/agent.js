@@ -16,7 +16,6 @@ import { transcript } from "@bottega/core/roles.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { fitScreen } from "../../src/config.ts";
-import { runtimeOf } from "../../src/runtime.ts";
 import { Session } from "../../src/session.ts";
 import { screenOf, snapshot, windowsOf } from "./snapshot.js";
 import { createWorkspace, DEFAULT_CONTEXT } from "./workspaces.js";
@@ -155,24 +154,17 @@ export class Agent {
 	}
 
 	/**
-	 * Change what this chat is talking to, and how much screen it gets.
+	 * Change what this chat is talking to, and what it may reach.
 	 *
 	 * Nothing has to be rebuilt: the workspace holds the apps and the screen is
-	 * drawn from them each turn, so a new budget is a different projection of the
-	 * same state and a new model simply answers the next one.
+	 * drawn from them each turn, so a new model simply answers the next one and
+	 * the screen is fitted to what it can hold.
 	 */
 	async configure(patch) {
 		const ws = this.session.ws;
 		const config = ws.data.config;
 		if (patch.provider) config.provider = patch.provider;
 		if ("model" in patch) config.model = patch.model || null;
-		if ("thinking" in patch) {
-			config.runtime = {
-				...runtimeOf(config),
-				thinking: patch.thinking && patch.thinking !== "off" ? patch.thinking : null,
-			};
-		}
-		if (patch.contextBudget) config.contextBudget = patch.contextBudget;
 		if ("instructions" in patch) config.instructions = patch.instructions?.trim() || null;
 		if (patch.apps) {
 			try {

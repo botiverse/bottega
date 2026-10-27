@@ -137,22 +137,11 @@ export function appLabel(shelf: BottegaCatalog | null, id: string): string {
 	return shelf?.apps.find((app) => app.id === id)?.label ?? id.charAt(0).toUpperCase() + id.slice(1);
 }
 
-/** A reasoning effort as the page says it. */
-export const EFFORT: Record<string, string> = {
-	off: "Off",
-	minimal: "Minimal",
-	low: "Low",
-	medium: "Medium",
-	high: "High",
-	xhigh: "Extra high",
-	max: "Max",
-};
-
 /** `64k`, `1M`: a token count as a person reads it. */
 export const short = (n: number) =>
 	n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M` : `${Math.round(n / 1000)}k`;
 
-/** The context sizes a chat can be given. A model's own window caps the list. */
+/** The window sizes an endpoint's model can be said to hold. */
 export const SIZES = [16_000, 32_000, 64_000, 128_000, 200_000, 256_000, 512_000, 1_000_000];
 
 /** A path with the home directory as `~`. */

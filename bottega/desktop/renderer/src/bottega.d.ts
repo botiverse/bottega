@@ -58,8 +58,6 @@ interface BottegaSession {
 	workdir: string;
 	step: number;
 	apps: string[];
-	contextBudget: number | null;
-	thinking: string;
 	instructions: string;
 }
 
@@ -169,11 +167,8 @@ interface BottegaCatalog {
 	/** The offered providers with no key yet — named, so they can be asked for. */
 	wants: { id: string; name: string }[];
 	suggested: { provider: string; model: string | null } | null;
-	/** The context budget a new chat starts with. */
-	context: number;
-	thinking: string[];
 	/** The rest of what a new chat starts with, from the settings. */
-	defaults: { thinking: string; apps: string[] };
+	defaults: { apps: string[] };
 	/** Every app this build knows, as a chat can be offered them. */
 	apps: BottegaAppChoice[];
 }
@@ -290,8 +285,6 @@ type BottegaAppSettingsResult = { ok: true; apps: BottegaAppSettings[] } | { ok:
 interface BottegaConfigPatch {
 	provider?: string;
 	model?: string;
-	contextBudget?: number;
-	thinking?: string;
 	apps?: string[];
 	instructions?: string;
 }
@@ -299,8 +292,6 @@ interface BottegaConfigPatch {
 interface BottegaDefaultsPatch {
 	provider?: string;
 	model?: string;
-	thinking?: string;
-	context?: number;
 	apps?: string[];
 }
 interface BottegaOpenRequest {
@@ -353,7 +344,7 @@ interface BottegaBridge {
 	probeModels(
 		spec: Pick<BottegaEndpointSpec, "api" | "baseUrl" | "key">,
 	): Promise<{ ok: true; models: string[] } | { ok: false; error: string }>;
-	/** Change the open chat's model, context size or reasoning effort. */
+	/** Change the open chat's model or its apps. */
 	configure(patch: BottegaConfigPatch): Promise<{ ok: boolean; error?: string }>;
 	setDefaults(patch: BottegaDefaultsPatch): Promise<BottegaDefaultsPatch>;
 	pickFolder(): Promise<{ workdir: string; sessions: BottegaChatSummary[] } | null>;

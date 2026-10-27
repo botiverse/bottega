@@ -67,7 +67,7 @@ pnpm --filter bottega run app   # or install ~/Applications/Bottega.app, for the
 ```
 
 `Open a folder…`, then `＋` starts a chat about it; a sheet asks for the
-model, how much screen it gets and which apps it has. Your screen holds the
+model and which apps it has. Your screen holds the
 conversation and the board you and the agent both work from; the agent's
 screen holds its windows, with the cost of each, and a strip of steps that
 scrubs back through what it saw. Settings (⌘,) holds the keys, the defaults

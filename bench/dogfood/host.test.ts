@@ -193,3 +193,35 @@ test("a cost cap stops the host as the first step past it begins", async () => {
 		"the cap is on the log",
 	);
 });
+
+test("a run that uses up its steps is a step cap, though the agent spoke on the way", async () => {
+	const { state, alive, exited } = host(["--max-steps", "3"]);
+	await up(state);
+	// It says it has started, then works on past the limit: the desktop stays quiet, since it spoke.
+	const script = [
+		'action: chat_post {"text": "on it"}\naction: ls {"path": "."}',
+		...Array(2).fill('action: ls {"path": "."}'),
+	];
+	post(state, { say: "look around", task: "T1", round: 0, sentAt: Date.now(), script });
+	await waitIdle(state, 30, alive);
+	assert.deepEqual(agentSaid(state), ["agent [T1] (step 1): on it"]);
+	// A run that ends its turn on its last allowed step is not one.
+	const yields = [...Array(2).fill('action: ls {"path": "."}'), 'action: chat_post {"text": "done"}\naction: wait {}'];
+	post(state, { say: "and again", task: "T2", round: 0, sentAt: Date.now(), script: yields });
+	await waitIdle(state, 30, alive);
+	post(state, { stop: true });
+	assert.equal(await exited, 0);
+
+	const log = events(state);
+	assert.deepEqual(
+		log.filter((event) => event.kind === "step_cap").map((event) => [event.task, event.round, event.steps]),
+		[["T1", 0, 3]],
+	);
+	assert.deepEqual(
+		log.filter((event) => event.kind === "task_round").map((event) => [event.task, event.steps, event.capped]),
+		[
+			["T1", 3, true],
+			["T2", 3, false],
+		],
+	);
+});

@@ -20,8 +20,10 @@
  *   cost, the provider's answer id, refused and failed calls;
  * - trouble: `provider_retry` (and `recovered` once a step completes after
  *   one), `provider_error` (the loop gave up), `cut`, `empty_answer`,
- *   `screen_refused`, `hold` (a turn owing a reply held open), `step_cap`,
- *   `hang` and `hang_end` (working, and no step for `--hang-minutes`), `capped`.
+ *   `screen_refused`, `hold` (a turn owing a reply held open), `step_cap` (a
+ *   run that took `--max-steps` steps and its last did not end the turn,
+ *   whether or not the agent had spoken), `hang` and `hang_end` (working, and
+ *   no step for `--hang-minutes`), `capped`.
  *
  * `status.json` holds the running totals. Billed cost is OpenRouter's own
  * record of each answer (`billed.jsonl`), looked up behind the run; until a
@@ -95,6 +97,7 @@ const mail = join(state, "mail");
 mkdirSync(mail, { recursive: true });
 const cap = Number(values.cap);
 const hangMs = Number(values["hang-minutes"]) * 60_000;
+const maxSteps = Number(values["max-steps"]);
 const route =
 	values.route && values.route !== "default"
 		? values.route.trim().startsWith("{")
@@ -199,6 +202,7 @@ log("host_start", {
 	model: ws.data.config.model,
 	route: route ?? "default",
 	cap,
+	maxSteps,
 	step: ws.data.step,
 });
 
@@ -293,6 +297,7 @@ let failedThisStep = 0;
 let lastHeld = JSON.stringify(ws.data.held ?? null);
 let hangOpen = 0;
 let turnSteps = 0;
+let lastEnded = true;
 let firstReply = 0;
 let lastReply = 0;
 
@@ -339,6 +344,7 @@ function stepsDone(): void {
 		};
 		totals.steps.push(row);
 		turnSteps += 1;
+		lastEnded = frame.ended === true;
 		log("step", {
 			...row,
 			...(task ? { round: task.round } : {}),
@@ -386,7 +392,6 @@ const view: Presenter = {
 	},
 	note(text) {
 		log("note", { text });
-		if (/still working after \d+ steps/.test(text)) log("step_cap", { step: session?.ws.data.step });
 		if (/the agent hit an error/.test(text)) {
 			log("provider_error", { step: session?.ws.data.step, message: text.slice(0, 600), recovered: false });
 			retries = 0;
@@ -417,10 +422,21 @@ const view: Presenter = {
 		} else if (!what && working) {
 			working = false;
 			totals.workingMs += now - turnStarted;
+			// The run used up its steps with the turn still open. The desktop says
+			// so only when the agent never spoke, so the last frame is asked.
+			const capped = turnSteps >= maxSteps && !lastEnded && !ending;
+			if (capped) {
+				log("step_cap", {
+					step: session?.ws.data.step,
+					steps: turnSteps,
+					...(task ? { task: task.task, round: task.round } : {}),
+				});
+			}
 			log("turn_end", {
 				step: session?.ws.data.step,
 				steps: turnSteps,
 				ms: now - turnStarted,
+				capped,
 				...(task ? { task: task.task } : {}),
 			});
 			if (task) {
@@ -431,6 +447,7 @@ const view: Presenter = {
 					firstReplyS: firstReply ? (firstReply - task.sentAt) / 1000 : null,
 					finalPostS: lastReply ? (lastReply - task.sentAt) / 1000 : null,
 					steps: turnSteps,
+					capped,
 				});
 			}
 			firstReply = 0;
@@ -454,7 +471,7 @@ const view: Presenter = {
 	},
 };
 
-session = new Session(ws, view, { maxSteps: Number(values["max-steps"]) });
+session = new Session(ws, view, { maxSteps });
 writeStatus();
 
 /* -- the mailbox --------------------------------------------------------------------------------- */

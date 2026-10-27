@@ -413,6 +413,12 @@ async function report(name: string): Promise<void> {
 
 	console.log("\n## stability");
 	const count = (kind: string) => list.filter((event) => event.kind === kind).length;
+	// A run that ended at the step limit with its turn still open. Hosts before
+	// 2026-10-27 marked one only when the agent had not spoken in it, and wrote
+	// no `capped`: there a run of the full limit is taken for one.
+	const limit = Number(starts.at(-1)?.maxSteps ?? 30);
+	const atCap = (event: Event) => event.capped === true || (event.capped === undefined && Number(event.steps) >= limit);
+	const caps = list.filter((event) => event.kind === "turn_end" && atCap(event));
 	const refused = steps.reduce((sum, s) => sum + Number(s.refused ?? 0), 0);
 	const failed = steps.reduce((sum, s) => sum + Number(s.failed ?? 0), 0);
 	const steers = list.filter((event) => event.kind === "say" && event.whileWorking).length;
@@ -421,7 +427,7 @@ async function report(name: string): Promise<void> {
 		`host starts ${starts.length} · crashes ${count("crash")} · hangs ${count("hang")} · ` +
 			`provider retries ${count("provider_retry")} (recovered ${recovered}, gave up ${count("provider_error")}) · ` +
 			`cut answers ${count("cut")} · empty answers ${count("empty_answer")} · screen refused ${count("screen_refused")} · ` +
-			`holds ${count("hold")} · step caps ${count("step_cap")} · refused calls ${refused} · failed calls ${failed} · ` +
+			`holds ${count("hold")} · step caps ${caps.length} · refused calls ${refused} · failed calls ${failed} · ` +
 			`cap stops ${count("capped")} · interventions ${count("intervene")} · lines sent mid-turn ${steers}`,
 	);
 	for (const event of list) {
@@ -438,7 +444,12 @@ async function report(name: string): Promise<void> {
 		else if (event.kind === "provider_retry") console.log(`  ${when} retry at step ${event.step}${said}`);
 		else if (event.kind === "recovered")
 			console.log(`  ${when} recovered at step ${event.step} after ${event.after} retry(ies)`);
-		else if (["cut", "empty_answer", "screen_refused", "step_cap", "capped", "hold"].includes(event.kind))
+		else if (event.kind === "turn_end" && caps.includes(event))
+			console.log(
+				`  ${when} step cap at step ${event.step}: ${event.steps} steps${event.task ? ` on ${event.task}` : ""}` +
+					(event.capped === undefined ? " (by the run's length: this host logged no cap)" : ""),
+			);
+		else if (["cut", "empty_answer", "screen_refused", "capped", "hold"].includes(event.kind))
 			console.log(`  ${when} ${event.kind} at step ${event.step}${said}`);
 		else if (event.kind === "intervene") console.log(`  ${when} intervention: ${event.text}`);
 	}
@@ -452,6 +463,7 @@ async function report(name: string): Promise<void> {
 	for (const id of ids) {
 		const says = list.filter((event) => event.kind === "say" && event.task === id);
 		const rounds = list.filter((event) => event.kind === "task_round" && event.task === id);
+		const capped = rounds.filter(atCap).length;
 		const verdicts = list.filter((event) => event.kind === "verdict" && event.task === id);
 		const reworks = verdicts.filter((event) => event.verdict === "rework").length;
 		const last = verdicts.filter((event) => event.verdict !== "rework").at(-1);
@@ -468,7 +480,7 @@ async function report(name: string): Promise<void> {
 		console.log(
 			[
 				id,
-				says.length,
+				`${says.length}${capped ? ` (${capped} at cap)` : ""}`,
 				verdict,
 				firstReply == null ? "—" : Number(firstReply).toFixed(0),
 				rounds.length ? finalPost.toFixed(0) : "—",
@@ -482,6 +494,26 @@ async function report(name: string): Promise<void> {
 					.slice(0, 60),
 			].join(" | "),
 		);
+	}
+
+	// A task whose last round ran out of steps has no final answer in it, whatever it posted on the way.
+	const left = ids.flatMap((id) => {
+		const last = list.filter((event) => event.kind === "task_round" && event.task === id).at(-1);
+		const sent = list.filter((event) => event.kind === "say" && event.task === id).at(-1);
+		return last && atCap(last) && last.round === sent?.round ? [{ id, last }] : [];
+	});
+	if (left.length) console.log("\nleft at the step cap, with no final post:");
+	for (const { id, last } of left) {
+		const sent = Number(last.sentAt);
+		const posts = list.filter(
+			(event) =>
+				event.kind === "post" && event.who === "agent" && event.task === id && event.at >= sent && event.at <= last.at,
+		);
+		const end = Math.max(...steps.filter((s) => s.task === id && s.round === last.round).map((s) => Number(s.step)));
+		const said = posts.at(-1)
+			? `${posts.length} post(s) on the way, the last at step ${posts.at(-1)?.step}, ${end - Number(posts.at(-1)?.step)} step(s) before the cap`
+			: "nothing posted";
+		console.log(`  ${id} round ${last.round}: ${last.steps} steps to step ${end}; ${said}`);
 	}
 
 	console.log("\n## time");

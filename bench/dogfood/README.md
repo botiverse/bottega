@@ -34,7 +34,9 @@ the host's starts, exits and crashes (with the cause from its log); every
 session's age, its task and round, wall time, prompt tokens, cache read,
 output, recorded cost and the provider's answer id; provider retries and
 whether the next step recovered; cut and empty answers; guard holds;
-step-cap hits; refused and failed calls; hangs (working with no step for 10
+step-cap hits (a run that used up its steps with its turn still open, whether
+or not the agent had spoken; `report` names a task left that way); refused
+and failed calls; hangs (working with no step for 10
 minutes, past the loop's own 90-second watchdog and a long test run). The
 container restarts a host that dies, three times at most, and the next host
 logs the crash.

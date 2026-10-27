@@ -90,6 +90,12 @@ export interface Frame {
 	thinking: string;
 	text: string;
 	actions: Action[];
+	/**
+	 * Whether this step ended the agent's turn: it yielded, or stopped without
+	 * a call and was not held. A run whose last step did not end it was cut off
+	 * by its host's step limit. Frames from before 2026-10-27 omit it.
+	 */
+	ended?: boolean;
 	/** Windows repainted since the previous prompt. */
 	damaged: string[];
 	reusablePrefixTokens: number;

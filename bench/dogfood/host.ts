@@ -9,8 +9,9 @@
  * (`df.ts` writes them); everything else goes to `events.jsonl`, one JSON
  * object a line, append-only, which `df.ts report` reads:
  *
- * - the host: `host_start`, `host_exit`, and `crash` with its cause when the
- *   last host left without a clean end;
+ * - the host: `host_start` (with the versions of the box's tools, null for
+ *   one missing), `host_exit`, and `crash` with its cause when the last host
+ *   left without a clean end;
  * - the person: `say` (a task's id and round, when it was sent), `verdict`,
  *   `intervene`;
  * - the conversation: `post`, `note`, `action`;
@@ -31,6 +32,7 @@
  * that estimate is what the cap stops on, as each step begins.
  */
 
+import { spawnSync } from "node:child_process";
 import {
 	appendFileSync,
 	closeSync,
@@ -195,6 +197,21 @@ async function workspace(): Promise<Workspace> {
 	return ws;
 }
 
+/**
+ * What the box gives the agent's shell, asked in the project as the agent
+ * would ask: a tool a restart lost shows here, not as the agent's first failed
+ * commit. Each is its version, or null.
+ */
+function tools(): Record<string, string | null> {
+	const found: Record<string, string | null> = {};
+	for (const tool of ["node", "pnpm", "git", "python3", "rg", "curl"]) {
+		const run = spawnSync(tool, ["--version"], { cwd: values.workdir, encoding: "utf8", timeout: 120_000 });
+		const line = run.stdout?.split("\n")[0] ?? "";
+		found[tool] = run.status === 0 ? (/\d+\.\d+[\w.]*/.exec(line)?.[0] ?? line.trim().slice(0, 40)) : null;
+	}
+	return found;
+}
+
 const ws = await workspace();
 const started = Date.now();
 log("host_start", {
@@ -204,6 +221,7 @@ log("host_start", {
 	cap,
 	maxSteps,
 	step: ws.data.step,
+	tools: tools(),
 });
 
 /* -- the running account, rebuilt from the log so a restarted host carries on -------------------- */

@@ -46,7 +46,11 @@ reasoning, the standard apps and git. The model is DeepSeek v4.1 flash pinned
 to `deepinfra/fp8` with no fallback, unless `--model`, `--route` or
 `--provider faux` says otherwise (Opus: `--model anthropic/claude-opus-5.5`,
 which cannot be pinned on Anthropic's API). No GitHub app (it wants a token)
-and no browser (the image has no Chrome); it has curl and the network.
+and no browser (the image has no Chrome); it has curl and the network. The
+box has git, pnpm (the mounted node's corepack, what it fetches kept with the
+session), python, ripgrep and curl; each host logs their versions as it
+starts, `start` prints them, and `start` builds the image first, so a restart
+gets the box as the Dockerfile has it.
 
 `--cap` is dollars billed, $1 by default and $2 for Opus: OpenRouter's own
 record of each answer, looked up behind the run (`billed.jsonl`), and until a

@@ -298,6 +298,8 @@ async function start(
 		`--cap ${cap}`,
 	].join(" ");
 	const lastUpdate = status(state)?.updated ?? 0;
+	// The box as the Dockerfile has it now, so a restart has what was added to it since; from the cache, a second.
+	docker(["build", "-q", "-t", IMAGE, here]);
 	docker([
 		"run",
 		"-d",
@@ -320,6 +322,9 @@ async function start(
 		"HOME=/root",
 		"-e",
 		"BOTTEGA_HOME=/state/home",
+		// pnpm as corepack fetched it, kept with the session: a restart does not fetch it again.
+		"-e",
+		"COREPACK_HOME=/state/corepack",
 		"-e",
 		"PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin",
 		...(provider === "openrouter" ? ["-e", `OPENROUTER_API_KEY=${openRouterKey()}`] : []),
@@ -337,7 +342,19 @@ async function start(
 	);
 	console.log(`  clone:   ${project} (branch dogfood/${name})`);
 	console.log(`  state:   ${state}`);
+	const tools = (events(state).findLast((event) => event.kind === "host_start")?.tools ?? {}) as Record<
+		string,
+		string | null
+	>;
+	console.log(`  box:     ${boxLine(tools)}`);
 	console.log(statusLine(name, status(state)));
+}
+
+/** The tools the host found in the box as it started, and any it did not. */
+function boxLine(tools: Record<string, string | null>): string {
+	const missing = Object.keys(tools).filter((tool) => !tools[tool]);
+	const found = Object.entries(tools).flatMap(([tool, version]) => (version ? [`${tool} ${version}`] : []));
+	return `${found.join(" · ")}${missing.length ? ` · MISSING: ${missing.join(", ")}` : ""}`;
 }
 
 function diff(name: string, full: boolean): void {
@@ -402,6 +419,7 @@ async function report(name: string): Promise<void> {
 	const workingMs = list.filter((event) => event.kind === "turn_end").reduce((sum, event) => sum + Number(event.ms), 0);
 	const upMs = lastAt - first;
 	console.log(`# ${name}: ${settings.model} · route ${settings.route} · cap $${settings.cap}`);
+	if (starts.at(-1)?.tools) console.log(`box: ${boxLine(starts.at(-1)?.tools)}`);
 	console.log(
 		`up ${minutes(Math.round(upMs / 60_000))} since ${new Date(first).toISOString().slice(0, 16)}Z · ` +
 			`working ${minutes(Math.round(workingMs / 60_000))}, idle ${minutes(Math.round((upMs - workingMs) / 60_000))} · ` +

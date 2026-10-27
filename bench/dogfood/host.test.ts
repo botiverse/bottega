@@ -153,6 +153,11 @@ test("tasks in, answers out; idle, woken by the person and by the inbox; judged;
 		log.filter((event) => ["host_start", "host_exit", "crash"].includes(event.kind)).map((event) => event.kind),
 		["host_start", "host_exit"],
 	);
+	// The box's tools as the host found them in the project (here, this machine's): pnpm among them, for the git hooks.
+	const tools = log.find((event) => event.kind === "host_start")?.tools;
+	assert.deepEqual(Object.keys(tools), ["node", "pnpm", "git", "python3", "rg", "curl"]);
+	assert.match(tools.pnpm, /^\d+\.\d+/);
+	assert.match(tools.git, /^\d+\.\d+/);
 });
 
 test("a host that went away without a clean end is a crash, logged when the next one starts", async () => {

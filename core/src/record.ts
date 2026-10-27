@@ -265,6 +265,16 @@ export interface RunResult {
  */
 export const RESULT_MARKER = "BOTTEGA_RESULT";
 
+/**
+ * Where a run is asked to leave its `RunResult`, if it is. A runtime that would
+ * sum a result only to throw it away asks this first: `summarize` reads every
+ * frame the session has recorded, and a session that never stops records
+ * without end.
+ */
+export function resultFile(): string | undefined {
+	return process.env.BOTTEGA_RESULT_FILE || undefined;
+}
+
 /** Add up what the workspace recorded into a `RunResult`. */
 export function summarize(ws: Workspace, outcome: string, steps: number): RunResult {
 	const usage = ws.totalUsage();
@@ -292,7 +302,7 @@ export function summarize(ws: Workspace, outcome: string, steps: number): RunRes
  * agent". Never fails the run: the result is for analysis, the work is done.
  */
 export function writeResult(result: RunResult): void {
-	const file = process.env.BOTTEGA_RESULT_FILE;
+	const file = resultFile();
 	if (!file) return;
 	console.log(`\n${RESULT_MARKER} ${JSON.stringify(result)}`);
 	try {

@@ -29,7 +29,7 @@ import { DEFAULT_APPS } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace, personActs, toolsFor } from "@bottega/core/actions.ts";
 import { type Action, getApp, missingConfig } from "@bottega/core/app.ts";
 import { overheadTokens, systemPrompt } from "@bottega/core/prompt.ts";
-import { summarize, traceMeta, writeResult } from "@bottega/core/record.ts";
+import { resultFile, summarize, traceMeta, writeResult } from "@bottega/core/record.ts";
 import { renderWorkspace } from "@bottega/core/render.ts";
 import { isSpeaking, personSays } from "@bottega/core/roles.ts";
 import { applyCall, type BegunStep, beginStep, finishStep, runEnded, settledOutcome } from "@bottega/core/step.ts";
@@ -337,11 +337,13 @@ export default function (pi: ExtensionAPI) {
 	// `agent_end` may fire before a retry or a queued follow-up, and the file is
 	// rewritten each time, so what is left is the state at the last ending. A
 	// run the world did not end — the person did, or pi did — is reported by
-	// whether the agent ever spoke, the way a yielded one is.
+	// whether the agent ever spoke, the way a yielded one is. With no file asked
+	// for, nothing is summed: the sum reads every frame, which in a session that
+	// never stops is past what one string can hold.
 	pi.on("agent_end", async () => {
 		if (!ws) return;
 		ws.save();
-		writeResult(summarize(ws, ended ?? settledOutcome(ws.data.spoke ?? false), ws.data.step));
+		if (resultFile()) writeResult(summarize(ws, ended ?? settledOutcome(ws.data.spoke ?? false), ws.data.step));
 	});
 
 	// The person's hands on an app, from the terminal: `/act board add "ship 0.2"`.

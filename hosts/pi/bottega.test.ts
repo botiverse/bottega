@@ -10,7 +10,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -431,6 +431,29 @@ test("a run that spoke is done, and one that never did is idle — the world's w
 	assert.equal(done.outcome, "done");
 	assert.equal(done.steps, 2);
 	assert.equal(ctx.aborted, 0, "a run that yields is pi's to end");
+});
+
+test("with no result file asked for, the run's end reads none of the frames", async () => {
+	const fake = fakePi();
+	extension(fake.pi as never);
+	const cwd = mkdtempSync(join(tmpdir(), "bottega-work-"));
+	const ctx = { ...fakeCtx(cwd), sessionManager: { getSessionId: () => "unsummed" } };
+	await fake.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
+	await fake.handlers.get("before_agent_start")?.(
+		{ type: "before_agent_start", messageType: "user", prompt: "go", systemPrompt: "" },
+		ctx,
+	);
+	await screen(fake, ctx);
+	await call(fake, "ls", { path: "." });
+	await yields(fake, ctx);
+	// A frame no reader could parse stands for one too long to read.
+	const home = process.env.PI_BOTTEGA_HOME as string;
+	const dir = readdirSync(home, { recursive: true }).find((path) => String(path).endsWith("pi-unsummed"));
+	const frames = join(home, String(dir), "frames.jsonl");
+	assert.ok(existsSync(frames), "the session recorded its step");
+	writeFileSync(frames, "{ not a frame\n");
+	await fake.handlers.get("agent_end")?.({ type: "agent_end", messages: [] }, ctx);
+	await assert.rejects(result(fake, ctx), SyntaxError, "a summary asked for still reads them");
 });
 
 test("an agent repeating one call with one result is stopped, the way bottega stops it", async () => {

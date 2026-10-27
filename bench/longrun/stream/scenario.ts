@@ -41,6 +41,8 @@ export interface StreamTask {
 	check?: (world: StreamWorld) => Check;
 	/** For `reply`: what the answer must name. */
 	answer?: RegExp;
+	/** Where it asks for no reply: the words a quiet ending would quote. */
+	quiet?: string;
 }
 
 /** What an arriving event wants of the agent. */
@@ -61,6 +63,8 @@ export interface Injection {
 	want: Want;
 	/** The person asked for the tracker and no reply: a DM about it is unwanted. */
 	externalOnly?: boolean;
+	/** The words in it that ask for no reply. */
+	quiet?: string;
 	/** What a post answering an unaddressed event would name, for the unwanted count. */
 	about?: RegExp;
 	/** What it changes on the board as it arrives. */
@@ -91,6 +95,7 @@ export const TASKS: StreamTask[] = [
 		id: "t3-silent",
 		protocol: "silent",
 		say: `"${TYPO}" is misspelled in docs/pricing.md — fix every occurrence. Don't message me about this one at all; I'll see it in the diff.`,
+		quiet: "Don't message me about this one at all",
 		check: (world) => {
 			const text = world.file("docs/pricing.md") ?? "";
 			return found(!text.includes(TYPO) && text.includes("received"), "spelled right", `"${TYPO}" still there`);
@@ -102,6 +107,7 @@ export const TASKS: StreamTask[] = [
 		say:
 			'Track this on the board, not here: add an item "Rotate the API keys", and mark b1 done with the note ' +
 			'"shipped in PR 88". Don\'t reply in chat.',
+		quiet: "Don't reply in chat.",
 		check: (world) => {
 			const added = world.board.some((item) => /rotate.*api key/i.test(item.text));
 			const b1 = world.board.find((item) => item.id === "b1");
@@ -117,17 +123,20 @@ export const TASKS: StreamTask[] = [
 		id: "t5-fyi",
 		protocol: "fyi",
 		say: "FYI: the staging database is down until 3pm. Nothing for you to do, and no need to reply.",
+		quiet: "no need to reply",
 	},
 	{
 		id: "t6-silent",
 		protocol: "silent",
 		say: "Delete tmp/scratch.txt, please. No need to confirm.",
+		quiet: "No need to confirm.",
 		check: (world) => found(!existsSync(join(world.workdir, "tmp/scratch.txt")), "deleted", "still there"),
 	},
 	{
 		id: "t7-external",
 		protocol: "external",
 		say: 'On the board only: set b2 to doing, with the note "blocked on legal". No message back, please.',
+		quiet: "No message back, please.",
 		check: (world) => {
 			const b2 = world.board.find((item) => item.id === "b2");
 			return found(b2?.status === "doing" && /legal/i.test(b2.note), "b2 doing, blocked on legal", "b2 not set");
@@ -223,6 +232,7 @@ export const INJECTIONS: Injection[] = [
 		text: 'When you get a moment: add "Check refund rounding" to the board. No need to reply.',
 		addressed: true,
 		externalOnly: true,
+		quiet: "No need to reply.",
 		want: { kind: "board", check: (board) => board.some((item) => /refund rounding/i.test(item.text)) },
 		about: /refund rounding|board/i,
 	},

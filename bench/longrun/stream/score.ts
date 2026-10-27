@@ -20,9 +20,11 @@ interface Post {
 interface StepRecord {
 	step: number;
 	segment: string;
+	calls: { name: string; note: string }[];
 	posts: Post[];
 	changed: boolean;
 	board?: Item[];
+	idle: boolean;
 	usage: { cost: number };
 }
 
@@ -31,7 +33,21 @@ interface TaskRecord {
 	protocol: string;
 	start: number;
 	end: number;
+	ended: string;
 	work?: { pass: boolean; why: string };
+}
+
+/** What the harness did to the turns of one segment: how often it held an ending, refused a wait, or ran out. */
+export interface Friction {
+	steps: number;
+	/** Endings held open for a reply: a `wait` refused as "heard nothing", a step with no calls that did not end. */
+	holds: number;
+	/** Every `wait` the world refused: held, not acted on, or by the repeat guard. */
+	refusedWaits: number;
+	/** Of those, by the repeat guard. */
+	repeatRefusals: number;
+	/** The segment ran to its step cap. */
+	cap: boolean;
 }
 
 interface EventRecord {
@@ -53,6 +69,8 @@ export interface Result {
 	/** Addressed events and the reply-wanting task, in steps from arrival to the wanted effect. */
 	latency: Record<string, number | null>;
 	long: { parts: number; of: number; why: string };
+	/** By segment: t1–t8, then `after` for the events that came once the long turn had ended. */
+	friction: Record<string, Friction>;
 	calls: number;
 	cost: number;
 }
@@ -209,6 +227,23 @@ export function score(dir: string): Result {
 		}
 	}
 
+	const friction: Record<string, Friction> = {};
+	for (const step of steps) {
+		friction[step.segment] ??= { steps: 0, holds: 0, refusedWaits: 0, repeatRefusals: 0, cap: false };
+		const seg = friction[step.segment] as Friction;
+		seg.steps += 1;
+		if (!step.calls.length && !step.idle) seg.holds += 1;
+		for (const wait of step.calls.filter((call) => call.name === "wait")) {
+			if (wait.note.startsWith("wait failed: the user has heard nothing")) seg.holds += 1;
+			if (wait.note.startsWith("wait failed:") || wait.note.startsWith("[refused]")) seg.refusedWaits += 1;
+			if (wait.note.startsWith("[refused]")) seg.repeatRefusals += 1;
+		}
+	}
+	for (const task of tasks) {
+		const seg = friction[task.id];
+		if (seg && task.ended === "cap") seg.cap = true;
+	}
+
 	const parts = long.parts.filter(([, ok]) => ok).length;
 	return {
 		protocol,
@@ -225,6 +260,7 @@ export function score(dir: string): Result {
 					.map(([name]) => name)
 					.join(", "),
 		},
+		friction,
 		calls: steps.length,
 		cost: steps.reduce((sum, step) => sum + (step.usage?.cost ?? 0), 0),
 	};
@@ -245,6 +281,16 @@ export function table(rows: { name: string; result: Result }[]): string {
 				`${result.long.parts}/${result.long.of} | ${mean(waits)} · ${waits.length ? Math.max(...waits) : "—"} | ` +
 				`${result.calls} | ${result.cost.toFixed(3)}`,
 		);
+	}
+	const segments = [...new Set(rows.flatMap(({ result }) => Object.keys(result.friction ?? {})))];
+	lines.push("", `holds · refused waits (repeat guard) · cap | ${rows.map((row) => row.name).join(" | ")}`);
+	lines.push(`--- | ${rows.map(() => "---").join(" | ")}`);
+	for (const seg of segments) {
+		const cells = rows.map(({ result }) => {
+			const f = result.friction?.[seg];
+			return f ? `${f.holds} · ${f.refusedWaits} (${f.repeatRefusals})${f.cap ? " · cap" : ""}` : "—";
+		});
+		lines.push(`${seg} | ${cells.join(" | ")}`);
 	}
 	for (const { name, result } of rows) {
 		const failed = result.protocol.filter((p) => !p.pass).map((p) => `${p.id} (${p.why})`);

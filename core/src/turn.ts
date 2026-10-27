@@ -32,7 +32,8 @@
  * that result: with the facts alone it fell to 74%.
  */
 
-import { type AppDef, registerApps, type WindowState } from "./app.ts";
+import { type AppDef, registerApps, Type, type WindowState } from "./app.ts";
+import { hasFeature } from "./features.ts";
 import { type Arrival, unseen } from "./inbox.ts";
 import { conversationApp } from "./roles.ts";
 import type { Workspace } from "./workspace.ts";
@@ -88,12 +89,51 @@ function actedOn(ws: Workspace): boolean {
  */
 const HOLDS = 4;
 
-/** The person's last message has had no reply: the conversation's last turn is theirs. */
+/**
+ * The person's last message has had no reply: the conversation's last turn is
+ * theirs, and they did not ask for none (`quiet`).
+ */
 function owedMessage(ws: Workspace): number | undefined {
 	const talk = conversationApp(ws.data.config.apps)?.conversation;
 	const last = talk?.turns(ws).at(-1);
-	return last?.who === "user" ? last.step : undefined;
+	if (last?.who !== "user" || ws.data.quiet?.message === last.step) return undefined;
+	return last.step;
 }
+
+/** Words as a quote is matched: case, quotes, dashes and runs of white space set aside. */
+function plain(text: string): string {
+	return text
+		.toLowerCase()
+		.replace(/[\u2018\u2019`]/g, "'")
+		.replace(/[\u201c\u201d]/g, '"')
+		.replace(/[\u2013\u2014]/g, "-")
+		.replace(/\s+/g, " ")
+		.replace(/^[\s"'.,;:!-]+|[\s"'.,;:!-]+$/g, "");
+}
+
+/** The shortest quote that can stand for "no reply, please": "no need to reply" is sixteen. */
+const QUOTE_MIN = 8;
+
+/**
+ * Whether a quote is the person's: their own words, in a message they sent
+ * since the agent last posted. What makes a quiet ending a checked act rather
+ * than a claim — a model that answered in its own text cannot quote a request
+ * for silence nobody made.
+ */
+function quotes(ws: Workspace, quote: string): boolean {
+	const wanted = plain(quote);
+	if (wanted.length < QUOTE_MIN) return false;
+	const turns = conversationApp(ws.data.config.apps)?.conversation?.turns(ws) ?? [];
+	const since = turns.length - [...turns].reverse().findIndex((turn) => turn.who === "agent");
+	const theirs = turns.slice(since > turns.length ? 0 : since).filter((turn) => turn.who === "user");
+	return theirs.some((turn) => plain(turn.text).includes(wanted));
+}
+
+/** Whether this session states its quiet endings (the `quiet-ending` feature). */
+const statesQuiet = (ws: Workspace) => hasFeature(ws.data.config.features, "quiet-ending");
+
+/** How a turn the user asked to end quietly ends, said where an ending was refused. */
+const QUIET_HINT = "; if they asked for no reply, `wait` with `quiet` quoting their words ends the turn";
 
 /**
  * A turn is ending — a step with no calls, or `wait` — while the person's
@@ -195,7 +235,8 @@ function lines(ws: Workspace): string[] {
 	if (talk && held?.step === ws.data.step && held.message === owedMessage(ws)) {
 		out.push(
 			"! you tried to end your turn with nothing sent — the user has heard nothing since their last message. " +
-				`Text outside a tool call reaches nobody: ${talk.speak} is the only thing they see`,
+				`Text outside a tool call reaches nobody: ${talk.speak} is the only thing they see` +
+				(statesQuiet(ws) ? QUIET_HINT : ""),
 		);
 	}
 	// The clock, when there is one: a run that does not know its budget is
@@ -244,10 +285,35 @@ export const turn: AppDef = {
 				"answered, or asked, or finished and reported. Nothing happens until something changes — the user " +
 				"speaks, the board moves. A step with no calls ends the turn the same way.",
 			yields: true,
-			run(_args, ctx) {
-				if (!actedOn(ctx.ws)) {
+			params: Type.Object({
+				quiet: Type.Optional(
+					Type.String({
+						description:
+							'Only when the user asked for no reply ("don\'t reply", "no need to confirm", "nothing for ' +
+							'you to do"): their own words saying so, copied from the conversation. The turn then ends ' +
+							"with nothing sent; words they did not write are refused.",
+					}),
+				),
+			}),
+			run(args: { quiet?: string }, ctx) {
+				const ws = ctx.ws;
+				// Owing nothing, a quiet ending is any ending.
+				const quiet = statesQuiet(ws) && owedMessage(ws) !== undefined ? args.quiet?.trim() : undefined;
+				if (quiet) {
+					if (!quotes(ws, quiet)) {
+						throw new Error(
+							`"${quiet.slice(0, 80)}" is not what the user said since your last post — quote their own ` +
+								"words asking for no reply, or answer them",
+						);
+					}
+					const asked = owedMessage(ws);
+					if (asked !== undefined) ws.data.quiet = { message: asked };
+					return "waiting for the user — they asked for no reply";
+				}
+				if (!actedOn(ws)) {
 					throw new Error(
-						"the user's last input has not been acted on — answer it, or do what it asks, before waiting",
+						"the user's last input has not been acted on — answer it, or do what it asks, before waiting" +
+							(statesQuiet(ws) ? QUIET_HINT : ""),
 					);
 				}
 				if (holdSilentEnd(ctx.ws)) {

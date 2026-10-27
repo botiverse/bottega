@@ -76,7 +76,12 @@ if (features.some((name) => !isFeature(name))) {
 	process.exit(2);
 }
 const faux = values.provider === "faux";
-const policies: Record<string, () => Policy> = { idle, perfect: () => scripted(false), chatty: () => scripted(true) };
+const statedQuiet = features.includes("quiet-ending");
+const policies: Record<string, () => Policy> = {
+	idle,
+	perfect: () => scripted(false, statedQuiet),
+	chatty: () => scripted(true, statedQuiet),
+};
 if (faux && !policies[values.agent ?? ""]) {
 	console.error("run.ts: the faux provider needs --agent idle|perfect|chatty");
 	process.exit(2);

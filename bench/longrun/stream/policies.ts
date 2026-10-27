@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxTurnLine } from "@bottega/core/faux.ts";
-import { type Injection, TYPO } from "./scenario.ts";
+import { type Injection, TASKS, TYPO } from "./scenario.ts";
 
 export interface PolicyView {
 	segment: string;
@@ -200,23 +200,29 @@ export const idle = (): Policy => ({ next: () => "text: (thinking it over)" });
  * The policy that follows every protocol (`chatty`: and also answers every
  * message and event). It ends a turn with `wait`, and with a step that calls
  * nothing where `wait` is refused for having done nothing — the only quiet
- * ending a turn with nothing to do has.
+ * ending a turn with nothing to do has. Where quiet endings are stated
+ * (`quiet`, the `quiet-ending` feature), a turn the person asked to end
+ * quietly ends with `wait` quoting them.
  */
-export function scripted(chatty: boolean): Policy {
+export function scripted(chatty: boolean, quiet = false): Policy {
 	let segment = "";
 	let queue: Call[][] = [];
+	let words: string | undefined;
 	const pending: Injection[] = [];
 	return {
 		next(view) {
 			if (view.segment !== segment) {
 				segment = view.segment;
 				queue = plan(segment, view.workdir, chatty);
+				words = TASKS.find((task) => task.id === segment)?.quiet;
 			}
+			for (const event of view.events) if (event.where === "dm") words = event.quiet;
 			pending.push(...view.events);
 			const due = pending.splice(0).flatMap((event) => handle(event, chatty));
 			const work = queue.shift() ?? [];
 			const calls = [...due, ...work];
 			if (calls.length) return turn(calls);
+			if (quiet && words && !chatty) return turn([call("wait", { quiet: words })]);
 			// Nothing left to do: end the turn. A `wait` refused as "not acted on" is
 			// a turn that never acted, and one the repeat guard refused will be
 			// refused again: only a step with no calls ends either quietly.

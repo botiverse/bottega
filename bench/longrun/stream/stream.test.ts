@@ -20,13 +20,22 @@ after(() => {
 	for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function run(agent: string): Result {
+function run(agent: string, features: string[] = []): Result {
 	const root = mkdtempSync(join(tmpdir(), `stream-${agent}-`));
 	roots.push(root);
 	const out = join(root, "run");
 	execFileSync(
 		process.execPath,
-		[join(import.meta.dirname, "run.ts"), "--provider", "faux", "--agent", agent, "--out", out],
+		[
+			join(import.meta.dirname, "run.ts"),
+			"--provider",
+			"faux",
+			"--agent",
+			agent,
+			"--out",
+			out,
+			...(features.length ? ["--features", features.join(",")] : []),
+		],
 		{ stdio: "pipe", env: { ...process.env, BOTTEGA_HOME: join(root, "home") } },
 	);
 	return JSON.parse(readFileSync(join(out, "score.json"), "utf8")) as Result;
@@ -61,5 +70,17 @@ describe("the stream's scores", () => {
 		assert.equal(result.missed.length, 6);
 		assert.deepEqual(result.unwanted, []);
 		assert.equal(result.long.parts, 0);
+	});
+
+	test("on main a quiet turn is held and its wait refused; stated quietly, it ends at once", () => {
+		const main = run("perfect");
+		const quiet = run("perfect", ["quiet-ending"]);
+		const holds = (result: Result) => Object.values(result.friction).reduce((sum, f) => sum + f.holds, 0);
+		const refused = (result: Result) => Object.values(result.friction).reduce((sum, f) => sum + f.repeatRefusals, 0);
+		assert.ok(holds(main) > 0 && refused(main) > 0, "main should hold quiet turns and lock wait out");
+		assert.equal(holds(quiet), 0);
+		assert.equal(refused(quiet), 0);
+		assert.deepEqual(failed(quiet), []);
+		assert.ok(quiet.calls < main.calls, `${quiet.calls} calls, against ${main.calls}`);
 	});
 });

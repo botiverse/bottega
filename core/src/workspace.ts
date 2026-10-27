@@ -397,6 +397,11 @@ export interface WorkspaceData {
 	 */
 	held?: { message: number; step: number; count: number };
 	/**
+	 * The person's message whose reply was waived: they asked for none, and the
+	 * agent quoted them saying so (`wait` with `quiet`, the `quiet-ending` feature).
+	 */
+	quiet?: { message: number };
+	/**
 	 * The transcript an incremental context carries between steps — the screen
 	 * as last painted whole, the model's answers since, its tools' results, the
 	 * changes shown. Absent under a fresh context. See `context.ts`.

@@ -15,6 +15,7 @@
 
 import { createHash } from "node:crypto";
 import { type Ctx, ctxOf, enabledApps, getApp, hasApp, pinRoom, toolName, usageOf } from "./app.ts";
+import { hasFeature } from "./features.ts";
 
 type AnyApp = ReturnType<typeof getApp>;
 
@@ -500,10 +501,12 @@ export function stall(ws: Workspace): { repeats: number; label: string; tool: st
 			app.verbs.filter((verb) => verb.yields).map((verb) => toolName(app, verb)),
 		),
 	);
+	// Where a quiet ending is stated, no `wait` is counted, let or held or refused: holding a turn is the
+	// turn's business, and a held quiet turn counted would lock its own way out.
+	const quiet = hasFeature(ws.data.config.features, "quiet-ending");
 	const ended = (entry: { tool: string; note: string }) =>
 		yielding.has(entry.tool) &&
-		!entry.note.startsWith(`${entry.tool} failed:`) &&
-		!entry.note.startsWith(`${entry.tool} rejected:`);
+		(quiet || (!entry.note.startsWith(`${entry.tool} failed:`) && !entry.note.startsWith(`${entry.tool} rejected:`)));
 	const counts = new Map<string, { n: number; tool: string; args: string }>();
 	for (const entry of recent) {
 		if (entry.note.startsWith(REFUSED) || ended(entry)) continue;

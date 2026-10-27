@@ -19,6 +19,13 @@ its test passes, align a version across files, rename across code and prose,
 fix code against a spec, answer a question out loud. Runs headless with one
 command and any model; the check decides, never the agent's word.
 
+## dogfood
+
+One session kept up in a container for hours and given small real tasks one
+after another from this machine: say, read, review its branch, accept or send
+back. One append-only log of its stability, time and cost against the
+session's age, a report over it, and a billed cost cap.
+
 ## polyglot
 
 Ten exercises from the Aider polyglot benchmark, bottega against a deliberately

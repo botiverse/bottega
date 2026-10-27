@@ -85,6 +85,19 @@ describe("how a run ends", () => {
 		assert.equal(ws.data.held?.step, 2);
 	});
 
+	test("each frame says whether its step ended the turn, so a run its host cut short can be told apart", async () => {
+		const ws = await session([
+			'action: ls {"path": "."}',
+			"text: Nothing here but an empty project.",
+			'action: chat_post {"text": "Nothing here."}\naction: wait {}',
+		]);
+		await runSession(ws, { limit: 10 });
+		assert.deepEqual(
+			ws.frames<{ ended?: boolean }>().map((frame) => frame.ended),
+			[false, false, true],
+		);
+	});
+
 	test("an agent repeating one call with one result is stopped before the step budget is", async () => {
 		const ws = await session(Array.from({ length: 12 }, () => 'action: ls {"path": "."}'));
 		const { steps, outcome } = await runSession(ws, { limit: 12 });

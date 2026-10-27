@@ -90,16 +90,23 @@ export interface Frame {
 	thinking: string;
 	text: string;
 	actions: Action[];
+	/**
+	 * Whether this step ended the agent's turn: it yielded, or stopped without
+	 * a call and was not held. A run whose last step did not end it was cut off
+	 * by its host's step limit. Frames from before 2026-10-27 omit it.
+	 */
+	ended?: boolean;
 	/** Windows repainted since the previous prompt. */
 	damaged: string[];
 	reusablePrefixTokens: number;
 	reusablePrefixShare: number;
 	/**
 	 * How the screen reached the model: the strategy, the tokens new this step,
-	 * and whether the screen went whole. Frames from before 2026-09-13 omit it
-	 * and were all fresh.
+	 * and whether the screen went whole — with how many of the model's own
+	 * answers were kept after it (`keep-answers-*`), when any were. Frames from
+	 * before 2026-09-13 omit it and were all fresh.
 	 */
-	context?: { mode: ContextMode; sent: number; painted: boolean };
+	context?: { mode: ContextMode; sent: number; painted: boolean; kept?: number };
 	/**
 	 * What the provider counted. The prompt is `input + cacheRead + cacheWrite`;
 	 * frames from before 2026-10-24 omit `cacheWrite`, which on Claude is most

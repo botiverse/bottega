@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { placeMarks, splitForCache } from "./context.ts";
 
 describe("forward-looking breakpoints", () => {
@@ -349,5 +349,258 @@ describe("the incremental context, the default", () => {
 		await step(ws, "twist");
 		assert.ok(ws.data.context, "a name no longer known turned the default off");
 		assert.match(systemPrompt(ws.data.config.apps, undefined, ws.data.config.features), /shown whole again/);
+	});
+});
+
+// -- carried across repaints and messages: the turn-free switches ---------------
+
+/** A conversation that draws what the person says into its window, so a message is a changed window. */
+const said: { text: string; step: number }[] = [];
+const hall: AppDef = {
+	name: "hall",
+	summary: "a conversation that shows itself",
+	defaults: { budget: 200, anchor: "bottom" },
+	openAtStart: "",
+	verbs: [],
+	conversation: {
+		speak: "`hall_say`",
+		hear: (text, ctx) => {
+			said.push({ text, step: ctx.step });
+			ctx.ws.windows.find((win) => win.app === "hall")?.lines.push(`person: ${text}`);
+		},
+		said: () => false,
+		turns: () => said.map((turn, i) => ({ id: `h${i + 1}`, step: turn.step, who: "user" as const, text: turn.text })),
+	},
+};
+registerApps(hall);
+
+/** One step whose answer reasons, may say something, and calls what it is given — or nothing. */
+async function answer(ws: Workspace, text: string, ...calls: string[]) {
+	const begun = beginStep(ws);
+	const id = (name: string) => `s${begun.step}-${name}`;
+	const actions = [];
+	for (const name of calls) {
+		const result = await applyAction(ws, { type: "toolCall", id: id(name), name, arguments: {} });
+		actions.push({ name, arguments: {}, note: result.note });
+	}
+	const message: AssistantMessage = {
+		role: "assistant",
+		content: [
+			{ type: "thinking", thinking: `why step ${begun.step} `.repeat(20), thinkingSignature: `signed-${begun.step}` },
+			...(text ? [{ type: "text" as const, text: `s${begun.step}: ${text}` }] : []),
+			...calls.map((name) => ({ type: "toolCall" as const, id: id(name), name, arguments: {} })),
+		],
+		api: "anthropic-messages",
+		provider: "faux",
+		model: "faux",
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: calls.length ? "toolUse" : "stop",
+		timestamp: Date.now(),
+	};
+	await finishStep(ws, begun, { message, actions });
+	return { begun, message };
+}
+
+/**
+ * A request in short: `SCREEN` the whole screen, `a4` the answer given at
+ * step 4 and `r` its result, `a8.text` an answer that called nothing,
+ * `delta` the windows that changed (`delta+msg` when the person's line is
+ * among them, `delta!` when it says the last answer reached nobody), `note`
+ * the line after the answers a repaint kept.
+ */
+function layoutOf(messages: Message[]): string {
+	return messages
+		.map((message) => {
+			if (message.role === "assistant") {
+				const call = message.content.find((block) => block.type === "toolCall");
+				if (call?.type === "toolCall") return `a${call.id.slice(1).split("-")[0]}`;
+				const text = message.content.find((block) => block.type === "text");
+				return `a${text?.type === "text" ? text.text.slice(1).split(":")[0] : "?"}.text`;
+			}
+			if (message.role === "toolResult") return "r";
+			const text = textOf(message);
+			if (text.startsWith("WORKSPACE · workdir")) return "SCREEN";
+			if (text.startsWith("WORKSPACE · the whole screen above")) return "note";
+			if (text.includes("reached nobody")) return "delta!";
+			return text.includes("person:") ? "delta+msg" : "delta";
+		})
+		.join(" ");
+}
+
+/**
+ * The scripted stream: the person speaks before steps 4 and 6, in the middle
+ * of the work; step 8's answer is text alone; then the turn goes on, long,
+ * until what is kept overflows a 3,000-token screen. Returns each step's
+ * request in short, a `*` on those that drew the screen whole.
+ */
+async function stream(features: Feature[]): Promise<string[]> {
+	said.length = 0;
+	const ws = await workspace(features, 3000, ["knob", "hall"]);
+	const out: string[] = [];
+	for (let i = 1; i <= 18; i += 1) {
+		if (i === 4 || i === 6) personSays(ws, `one more thing, before step ${i}`);
+		const { begun } = i === 8 ? await answer(ws, "done, as plain text") : await answer(ws, "", "twist");
+		assert.ok(begun.total <= 3000, `step ${i} sent ${begun.total} tokens, over the budget`);
+		out.push(`${begun.step}${begun.painted ? "*" : ""} ${layoutOf(begun.messages)}`);
+	}
+	return out;
+}
+
+describe("the context across a stream, under the turn-free switches", () => {
+	test("by default, each message drops the turn, and a long turn keeps all until it overflows", async () => {
+		assert.deepEqual(await stream([]), [
+			"1* SCREEN",
+			"2 SCREEN a1 r delta",
+			"3 SCREEN a1 r delta a2 r delta",
+			"4* SCREEN",
+			"5 SCREEN a4 r delta",
+			"6* SCREEN",
+			"7 SCREEN a6 r delta",
+			"8 SCREEN a6 r delta a7 r delta",
+			"9 SCREEN a6 r delta a7 r delta a8.text delta",
+			"10 SCREEN a6 r delta a7 r delta a8.text delta a9 r delta",
+			"11 SCREEN a6 r delta a7 r delta a8.text delta a9 r delta a10 r delta",
+			"12 SCREEN a6 r delta a7 r delta a8.text delta a9 r delta a10 r delta a11 r delta",
+			"13 SCREEN a6 r delta a7 r delta a8.text delta a9 r delta a10 r delta a11 r delta a12 r delta",
+			"14 SCREEN a6 r delta a7 r delta a8.text delta a9 r delta a10 r delta a11 r delta a12 r delta a13 r delta",
+			"15* SCREEN",
+			"16 SCREEN a15 r delta",
+			"17 SCREEN a15 r delta a16 r delta",
+			"18 SCREEN a15 r delta a16 r delta a17 r delta",
+		]);
+	});
+
+	test("keep-answers-1: a repaint, at a message or an overflow, keeps the last answer that called something", async () => {
+		assert.deepEqual(await stream(["keep-answers-1"]), [
+			"1* SCREEN",
+			"2 SCREEN a1 r delta",
+			"3 SCREEN a1 r delta a2 r delta",
+			"4* SCREEN a3 r note",
+			"5 SCREEN a3 r note a4 r delta",
+			"6* SCREEN a5 r note",
+			"7 SCREEN a5 r note a6 r delta",
+			"8 SCREEN a5 r note a6 r delta a7 r delta",
+			"9 SCREEN a5 r note a6 r delta a7 r delta a8.text delta!",
+			"10 SCREEN a5 r note a6 r delta a7 r delta a8.text delta! a9 r delta",
+			"11 SCREEN a5 r note a6 r delta a7 r delta a8.text delta! a9 r delta a10 r delta",
+			"12 SCREEN a5 r note a6 r delta a7 r delta a8.text delta! a9 r delta a10 r delta a11 r delta",
+			"13 SCREEN a5 r note a6 r delta a7 r delta a8.text delta! a9 r delta a10 r delta a11 r delta a12 r delta",
+			"14 SCREEN a5 r note a6 r delta a7 r delta a8.text delta! a9 r delta a10 r delta a11 r delta a12 r delta a13 r delta",
+			"15* SCREEN a14 r note",
+			"16 SCREEN a14 r note a15 r delta",
+			"17 SCREEN a14 r note a15 r delta a16 r delta",
+			"18 SCREEN a14 r note a15 r delta a16 r delta a17 r delta",
+		]);
+	});
+
+	test("keep-answers-3: the last three, whole, oldest first", async () => {
+		const steps = await stream(["keep-answers-3"]);
+		assert.equal(steps[3], "4* SCREEN a1 r a2 r a3 r note");
+		assert.equal(steps[5], "6* SCREEN a3 r a4 r a5 r note");
+		assert.equal(steps[13], "14* SCREEN a11 r a12 r a13 r note", "the overflow");
+	});
+
+	test("repaint-on-cost: a message is a changed window, and the screen goes whole when carrying has cost one", async () => {
+		assert.deepEqual(await stream(["repaint-on-cost"]), [
+			"1* SCREEN",
+			"2 SCREEN a1 r delta",
+			"3 SCREEN a1 r delta a2 r delta",
+			"4 SCREEN a1 r delta a2 r delta a3 r delta+msg",
+			"5 SCREEN a1 r delta a2 r delta a3 r delta+msg a4 r delta",
+			"6* SCREEN",
+			"7 SCREEN a6 r delta",
+			"8 SCREEN a6 r delta a7 r delta",
+			"9 SCREEN a6 r delta a7 r delta a8.text delta!",
+			"10 SCREEN a6 r delta a7 r delta a8.text delta! a9 r delta",
+			"11 SCREEN a6 r delta a7 r delta a8.text delta! a9 r delta a10 r delta",
+			"12* SCREEN",
+			"13 SCREEN a12 r delta",
+			"14 SCREEN a12 r delta a13 r delta",
+			"15 SCREEN a12 r delta a13 r delta a14 r delta",
+			"16 SCREEN a12 r delta a13 r delta a14 r delta a15 r delta",
+			"17 SCREEN a12 r delta a13 r delta a14 r delta a15 r delta a16 r delta",
+			"18* SCREEN",
+		]);
+	});
+
+	test("the rent is a tenth of what was appended since the whole screen, summed over the steps", async () => {
+		said.length = 0;
+		const ws = await workspace(["repaint-on-cost"], 3000, ["knob", "hall"]);
+		await answer(ws, "", "twist");
+		const base = ws.data.context?.carrying?.base ?? 0;
+		const first = ws.data.context?.tokens ?? 0;
+		await answer(ws, "", "twist");
+		const rent = ws.data.context?.carrying?.rent ?? 0;
+		assert.ok(Math.abs(rent - 0.1 * (first - base)) < 1e-9, `rent ${rent}`);
+	});
+
+	test("a kept answer is the message as the provider returned it, and one that called nothing is not kept", async () => {
+		const ws = await workspace(["keep-answers-1"], 3000, ["knob", "hall"]);
+		said.length = 0;
+		await answer(ws, "", "twist");
+		const { message } = await answer(ws, "looking", "twist");
+		await answer(ws, "done, in my own words");
+		personSays(ws, "and now?");
+		const { begun } = await answer(ws, "", "twist");
+		assert.ok(begun.painted);
+		assert.equal(begun.kept, 1);
+		assert.equal(
+			layoutOf(begun.messages),
+			"SCREEN a2 r note",
+			"the text alone was kept, or the answer before it was not",
+		);
+		assert.deepEqual(begun.messages[1], message, "the kept answer was changed: its signed reasoning would be refused");
+		assert.equal(
+			(begun.messages[2] as { toolCallId?: string }).toolCallId,
+			"s2-twist",
+			"its result does not follow it",
+		);
+	});
+
+	test("a repaint with answers after it marks one breakpoint, where the screen's tail begins", async () => {
+		const ws = await workspace(["keep-answers-1"], 3000, ["knob", "stone", "hall"]);
+		said.length = 0;
+		await answer(ws, "", "twist");
+		await answer(ws, "", "twist");
+		personSays(ws, "and now?");
+		const { begun } = await answer(ws, "", "twist");
+		const marks = begun.messages.flatMap((message) =>
+			Array.isArray(message.content)
+				? (message.content as { cacheControl?: true }[]).filter((block) => block.cacheControl)
+				: [],
+		);
+		// pi-ai adds its own on the last message, beside the system prompt's and the
+		// last tool's: one more of core's than this, and Anthropic refuses it.
+		assert.equal(marks.length, 1, `${marks.length} breakpoints of core's`);
+	});
+
+	test("the windows leave an eighth of the screen budget for a kept answer, and the turn window keeps its own", async () => {
+		const plain = await workspace([], 2600, ["knob"]);
+		const keeping = await workspace(["keep-answers-1"], 2600, ["knob"]);
+		const costed = await workspace(["repaint-on-cost"], 2600, ["knob"]);
+		for (const ws of [plain, keeping, costed]) {
+			const knob = ws.windows.find((win) => win.app === "knob");
+			if (knob) knob.lines.push(...Array.from({ length: 400 }, (_, i) => `a long line of the knob, number ${i}`));
+			beginStep(ws);
+		}
+		const spent = (ws: Workspace) => ws.onScreen().reduce((sum, win) => sum + win.budget, 0);
+		assert.ok(spent(plain) > 2275, `the default spent ${spent(plain)} of 2600`);
+		assert.ok(spent(keeping) <= 2275, `the keeping screen spent ${spent(keeping)} of 2600`);
+		assert.equal(spent(costed), spent(plain), "repaint-on-cost took room it keeps nothing in");
+		const turn = (ws: Workspace) => ws.onScreen().find((win) => win.app === "turn")?.budget;
+		assert.equal(turn(keeping), turn(plain));
+	});
+
+	test("the system prompt says what survives a repaint", () => {
+		assert.match(systemPrompt([], undefined, ["keep-answers-1"]), /all but your last answer and its results are gone/);
+		assert.match(systemPrompt([], undefined, ["keep-answers-3"]), /all but your last 3 answers and their results/);
+		assert.match(systemPrompt([], undefined, ["repaint-on-cost"]), /and\nthen they are gone/);
 	});
 });

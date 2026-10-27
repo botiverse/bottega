@@ -13,6 +13,17 @@
  *       miss, so the history is carried until a tenth of it, summed over the
  *       steps, reaches the screen)
  *
+ * And the turn-free ones (2026-10-27), each on the screen its features draw:
+ *
+ *   C2+⅛, C2+¼  C2 on the screen `keep-answers-1` and `-3` leave, an eighth or
+ *               a quarter of the budget held back: what the room alone costs
+ *   K1, K3      C2, and a repaint keeps the model's last 1 or 3 answers that
+ *               called something after the whole screen (`keep-answers-*`)
+ *   cost        C1, and once the rent since the last repaint — a tenth of what
+ *               was appended, summed over the steps — reaches the whole screen
+ *               (`repaint-on-cost`); a person's message repaints nothing
+ *   cost+K1     both
+ *
  * Each step's request is priced under the two caches of `cache.ts`. Between
  * repaints a request is the last one plus what was appended, so both caches
  * read the whole last request and pay for the new part: uncached under a
@@ -28,6 +39,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import type { Feature } from "@bottega/core/features.ts";
 import { estimateTokens } from "@bottega/core/render.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
 import { type CacheTally, cacheModel, emptyCache } from "./cache.ts";
@@ -51,6 +63,25 @@ type Policy = "C0" | "C1" | "C2" | "C3" | "C2-whole";
 /** `C2-whole` is C2 with each repaint sent as one block, as core sent it before it marked repaints: written whole. */
 const POLICY_NAMES: Policy[] = ["C0", "C1", "C2", "C3", "C2-whole"];
 
+/** A turn-free policy: which of the features it runs, as `runTurnFree` prices them, and the features its screen is painted under. */
+interface TurnFree {
+	name: string;
+	atMessage: boolean;
+	cost: boolean;
+	keep: number;
+	paint: Feature[];
+}
+const TURN_FREE: TurnFree[] = [
+	{ name: "C2+⅛", atMessage: true, cost: false, keep: 0, paint: ["keep-answers-1"] },
+	{ name: "C2+¼", atMessage: true, cost: false, keep: 0, paint: ["keep-answers-3"] },
+	{ name: "K1", atMessage: true, cost: false, keep: 1, paint: ["keep-answers-1"] },
+	{ name: "K3", atMessage: true, cost: false, keep: 3, paint: ["keep-answers-3"] },
+	{ name: "cost", atMessage: false, cost: true, keep: 0, paint: [] },
+	{ name: "cost+K1", atMessage: false, cost: true, keep: 1, paint: ["keep-answers-1"] },
+];
+/** The line after the kept answers, as `closingNote` writes it. */
+const NOTE_TOKENS = 30;
+
 /** What one step adds to the carried history, and what a fresh screen of it would cost. */
 interface Step {
 	prompt: string;
@@ -61,6 +92,9 @@ interface Step {
 	carried: number;
 	person: boolean;
 	budget: number;
+	/** This step's own assistant message and its results, and whether it called anything: what a repaint after it may keep. */
+	answer: number;
+	called: boolean;
 }
 
 interface Tally {
@@ -68,9 +102,22 @@ interface Tally {
 	repaints: number;
 	requestTokens: number;
 	cache: CacheTally;
+	/** Steps whose request holds the model's answer of the step before. */
+	sawLast: number;
+	/** Answers a repaint kept, summed; and the whole screens' tokens, summed over repaints. */
+	kept: number;
+	screens: number;
 }
 
-const tally = (): Tally => ({ steps: 0, repaints: 0, requestTokens: 0, cache: emptyCache() });
+const tally = (): Tally => ({
+	steps: 0,
+	repaints: 0,
+	requestTokens: 0,
+	cache: emptyCache(),
+	sawLast: 0,
+	kept: 0,
+	screens: 0,
+});
 
 /** Steps at which a person's message arrived, from the conversation beside the frames. */
 function personSteps(session: Session): Set<number> {
@@ -110,25 +157,37 @@ function deltaOf(previous: Map<string, Block> | undefined, blocks: Map<string, B
 	return tokens;
 }
 
-function stepsOf(session: Session, context: number, ws: ReturnType<typeof scratchWorkspace>["ws"]): Step[] {
+function stepsOf(
+	session: Session,
+	context: number,
+	ws: ReturnType<typeof scratchWorkspace>["ws"],
+	features: Feature[] = [],
+): Step[] {
 	const persons = personSteps(session);
 	const out: Step[] = [];
 	let previous: Map<string, Block> | undefined;
 	let lastFrame: Frame | undefined;
-	paintSession(session, worldsOf(session), ws, POLICIES.current as never, atContext(context), (painted) => {
-		const frame = painted.step.frame;
-		out.push({
-			prompt: painted.prompt,
-			holds: painted.tail,
-			screen: estimateTokens(painted.prompt),
-			delta: deltaOf(previous, painted.blocks),
-			carried: lastFrame ? carriedBy(lastFrame) : 0,
-			person: persons.has(frame.step),
-			budget: painted.budget,
+	ws.data.config.features = features;
+	try {
+		paintSession(session, worldsOf(session), ws, POLICIES.current as never, atContext(context), (painted) => {
+			const frame = painted.step.frame;
+			out.push({
+				prompt: painted.prompt,
+				holds: painted.tail,
+				screen: estimateTokens(painted.prompt),
+				delta: deltaOf(previous, painted.blocks),
+				carried: lastFrame ? carriedBy(lastFrame) : 0,
+				person: persons.has(frame.step),
+				budget: painted.budget,
+				answer: carriedBy(frame),
+				called: (frame.actions ?? []).length > 0,
+			});
+			previous = painted.blocks;
+			lastFrame = frame;
 		});
-		previous = painted.blocks;
-		lastFrame = frame;
-	});
+	} finally {
+		ws.data.config.features = [];
+	}
 	return out;
 }
 
@@ -150,6 +209,7 @@ function run(steps: Step[], policy: Policy, into: Tally): void {
 			(policy === "C3" && rent + 0.1 * appended >= step.screen);
 		if (repaint) {
 			into.repaints += 1;
+			into.screens += step.screen;
 			// A repaint is a fresh screen, with core's marks, its prefix shared with the screens before it.
 			const priced = emptyCache();
 			fresh(step.prompt, step.holds, priced);
@@ -172,8 +232,68 @@ function run(steps: Step[], policy: Policy, into: Tally): void {
 		into.cache.prefix += carried;
 		into.cache.written += added;
 		into.requestTokens += carried + added;
+		into.sawLast += 1;
 		rent += 0.1 * appended;
 		carried += added;
+	});
+}
+
+/**
+ * One session's steps under a turn-free policy, decided as `incremental.begin`
+ * decides: the kept context is the last request and the answer given to it;
+ * the rent is checked as it stood after the last step, then this step's added.
+ * A repaint's kept answers follow a screen that is new from wherever it first
+ * differs, so they are priced uncached, and written under marks.
+ */
+function runTurnFree(steps: Step[], policy: TurnFree, into: Tally): void {
+	const fresh = cacheModel();
+	let last = 0; // the last request, in tokens
+	let base = 0; // the request the screen last went whole in
+	let rent = 0;
+	let screen = 0; // that whole screen
+	let available: number[] = []; // indices of the answers the kept context holds, oldest first
+	steps.forEach((step, i) => {
+		into.steps += 1;
+		const kept = last + step.carried;
+		const grown = kept + step.delta;
+		const due = policy.cost ? rent >= screen : policy.atMessage && step.person;
+		if (i > 0 && grown <= step.budget && !due) {
+			into.cache.tokens += grown;
+			into.cache.read += last;
+			into.cache.prefix += last;
+			into.cache.written += grown - last;
+			into.requestTokens += grown;
+			into.sawLast += 1;
+			rent += 0.1 * (kept - base);
+			last = grown;
+			available.push(i - 1);
+			return;
+		}
+		into.repaints += 1;
+		into.screens += step.screen;
+		const priced = emptyCache();
+		fresh(step.prompt, step.holds, priced);
+		const answers: number[] = [];
+		let tokens = 0;
+		for (const j of [...available, i - 1].filter((j) => j >= 0 && steps[j]?.called).reverse()) {
+			const cost = steps[j]?.answer ?? 0;
+			if (answers.length === policy.keep || step.screen + tokens + cost + NOTE_TOKENS > step.budget) break;
+			answers.unshift(j);
+			tokens += cost;
+		}
+		const after = answers.length ? tokens + NOTE_TOKENS : 0;
+		into.cache.tokens += priced.tokens + after;
+		into.cache.read += priced.read;
+		into.cache.written += priced.written + after;
+		into.cache.prefix += priced.prefix;
+		into.requestTokens += step.screen + after;
+		into.kept += answers.length;
+		if (answers.includes(i - 1)) into.sawLast += 1;
+		last = step.screen + after;
+		base = last;
+		rent = 0;
+		screen = step.screen;
+		available = answers;
 	});
 }
 
@@ -191,6 +311,15 @@ try {
 				const into = totals.get(key) ?? tally();
 				totals.set(key, into);
 				run(steps, policy, into);
+			}
+			const painted = new Map<string, Step[]>([["", steps]]);
+			for (const policy of TURN_FREE) {
+				const screen = policy.paint.join(",");
+				if (!painted.has(screen)) painted.set(screen, stepsOf(session, context, ws, policy.paint));
+				const key = `${session.group}|${context}|${policy.name}`;
+				const into = totals.get(key) ?? tally();
+				totals.set(key, into);
+				runTurnFree(painted.get(screen) as Step[], policy, into);
 			}
 		}
 	}
@@ -210,19 +339,21 @@ function price(t: Tally): { marks: number; prefix: number } {
 const groups = [...new Set(sessions.map((s) => s.group))];
 console.log(`${sessions.length} sessions\n`);
 console.log(
-	"| corpus | context | policy | repaints / 100 steps | request tokens / step | cost, Anthropic | cost, prefix cache |",
+	"| corpus | context | policy | repaints / 100 steps | whole screen, tokens | answers kept / repaint | steps that see their last answer | request tokens / step | cost, Anthropic | cost, prefix cache |",
 );
-console.log("| --- | --- | --- | --- | --- | --- | --- |");
+console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 for (const group of groups) {
 	for (const context of contexts) {
 		const base = totals.get(`${group}|${context}|C0`);
 		if (!base) continue;
 		const baseCost = price(base);
-		for (const policy of POLICY_NAMES) {
+		for (const policy of [...POLICY_NAMES, ...TURN_FREE.map((entry) => entry.name)]) {
 			const t = totals.get(`${group}|${context}|${policy}`) as Tally;
 			const cost = price(t);
 			console.log(
-				`| ${group} | ${context} | ${policy} | ${((100 * t.repaints) / t.steps).toFixed(1)} | ${Math.round(t.requestTokens / t.steps)} | ` +
+				`| ${group} | ${context} | ${policy} | ${((100 * t.repaints) / t.steps).toFixed(1)} | ` +
+					`${Math.round(t.screens / Math.max(1, t.repaints))} | ${(t.kept / Math.max(1, t.repaints)).toFixed(2)} | ` +
+					`${((100 * t.sawLast) / t.steps).toFixed(0)}% | ${Math.round(t.requestTokens / t.steps)} | ` +
 					`${((100 * cost.marks) / baseCost.marks).toFixed(1)}% | ${((100 * cost.prefix) / baseCost.prefix).toFixed(1)}% |`,
 			);
 		}

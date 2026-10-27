@@ -202,6 +202,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		triesToEnd(apps, action) && (action.note.startsWith(REFUSED) || action.note.startsWith(`${action.name} rejected:`));
 	const silent = calls.length === 0 || (actions.some(endRefused) && actions.every((action) => refusedAction(action)));
 	const held = silent && (ws.data.held?.step === stepNumber || holdSilentEnd(ws));
+	const ended = (calls.length === 0 && !held) || actions.some((action) => yieldsTurn(apps, action));
 
 	// What the next step should be shown again, kept before the save so a
 	// transcript and the step it belongs to land in the store together.
@@ -235,10 +236,16 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		thinking,
 		text,
 		actions,
+		ended,
 		damaged,
 		reusablePrefixTokens,
 		reusablePrefixShare,
-		context: { mode: contextOf(ws).mode, sent: estimateTokens(prompt), painted: begun.painted },
+		context: {
+			mode: contextOf(ws).mode,
+			sent: estimateTokens(prompt),
+			painted: begun.painted,
+			...(begun.kept ? { kept: begun.kept } : {}),
+		},
 		...(usage
 			? {
 					usage: {
@@ -289,7 +296,7 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		thinking,
 		text,
 		actions,
-		idle: (calls.length === 0 && !held) || actions.some((action) => yieldsTurn(ws.data.config.apps, action)),
+		idle: ended,
 		spoke,
 		stall: stall(ws),
 		damaged,

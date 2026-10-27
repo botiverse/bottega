@@ -9,7 +9,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
@@ -17,6 +17,7 @@ import { registerApps, Type } from "@bottega/core/app.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { counted } from "@bottega/core/tokens.ts";
 import { runtimeOf } from "../../src/runtime.ts";
+import { settingsFile, updateSettings } from "../../src/settings.ts";
 import { catalog, createWorkspace, DEFAULT_CONTEXT, screenFor } from "../main/workspaces.js";
 
 const dir = mkdtempSync(join(tmpdir(), "bottega-newchat-"));
@@ -125,5 +126,51 @@ describe("＋", () => {
 		assert.ok(!offered.includes("nobody"), "an unlisted app is not");
 		const ws = await createWorkspace(dir, { provider: "faux", model: "faux", apps: ["chat", "nobody"] });
 		assert.ok(ws.data.config.apps.includes("nobody"), "named, it is on");
+	});
+
+	// The page once asked how the harness should work inside — which context
+	// procedure, how big a screen, how hard to think — and saved the answers.
+	// Those are bottega's to set now; only the model is still a person's.
+	test("a settings file from before keeps its model, and what it said of the harness is not read, not offered and gone at the next save", async () => {
+		writeFileSync(
+			settingsFile(),
+			JSON.stringify({
+				defaults: {
+					provider: "faux",
+					model: "faux",
+					context: 32_000,
+					thinking: "high",
+					features: ["incremental-context", "turn-procedure"],
+				},
+			}),
+		);
+		const shelf = await catalog();
+		assert.deepEqual(
+			shelf.suggested,
+			{ provider: "faux", model: "faux" },
+			"the model chosen in Settings is not offered",
+		);
+		assert.equal(shelf.features, undefined, "the page is offered switches");
+		assert.equal(shelf.context, DEFAULT_CONTEXT);
+		assert.equal(shelf.defaults.thinking, "medium");
+		const ws = await createWorkspace(dir);
+		const config = ws.data.config;
+		assert.ok(
+			config.provider === "faux" && config.model === "faux",
+			`model came out as ${config.provider}/${config.model}`,
+		);
+		assert.equal(config.features, undefined, "a new chat took a stored switch");
+		assert.equal(config.contextBudget, DEFAULT_CONTEXT, "a new chat took a stored context");
+		assert.equal(runtimeOf(config).thinking, "medium", "a new chat took a stored reasoning effort");
+		// What the page's own save does: the settings as read, with the change.
+		updateSettings((settings) => {
+			settings.defaults = { ...settings.defaults, apps: ["chat", "files"] };
+		});
+		assert.deepEqual(JSON.parse(readFileSync(settingsFile(), "utf8")).defaults, {
+			provider: "faux",
+			model: "faux",
+			apps: ["chat", "files"],
+		});
+		rmSync(settingsFile());
 	});
 });

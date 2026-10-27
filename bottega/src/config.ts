@@ -49,7 +49,7 @@ export interface WorkspaceChoice {
 	features?: string[];
 }
 
-/** What a front end decides for itself when neither the choice nor the settings say. */
+/** What a front end decides for itself: the model when neither the choice nor the settings say, and the rest whenever the choice does not. */
 export interface OwnDefaults {
 	contextBudget: number;
 	thinking: Thinking;
@@ -79,7 +79,7 @@ function pickTarget(
 /** Merge a choice, the settings and the front end's own defaults into one config. */
 export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, own: OwnDefaults): WorkspaceConfig {
 	const { provider, model } = pickTarget(choice, settings.defaults, own.suggest);
-	const thinking = choice.thinking ?? settings.defaults.thinking ?? own.thinking;
+	const thinking = choice.thinking ?? own.thinking;
 	// The choice beats the bench's `BOTTEGA_APPS`, which beats what the settings
 	// say, which beats the whole standard set.
 	const named = process.env.BOTTEGA_APPS?.split(",")
@@ -88,7 +88,9 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 	const base = named?.length ? named : (settings.defaults.apps ?? [...DEFAULT_APPS]);
 	const apps = [...new Set(choice.apps ?? base)];
 	const instructions = choice.instructions ?? null;
-	const features = choice.features ?? settings.defaults.features ?? [];
+	// Only ever chosen for the one session — `--feature`, a bench's arm — and
+	// never a setting: each is an experiment against a measured default.
+	const features = choice.features ?? [];
 	const unknown = features.filter((name) => !isFeature(name));
 	if (unknown.length) {
 		throw new ConfigError(
@@ -107,7 +109,7 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 		workdir: resolve(choice.workdir),
 		apps,
 		order: choice.order ?? "stable",
-		contextBudget: choice.contextBudget ?? settings.defaults.context ?? own.contextBudget,
+		contextBudget: choice.contextBudget ?? own.contextBudget,
 		instructions: instructions?.trim() ? instructions : null,
 		...(features.length ? { features: features.filter(isFeature) } : {}),
 	};

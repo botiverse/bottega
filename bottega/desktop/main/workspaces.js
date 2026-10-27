@@ -11,7 +11,6 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_APPS } from "@bottega/apps/index.ts";
 import { getApp, knownApps, missingConfig, usageOf } from "@bottega/core/app.ts";
-import { FEATURES } from "@bottega/core/features.ts";
 import { openingLine } from "@bottega/core/roles.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
 import { installApps, remoteApps, signedIn } from "@bottega/host/apps.ts";
@@ -82,7 +81,6 @@ export async function createWorkspace(workdir, choice = {}) {
 			apps: choice.apps,
 			contextBudget: choice.contextBudget,
 			instructions: choice.instructions,
-			features: choice.features,
 		},
 		readSettings(),
 		{ contextBudget: DEFAULT_CONTEXT, thinking: DEFAULT_THINKING, suggest: defaultTarget },
@@ -145,20 +143,21 @@ export async function catalog() {
 		.filter((provider) => !usable.has(provider.provider))
 		.map((provider) => ({ id: provider.id, name: provider.name }));
 	const defaults = readSettings().defaults;
+	// The model Settings › New chats chose, while its provider can still answer;
+	// otherwise what the keys suggest. Both the page and a new chat start from it.
+	const chosen = list.some((provider) => provider.id === defaults.provider)
+		? { provider: defaults.provider, model: defaults.model ?? null }
+		: null;
 	return {
 		providers: list,
 		wants,
-		suggested: defaultTarget(),
-		context: defaults.context ?? DEFAULT_CONTEXT,
+		suggested: chosen ?? defaultTarget(),
+		context: DEFAULT_CONTEXT,
 		thinking: THINKING,
 		defaults: {
-			thinking: defaults.thinking ?? DEFAULT_THINKING,
+			thinking: DEFAULT_THINKING,
 			apps: defaults.apps ?? [...DEFAULT_APPS],
-			features: defaults.features ?? [],
 		},
-		// The switches a person may turn on, each with what it says for itself;
-		// advanced by definition, and the sheet folds them away.
-		features: Object.entries(FEATURES).map(([id, feature]) => ({ id, ...feature })),
 		// Every app this build knows and offers to a person — not one that is
 		// `unlisted`, which a bench turns on by name. The conversation cannot be
 		// dropped: a session nobody can talk to is not a session. One still

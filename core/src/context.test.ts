@@ -82,7 +82,7 @@ import { systemPrompt } from "./prompt.ts";
 import { personSays } from "./roles.ts";
 import { beginStep, finishStep } from "./step.ts";
 import { envStore } from "./store.ts";
-import type { Workspace } from "./workspace.ts";
+import { Workspace } from "./workspace.ts";
 
 const roots: string[] = [];
 after(() => {
@@ -328,5 +328,26 @@ describe("the incremental context, the default", () => {
 	test("the system prompt says so", async () => {
 		assert.match(systemPrompt([], undefined, []), /shown whole again/);
 		assert.match(systemPrompt([], undefined, ["fresh-screen"]), /no conversation history/);
+	});
+
+	test("is what a workspace runs that still names the switches it replaced", async () => {
+		const root = mkdtempSync(join(tmpdir(), "bottega-context-"));
+		roots.push(root);
+		const workdir = join(root, "project");
+		mkdirSync(workdir, { recursive: true });
+		// A chat made when the incremental context was two switches, as its workspace.json still says.
+		const retired = ["incremental-context", "checkpoint-turn"] as unknown as Feature[];
+		const config = { provider: "faux", model: "faux", workdir, apps: ["knob"], order: "stable" as const };
+		const made = await bootstrapWorkspace(
+			"old",
+			{ ...config, features: retired },
+			{ store: envStore(root), cwd: root },
+		);
+		made.save();
+		const ws = Workspace.open(envStore(root), "old", root);
+		assert.deepEqual(ws.data.config.features, retired, "the names are read back as they were written");
+		await step(ws, "twist");
+		assert.ok(ws.data.context, "a name no longer known turned the default off");
+		assert.match(systemPrompt(ws.data.config.apps, undefined, ws.data.config.features), /shown whole again/);
 	});
 });

@@ -1,7 +1,10 @@
 /** The settings page: everything about this machine, in three panes.
  *
- * Providers — the keys, and the endpoints of your own. New chats — what a chat
- * starts with when nobody chose otherwise. Apps — which of them a new chat
+ * Only what a person has to choose is here, because only they can: whose keys,
+ * which model, what the agent may reach. How the harness works — the screen's
+ * size, how hard the model thinks, how a turn's context is kept — is measured
+ * and set, not asked. Providers — the keys, and the endpoints of your own. New
+ * chats — the model a chat starts with. Apps — which of them a new chat
  * gets, and what each one needs from you: a form drawn from the app's own
  * declaration, so an app that wants a token and an endpoint gets a token
  * field and an endpoint field without this page knowing what it is for. The
@@ -17,7 +20,7 @@ import { PaneHead, Row } from "@bottega/ui/List.tsx";
 import { Nav, Pane } from "@bottega/ui/Nav.tsx";
 import { Select } from "@bottega/ui/Select.tsx";
 import { useEffect, useState } from "react";
-import { EFFORT, patchShelf, refreshShelf, SIZES, short, useShelf } from "../state.ts";
+import { patchShelf, refreshShelf, useShelf } from "../state.ts";
 import { ModelPicker } from "../ui/ModelPicker.tsx";
 import type { Keys, Saved } from "./keys.ts";
 import { Providers } from "./Providers.tsx";
@@ -28,7 +31,7 @@ const SECTIONS: { id: Section; label: string; description: string }[] = [
 	{
 		id: "defaults",
 		label: "New chats",
-		description: "What a new chat starts with. Each chat can still be set on its own.",
+		description: "The model a new chat starts with. Each chat can still pick its own.",
 	},
 	{
 		id: "apps",
@@ -52,15 +55,12 @@ export interface SettingsRequest {
 async function saveDefaults(patch: BottegaDefaultsPatch) {
 	patchShelf((held) => ({
 		...held,
-		...(patch.context !== undefined ? { context: patch.context } : {}),
 		...(patch.provider && patch.model !== undefined
 			? { suggested: { provider: patch.provider, model: patch.model } }
 			: {}),
 		defaults: {
 			...held.defaults,
-			...(patch.thinking !== undefined ? { thinking: patch.thinking } : {}),
 			...(patch.apps !== undefined ? { apps: patch.apps } : {}),
-			...(patch.features !== undefined ? { features: patch.features } : {}),
 		},
 	}));
 	await window.bottega.setDefaults(patch);
@@ -69,15 +69,13 @@ async function saveDefaults(patch: BottegaDefaultsPatch) {
 
 function NewChats({ shelf }: { shelf: BottegaCatalog | null }) {
 	const picked = shelf?.suggested?.model ? { provider: shelf.suggested.provider, model: shelf.suggested.model } : null;
-	const model = shelf?.providers
-		.find((provider) => provider.id === picked?.provider)
-		?.models.find((entry) => entry.id === picked?.model);
-	const ceiling = model?.context || Infinity;
-	const sizes = SIZES.filter((size) => size <= ceiling);
-	if (shelf && !sizes.includes(shelf.context)) sizes.push(shelf.context);
 	return (
 		<Fields>
-			<Field label="Model" htmlFor="settings-model">
+			<Field
+				label="Model"
+				htmlFor="settings-model"
+				hint="Which model does the work; it sets most of the quality and most of the price."
+			>
 				<ModelPicker
 					id="settings-model"
 					shelf={shelf}
@@ -86,97 +84,7 @@ function NewChats({ shelf }: { shelf: BottegaCatalog | null }) {
 					onWant={() => {}}
 				/>
 			</Field>
-			<Field label="Context" htmlFor="settings-context">
-				<Select
-					id="settings-context"
-					value={shelf?.context ?? null}
-					onChange={(context) => void saveDefaults({ context })}
-					items={sizes.sort((a, b) => a - b).map((size) => ({ value: size, label: `${short(size)} tokens` }))}
-				/>
-			</Field>
-			<Field
-				label="Reasoning"
-				htmlFor="settings-thinking"
-				hint={model && !model.reasoning ? "This model has no reasoning setting." : undefined}
-			>
-				<Select
-					id="settings-thinking"
-					value={shelf?.defaults.thinking ?? null}
-					onChange={(thinking) => void saveDefaults({ thinking })}
-					items={(shelf?.thinking ?? []).map((level) => ({ value: level, label: EFFORT[level] ?? level }))}
-				/>
-			</Field>
-			<Advanced shelf={shelf} />
 		</Fields>
-	);
-}
-
-/**
- * The features: switches the harness works without, each saying what it
- * measured. Behind a dialog of their own, like an app's settings: a person
- * who has not asked what they are should not be choosing among them on the
- * way past, and the row only says how many are on.
- */
-function Advanced({ shelf }: { shelf: BottegaCatalog | null }) {
-	const [open, setOpen] = useState(false);
-	if (!shelf?.features.length) return null;
-	const on = shelf.features.filter((feature) => shelf.defaults.features.includes(feature.id));
-	return (
-		<Field
-			label="Advanced"
-			htmlFor="settings-advanced"
-			hint={on.length ? `On: ${on.map((feature) => feature.title).join(", ")}.` : "Nothing turned on."}
-		>
-			<div>
-				<Button id="settings-advanced" data-configure="features" onClick={() => setOpen(true)}>
-					Configure
-				</Button>
-			</div>
-			{open ? <Features shelf={shelf} onClose={() => setOpen(false)} /> : null}
-		</Field>
-	);
-}
-
-/** The features as a form: one row each, with what it does and what it measured; Save keeps the set. */
-function Features({ shelf, onClose }: { shelf: BottegaCatalog; onClose: () => void }) {
-	const [draft, setDraft] = useState<string[]>(() => [...shelf.defaults.features]);
-	const [busy, setBusy] = useState(false);
-	const save = async () => {
-		setBusy(true);
-		await saveDefaults({ features: draft });
-		setBusy(false);
-		onClose();
-	};
-	return (
-		<Modal
-			open
-			onClose={onClose}
-			title="Advanced"
-			size="sheet"
-			className="configure"
-			end={
-				<>
-					<Button kind="ghost" onClick={onClose}>
-						Cancel
-					</Button>
-					<Button kind="primary" disabled={busy} onClick={() => void save()}>
-						Save
-					</Button>
-				</>
-			}
-		>
-			<Fields className="app-form">
-				{shelf.features.map((feature) => (
-					<Field key={feature.id} label={feature.title} hint={feature.description}>
-						<Checkbox
-							label={draft.includes(feature.id) ? "On" : "Off"}
-							checked={draft.includes(feature.id)}
-							onChange={(next) => setDraft(next ? [...draft, feature.id] : draft.filter((id) => id !== feature.id))}
-						/>
-					</Field>
-				))}
-			</Fields>
-		</Modal>
 	);
 }
 

@@ -173,11 +173,9 @@ interface BottegaCatalog {
 	context: number;
 	thinking: string[];
 	/** The rest of what a new chat starts with, from the settings. */
-	defaults: { thinking: string; apps: string[]; features: string[] };
+	defaults: { thinking: string; apps: string[] };
 	/** Every app this build knows, as a chat can be offered them. */
 	apps: BottegaAppChoice[];
-	/** The switches a person may turn on (`core/src/features.ts`), each with what it measured. */
-	features: { id: string; title: string; description: string }[];
 }
 interface BottegaAppChoice {
 	id: string;
@@ -304,7 +302,6 @@ interface BottegaDefaultsPatch {
 	thinking?: string;
 	context?: number;
 	apps?: string[];
-	features?: string[];
 }
 interface BottegaOpenRequest {
 	workdir: string;

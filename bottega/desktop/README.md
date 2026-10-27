@@ -48,24 +48,26 @@ pnpm --filter bottega start     # or `npm start` inside bottega/
 
 `＋` starts a chat and `Open a folder…` adds a directory. A sheet asks what
 the chat is about — the model, how hard it thinks, how much screen it gets,
-which apps it has — starting from what Settings › New chats says. All of it
-can change on a running chat from the status bar: an app that leaves takes
-its windows, one that arrives opens its first, and a smaller context is a
-different projection of the same state, not a history thrown away.
+which apps it has — starting from the model and apps Settings chose, a 64k
+context and medium reasoning. All of it can change on a running chat from
+the status bar: an app that leaves takes its windows, one that arrives opens
+its first, and a smaller context is a different projection of the same
+state, not a history thrown away.
 
 **Settings** (⌘,) is everything about this machine. *Providers*: the
 services, their keys, and endpoints of your own — name one, say which of the
 three protocols it speaks, give it a URL, a key and its models, and it is in
 the picker and under `--provider`. A provider that runs separate services
 for mainland China and elsewhere asks which when the key is typed, because a
-key issued by one is refused by the other. *New chats*: the model, the
-context (64k by default; a bounded screen is the premise), the reasoning
-effort. *Apps*: which apps a new chat gets, `Configure` for one that declared
-settings, drawn from its declaration — Slack asks for a bot token — and
-`Sign in` for one over a remote MCP server, Linear or Notion, which opens the
-browser for one consent and keeps the tokens; `Sign out` forgets them.
-Keys land in `~/.bottega/.env` and the rest in `~/.bottega/settings.json`; the
-command line reads both, and a key in the shell wins over the file.
+key issued by one is refused by the other. *New chats*: the model a chat
+starts with. Nothing on the page tunes how the harness works; that is
+measured and set. *Apps*: which apps a new chat gets, `Configure` for one
+that declared settings, drawn from its declaration — Slack asks for a bot
+token — and `Sign in` for one over a remote MCP server, Linear or Notion,
+which opens the browser for one consent and keeps the tokens; `Sign out`
+forgets them. Keys land in `~/.bottega/.env` and the rest in
+`~/.bottega/settings.json`; the command line reads both, and a key in the
+shell wins over the file.
 
 ## In the Dock
 

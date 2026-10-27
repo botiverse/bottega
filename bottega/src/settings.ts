@@ -4,7 +4,9 @@
  * gateway, a box on the network — with their models. Which of a brand's
  * services a shared key is for, where one variable serves several (Moonshot's
  * key reaches two hosts). And what a new session starts with unless told
- * otherwise: the model, the reasoning effort, the context budget, the apps.
+ * otherwise, of what only a person can choose: the model and the apps. How
+ * much the screen holds and how hard the model thinks are bottega's to set,
+ * not a setting; a file that still names them is read without them.
  *
  * None of that is a secret, so none of it belongs in the key file, which is
  * chmod 600 and holds nothing but keys. A file that can be diffed, hand-edited
@@ -14,9 +16,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Feature, isFeature } from "@bottega/core/features.ts";
 import { bottegaHome } from "@bottega/host/store.ts";
-import type { ThinkingLevel } from "@earendil-works/pi-ai";
 
 /** A model on an endpoint somebody added: what it is called and what it can hold. */
 export interface EndpointModel {
@@ -40,11 +40,7 @@ export interface Endpoint {
 export interface Defaults {
 	provider?: string;
 	model?: string;
-	thinking?: ThinkingLevel | "off";
-	context?: number;
 	apps?: string[];
-	/** Features (`core/src/features.ts`) a new session turns on. */
-	features?: Feature[];
 }
 
 export interface Settings {
@@ -92,10 +88,7 @@ export function readSettings(): Settings {
 		const defaults: Defaults = {};
 		if (typeof given.provider === "string") defaults.provider = given.provider;
 		if (typeof given.model === "string") defaults.model = given.model;
-		if (typeof given.thinking === "string") defaults.thinking = given.thinking as Defaults["thinking"];
-		if (typeof given.context === "number") defaults.context = given.context;
 		if (Array.isArray(given.apps)) defaults.apps = given.apps.filter((app): app is string => typeof app === "string");
-		if (Array.isArray(given.features)) defaults.features = given.features.filter(isFeature);
 		return {
 			endpoints: (Array.isArray(parsed.endpoints) ? parsed.endpoints : []).filter(isEndpoint),
 			services,

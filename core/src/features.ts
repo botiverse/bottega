@@ -1,10 +1,13 @@
-/** Switches on the harness that a person may turn on.
+/** Switches on the harness, for experiments.
  *
  * Every one is off by default and is documented here and nowhere else: what
- * it changes, and what it measured. A feature is an advanced control by
- * definition — the harness is meant to work without it — so a front end
- * offers them behind an "Advanced" fold, and the command line as `--feature`.
- * A workspace carries the names it turned on in `config.features`.
+ * it changes, and what it measured. Each changes a procedure inside the
+ * harness, which is chosen by measurement, and the measured one is the
+ * default; so the command line offers them as `--feature` and the benches as
+ * an arm's flags, and the desktop offers none. A person there chooses the
+ * model, the context and the reasoning, and the procedure is ours to get right.
+ * A workspace carries the names it turned on in `config.features`; one it
+ * carries that is no longer here is ignored.
  */
 
 export const FEATURES = {
@@ -19,7 +22,9 @@ export const FEATURES = {
 			"deepseek-v4.1-flash's measurements against this switch (2026-10-27): Terminal-Bench 2.1, ten tasks " +
 			"twice, 17 against 16 passed for $0.311 against $0.606, its output per step 3,070 tokens against " +
 			"8,496; the marathon's working week at --context 43700, two runs a side, 128 against 127 of 130 " +
-			"tasks, 602 against 601 of 604 standing-rule checks, $0.918 against $0.948. On the IM Monday: " +
+			"tasks, 602 against 601 of 604 standing-rule checks, $0.918 against $0.948; the same week at " +
+			"--context 64000, 129 against 127 of 130 tasks, every rule kept on both, $0.989 against $0.990 — " +
+			"not worse over a week, and cheaper only on its Monday. On the IM Monday alone: " +
 			"qwen3.8-27b $0.084 against $0.136 a day at 16k (n=3), Claude Haiku 5.5 $0.055 against $0.077 " +
 			"(n=2), rules held and tasks within the spread.",
 	},

@@ -363,3 +363,55 @@ One or two runs per row, on a day whose tasks get no harder as it goes and
 that ends after about a hundred model calls — far short of the agent that
 never stops, which is what the design is for: a pilot of the method, not a
 result about aging.
+
+## The stream
+
+`stream/` asks what the marathon cannot. In the marathon every message wants
+one reply. Here each task says in the person's words how it wants to be
+answered, and the agent is interrupted mid-turn by more than one party.
+
+**The tasks.** Seven short tasks:
+
+- an acknowledgement, then the result;
+- a question;
+- two silent tasks ("don't message me about this one");
+- two tracker-only tasks;
+- an FYI that wants nothing.
+
+**The long turn.** A long task follows: four functions with tests,
+acknowledged first, updated as each lands, and reported at the end. Eight
+events arrive before its steps, whatever the turn is doing:
+
+- the person asks an unrelated question, and later asks for a board item with
+  no reply;
+- other agents and a colleague post in #ops, some naming @bottega and some
+  not;
+- the tracker sends a comment and an assignment.
+
+**The world.** #ops is a bench-local channel app (`stream/team.ts`). The
+owed-reply guard watches only the person's DM. The tracker is the `board`.
+Events from the channel and the tracker go through the session's inbox, so
+the turn window points at them. `stream/scenario.ts` holds the schedule and
+every check.
+
+**The scores** (`stream/score.ts`):
+
+- protocols kept, out of nine;
+- messages nobody wanted: a post on a quiet task, a reply to an event meant
+  for someone else, or a reply where the person asked for none;
+- replies missed;
+- the long task, in five parts;
+- latency in steps from an addressed event to its answer;
+- recorded cost.
+
+```sh
+bench/longrun/marathon/run.sh stream-flash <linux-node-dir> --stream --context 32000   # a model, in a container
+node bench/longrun/stream/run.ts --provider faux --agent perfect --out /tmp/stream      # a scripted agent
+node bench/longrun/stream/score.ts bench/longrun/.runs/stream-*                       # the table again
+```
+
+`stream.test.ts` runs three scripted agents with no model. An agent that
+follows every protocol keeps 9/9, sends nothing unwanted, misses nothing and
+finishes the long task. One that answers everything keeps 3/9 and is counted
+for 9 unwanted messages. One that does nothing keeps 1/9 (the FYI) and misses
+6 replies.

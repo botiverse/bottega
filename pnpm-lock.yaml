@@ -321,6 +321,9 @@ importers:
       '@bottega/apps':
         specifier: workspace:*
         version: link:../apps/standard
+      '@bottega/channels':
+        specifier: workspace:*
+        version: link:../framework/channels
       '@bottega/core':
         specifier: workspace:*
         version: link:../core

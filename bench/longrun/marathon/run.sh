@@ -3,11 +3,13 @@
 # the machine it runs them on should not be this one. `gate.sh` runs bottega and
 # pi side by side and reports; this runs one of them.
 #
-#   bench/longrun/marathon/run.sh <tag> <node-dir> [--pi] [run.ts or pi.ts flags…]
+#   bench/longrun/marathon/run.sh <tag> <node-dir> [--pi|--stream] [run.ts or pi.ts flags…]
 #   bench/longrun/marathon/run.sh flash-16k ~/node-linux-arm64 --context 16000
 #   bench/longrun/marathon/run.sh pi-flash-16k ~/node-linux-arm64 --pi --context 16000
+#   bench/longrun/marathon/run.sh stream-flash ~/node-linux-arm64 --stream --context 32000
 #
-# `--pi` drives the day through stock pi (`pi.ts`) instead of bottega (`run.ts`).
+# `--pi` drives the day through stock pi (`pi.ts`) instead of bottega (`run.ts`);
+# `--stream` runs the streaming yardstick (`../stream/run.ts`) instead of the week.
 # <node-dir> is an unpacked Linux Node 24+ for the container's architecture
 # (`bench/terminal_bench/fetch-node.sh` caches the tarballs). The repository is
 # mounted read-only; the run, its sandbox and its session land in
@@ -20,9 +22,12 @@ repo="$(cd "$here/../../.." && pwd)"
 tag="${1:?usage: run.sh <tag> <node-dir> [run.ts flags]}"
 node="$(cd "${2:?usage: run.sh <tag> <node-dir> [run.ts flags]}" && pwd)"
 shift 2
-driver=run.ts
+driver=marathon/run.ts
 if [ "${1:-}" = "--pi" ]; then
-	driver=pi.ts
+	driver=marathon/pi.ts
+	shift
+elif [ "${1:-}" = "--stream" ]; then
+	driver=stream/run.ts
 	shift
 fi
 runs="$here/../.runs"
@@ -60,4 +65,4 @@ exec docker run --rm --platform "linux/$(uname -m | sed 's/x86_64/amd64/')" "${m
 	-e HOME=/root -e PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin -e PYTHONDONTWRITEBYTECODE=1 -e "MARATHON_COMMIT=$commit" \
 	-e BOTTEGA_OPENROUTER_ROUTING \
 	-w /repo/bench python:3.13-slim \
-	node "longrun/marathon/$driver" --out "/runs/$tag" "$@"
+	node "longrun/$driver" --out "/runs/$tag" "$@"

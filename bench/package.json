@@ -24,10 +24,11 @@
 	},
 	"scripts": {
 		"check": "tsc --noEmit",
-		"test": "python3 -m unittest discover -s terminal_bench/tests -p 'test_*.py' && node --test 'longrun/*.test.ts' 'longrun/marathon/*.test.ts'"
+		"test": "python3 -m unittest discover -s terminal_bench/tests -p 'test_*.py' && node --test 'longrun/*.test.ts' 'longrun/marathon/*.test.ts' 'longrun/stream/*.test.ts'"
 	},
 	"dependencies": {
 		"@bottega/apps": "workspace:*",
+		"@bottega/channels": "workspace:*",
 		"@bottega/core": "workspace:*",
 		"@bottega/host": "workspace:*",
 		"@earendil-works/pi-ai": "^1.4.0",

@@ -60,7 +60,7 @@ const { values } = parseArgs({
 		workdir: { type: "string", default: "/work/project" },
 		provider: { type: "string", default: "openrouter" },
 		model: { type: "string", default: "deepseek/deepseek-v4.1-flash" },
-		/** OpenRouter's provider, no fallback (`deepinfra/fp8`), or `default` to let it route. */
+		/** OpenRouter's provider, no fallback (`deepinfra/fp8`), or `default` for bottega's own: fp8 or finer, any provider. */
 		route: { type: "string", default: "default" },
 		// The desktop's new chat: a 64k working desk, reasoning on.
 		thinking: { type: "string", default: "medium" },

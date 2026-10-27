@@ -28,7 +28,7 @@ import {
 	type Usage,
 } from "@earendil-works/pi-ai";
 import { countTokens, fitScreen, refitScreen } from "./config.ts";
-import { FAUX_PROVIDER, resolveTarget } from "./models.ts";
+import { FAUX_PROVIDER, resolveTarget, withoutPrecisionFloor } from "./models.ts";
 import { runtimeOf, THINKING_LEVELS } from "./runtime.ts";
 
 interface SessionResult {
@@ -329,7 +329,9 @@ export async function step(
 	const begun = beginStep(ws);
 
 	const script = config.provider === FAUX_PROVIDER ? (ws.shiftScript() ?? "") : "";
-	const { models, model } = resolveTarget(config, script, () => ws.shiftScript());
+	const target = resolveTarget(config, script, () => ws.shiftScript());
+	const { models } = target;
+	let { model } = target;
 
 	// A model that cannot look at a picture is not sent one; the screen's own
 	// line for it says what it is missing.
@@ -370,6 +372,15 @@ export async function step(
 			undefined,
 		);
 	let assistant = await ask();
+	// OpenRouter serves this model at no precision on bottega's floor — every
+	// closed model, which names none — and refuses rather than routing past it.
+	// The floor is a preference, so the step is asked again without it.
+	const routed = assistant.stopReason === "error" ? withoutPrecisionFloor(model, assistant.errorMessage) : null;
+	if (routed) {
+		model = routed;
+		console.error(`! no ${model.id} endpoint at fp8 or finer; OpenRouter routes it from here on`);
+		assistant = await ask();
+	}
 	// A stream that broke mid-answer is not an answer, and pi's retry does not
 	// see it — the call "succeeded" with an error inside. The workspace is
 	// untouched, so the step is asked again, a few times, before giving up.

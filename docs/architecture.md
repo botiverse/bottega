@@ -220,3 +220,19 @@ cached under `~/.bottega/catalog/`, so a second process knows what the first
 learned, and an `ETag` makes the check cheap when nothing has moved. A service
 that cannot be reached degrades to what it last said **and prints why** — a
 list quietly falling back looks exactly like a list that is right.
+
+## OpenRouter is asked for fp8 or finer
+
+OpenRouter spreads an open model over many providers, and left to itself it
+sent 24% of qwen3.8-27b's calls and 52% of deepseek-v4.1-flash's to 4-bit
+endpoints, in a mix that followed the hour. So every request bottega sends
+there asks for `quantizations: [fp8, fp16, bf16, fp32]` and leaves OpenRouter
+free to fall back among the providers that match. Against OpenRouter's own
+routing over an IM Monday, three runs a model, it kept every task, rule and
+answer, and billed 0.91× for qwen and 0.97× for DeepSeek.
+
+The floor is a **preference**, not a gate. A closed model names no precision,
+so OpenRouter refuses it with a 404 rather than route past the filter; the step
+is asked again without the floor, and that model is not floored again in the
+process. `BOTTEGA_OPENROUTER_ROUTING` replaces it for a bench: JSON is sent as
+written, and `default` sends nothing.

@@ -1,7 +1,7 @@
 /** What a run was billed, from its answers' ids and OpenRouter's records of them. */
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -80,4 +80,23 @@ test("a pi-loop run is read from its session alone, not from the frames it also 
 	const run = billed(answers, await billsOf(dir, answers, "key", get));
 	assert.equal(run.billedAnswers, 1, "a record not out yet is left for the next look");
 	assert.deepEqual(run.providers, { Chutes: 1 });
+});
+
+test("a log is read a piece at a time, and a line still being written waits for the next look", () => {
+	const dir = mkdtempSync(join(tmpdir(), "billed-"));
+	const frames = join(dir, "projects", "p", "marathon", "frames.jsonl");
+	// A month's frames outgrow the longest string node can hold; this line alone spans two pieces.
+	jsonl(frames, [{ step: 1, windows: "x".repeat(20_000_000), usage: { cost: 0.001 }, responseId: "gen-1" }]);
+	assert.deepEqual(answersOf(dir), [{ id: "gen-1", recorded: 0.001 }]);
+
+	appendFileSync(frames, `${JSON.stringify({ step: 2, usage: { cost: 0.002 }, responseId: "gen-2" })}\n{"step":3,"usa`);
+	assert.deepEqual(
+		answersOf(dir).map((answer) => answer.id),
+		["gen-1", "gen-2"],
+	);
+	appendFileSync(frames, `ge":{"cost":0.004},"responseId":"gen-3"}\n`);
+	assert.deepEqual(
+		answersOf(dir).map((answer) => answer.id),
+		["gen-1", "gen-2", "gen-3"],
+	);
 });

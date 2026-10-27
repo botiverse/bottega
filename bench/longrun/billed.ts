@@ -14,7 +14,7 @@
  * The key is `OPENROUTER_API_KEY`, or the one in `~/.bottega/.env`.
  */
 
-import { appendFileSync, existsSync, globSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, globSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -34,17 +34,61 @@ export interface Bill {
 	output: number;
 }
 
-function lines(path: string): Record<string, unknown>[] {
-	return readFileSync(path, "utf8")
-		.split("\n")
-		.filter(Boolean)
-		.flatMap((line) => {
-			try {
-				return [JSON.parse(line) as Record<string, unknown>];
-			} catch {
-				return [];
+/** How much of a log is read at a time: a month's frames outgrow the longest string node can hold. */
+const PIECE = 1 << 24;
+
+/**
+ * The JSON lines a log has gained past `seen.offset`, read a piece at a time.
+ * The offset moves past each whole line, so a line still being written is read
+ * on the next look.
+ */
+function* lines(path: string, seen = { offset: 0 }): Generator<Record<string, unknown>> {
+	const fd = openSync(path, "r");
+	try {
+		const piece = Buffer.alloc(PIECE);
+		let partial: Buffer[] = [];
+		for (let at = seen.offset; ; ) {
+			const size = readSync(fd, piece, 0, PIECE, at);
+			if (!size) break;
+			const read = piece.subarray(0, size);
+			let start = 0;
+			for (let end = read.indexOf(10); end !== -1; start = end + 1, end = read.indexOf(10, start)) {
+				const line = Buffer.concat([...partial, read.subarray(start, end)]).toString("utf8");
+				partial = [];
+				seen.offset = at + end + 1;
+				let entry: Record<string, unknown>;
+				try {
+					entry = JSON.parse(line);
+				} catch {
+					continue;
+				}
+				yield entry;
 			}
-		});
+			partial.push(Buffer.from(read.subarray(start)));
+			at += size;
+		}
+	} finally {
+		closeSync(fd);
+	}
+}
+
+/**
+ * How far each log has been read and the answers it held: logs only grow, so a
+ * guard that looks every few minutes reads each line once.
+ */
+const known = new Map<string, { offset: number; answers: Answer[] }>();
+
+function answersIn(path: string, answer: (entry: Record<string, unknown>) => Answer | undefined): Answer[] {
+	let log = known.get(path);
+	if (!log || statSync(path).size < log.offset) {
+		log = { offset: 0, answers: [] };
+		known.set(path, log);
+	}
+	for (const entry of lines(path, log)) {
+		const found = answer(entry);
+		if (found) log.answers.push(found);
+	}
+	return [...log.answers];
 }
 
 /**
@@ -56,14 +100,14 @@ export function answersOf(dir: string): Answer[] {
 	const sessions = globSync("pi/session*/*.jsonl", { cwd: dir });
 	if (sessions.length) {
 		return sessions.flatMap((file) =>
-			lines(join(dir, file)).flatMap((entry) => {
+			answersIn(join(dir, file), (entry) => {
 				const message = (entry.message ?? entry) as {
 					role?: string;
 					responseId?: string;
 					usage?: { cost?: { total?: number } };
 				};
-				if (message.role !== "assistant" || !message.usage) return [];
-				return [{ id: message.responseId, recorded: message.usage.cost?.total ?? 0 }];
+				if (message.role !== "assistant" || !message.usage) return undefined;
+				return { id: message.responseId, recorded: message.usage.cost?.total ?? 0 };
 			}),
 		);
 	}
@@ -71,10 +115,10 @@ export function answersOf(dir: string): Answer[] {
 		cwd: dir,
 		exclude: (name) => name === "work" || name === "node_modules",
 	}).flatMap((file) =>
-		lines(join(dir, file)).flatMap((frame) => {
+		answersIn(join(dir, file), (frame) => {
 			const usage = frame.usage as { cost?: number } | undefined;
-			if (!usage) return [];
-			return [{ id: frame.responseId as string | undefined, recorded: usage.cost ?? 0 }];
+			if (!usage) return undefined;
+			return { id: frame.responseId as string | undefined, recorded: usage.cost ?? 0 };
 		}),
 	);
 }
@@ -106,7 +150,9 @@ export async function billsOf(
 ): Promise<Map<string, Bill>> {
 	const file = join(dir, "billed.jsonl");
 	const bills = new Map<string, Bill>(
-		existsSync(file) ? lines(file).map((bill) => [bill.id as string, bill as unknown as Bill]) : [],
+		existsSync(file)
+			? Array.from(lines(file), (bill): [string, Bill] => [bill.id as string, bill as unknown as Bill])
+			: [],
 	);
 	const wanted = [...new Set(answers.flatMap((answer) => (answer.id?.startsWith("gen-") ? [answer.id] : [])))].filter(
 		(id) => !bills.has(id),

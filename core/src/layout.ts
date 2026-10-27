@@ -42,9 +42,9 @@ export function setPinnedSource(fn: (win: WindowState, ws: Workspace) => number)
 
 /**
  * The screen the windows divide: what is left once every pin is paid for,
- * and the room `keep-answers-*` holds back for the answers a repaint keeps
- * (`carryRoom`). Pins are drawn whatever a window is given, so they come off
- * the top, from the whole budget as before.
+ * and the room `keep-answers-*` and `carry-room-*` hold back for what is
+ * carried after a whole screen (`carryRoom`). Pins are drawn whatever a window
+ * is given, so they come off the top, from the whole budget as before.
  */
 function room(ws: Workspace): number {
 	const pins = ws.onScreen().reduce((sum, win) => sum + pinnedOf(win, ws), 0);

@@ -10,8 +10,8 @@
  * object a line, append-only, which `df.ts report` reads:
  *
  * - the host: `host_start` (with the versions of the box's tools, null for
- *   one missing), `host_exit`, and `crash` with its cause when the last host
- *   left without a clean end;
+ *   one missing, and the session's features), `host_exit`, and `crash` with
+ *   its cause when the last host left without a clean end;
  * - the person: `say` (a task's id and round, when it was sent), `verdict`,
  *   `intervene`;
  * - the conversation: `post`, `note`, `action`;
@@ -75,6 +75,8 @@ const { values } = parseArgs({
 		cap: { type: "string", default: "1" },
 		/** Steps a turn may take before it has to come back, as the desktop allows. */
 		"max-steps": { type: "string", default: "30" },
+		/** A feature to turn on (`core/src/features.ts`), repeatable: a bench's arm, fixed when the session is made. */
+		feature: { type: "string", multiple: true },
 		/**
 		 * Working, and no step finished for this long: a hang. Ten minutes is past
 		 * the loop's own ninety-second watchdog on a silent provider and past a long
@@ -86,7 +88,7 @@ const { values } = parseArgs({
 
 if (!values.state) {
 	console.error(
-		"usage: node host.ts --state <dir> [--workdir <project>] [--model id] [--route provider] [--cap dollars]",
+		"usage: node host.ts --state <dir> [--workdir <project>] [--model id] [--route provider] [--cap dollars] [--feature name]…",
 	);
 	process.exit(2);
 }
@@ -188,6 +190,7 @@ async function workspace(): Promise<Workspace> {
 			workdir,
 			apps: (values.apps as string).split(",").map((app) => app.trim()),
 			contextBudget: Number(values.context),
+			features: values.feature,
 		},
 		readSettings(),
 		{ contextBudget: 64_000, thinking: "medium" },
@@ -220,6 +223,7 @@ log("host_start", {
 	route: route ?? "default",
 	cap,
 	maxSteps,
+	features: ws.data.config.features ?? [],
 	step: ws.data.step,
 	tools: tools(),
 });

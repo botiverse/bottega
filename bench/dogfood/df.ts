@@ -1,6 +1,6 @@
 /** Talk to a dogfood session from this machine: start it in a container, give it tasks, judge them, read the account.
  *
- *     node dogfood/df.ts start <name> --project <path or git url> [--model id] [--route p] [--cap dollars]
+ *     node dogfood/df.ts start <name> --project <path or git url> [--model id] [--route p] [--cap dollars] [--feature f]…
  *     node dogfood/df.ts say <name> "fix the flaky test in tests/test_io.py"     # a new task: prints its id
  *     node dogfood/df.ts wait <name>                                            # until the turn is over
  *     node dogfood/df.ts read <name>                                            # new posts, running totals
@@ -34,6 +34,7 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { FEATURES, isFeature } from "@bottega/core/features.ts";
 import { billsOf } from "../longrun/billed.ts";
 
 const here = import.meta.dirname;
@@ -251,11 +252,17 @@ interface Settings {
 	model: string;
 	route: string;
 	cap: number;
+	/** The features the session was made with, an arm's, fixed for its life; absent in a session made before they were recorded. */
+	features?: string[];
 }
+
+/** How a session's features read on its settings line. */
+const featuresLine = (features: string[] | undefined) =>
+	features?.length ? `features ${features.join(", ")}` : "no features";
 
 async function start(
 	name: string,
-	options: { project?: string; model?: string; provider?: string; route?: string; cap?: string },
+	options: { project?: string; model?: string; provider?: string; route?: string; cap?: string; feature?: string[] },
 ): Promise<void> {
 	const state = stateOf(name);
 	if (running(name)) throw new Error(`${name} is running already`);
@@ -273,6 +280,13 @@ async function start(
 		Object.entries(DEFAULT_ROUTES).find(([prefix]) => model.startsWith(prefix))?.[1] ??
 		"default";
 	const cap = options.cap !== undefined ? Number(options.cap) : (before.cap ?? capFor(model));
+	// The features are the workspace's, set when it is made: a resume can only name the same ones.
+	const features = options.feature ?? before.features ?? [];
+	const unknown = features.filter((feature) => !isFeature(feature));
+	if (unknown.length)
+		throw new Error(`no feature named ${unknown.join(", ")} — the features are ${Object.keys(FEATURES).join(", ")}`);
+	if (resume && options.feature && options.feature.join(",") !== (before.features ?? []).join(","))
+		throw new Error(`${name} was made with ${featuresLine(before.features)}; a session's features are fixed`);
 	if (!resume) {
 		if (!options.project) throw new Error("start needs --project <path or git url> for a new session");
 		mkdirSync(join(state, "home"), { recursive: true });
@@ -281,7 +295,7 @@ async function start(
 		if (existsSync(catalog)) cpSync(catalog, join(state, "home", "catalog"), { recursive: true });
 		writeFileSync(
 			join(state, "project.json"),
-			`${JSON.stringify({ source: options.project, base, branch: `dogfood/${name}`, provider, model, route, cap })}\n`,
+			`${JSON.stringify({ source: options.project, base, branch: `dogfood/${name}`, provider, model, route, cap, features })}\n`,
 		);
 	} else {
 		const kept = JSON.parse(readFileSync(join(state, "project.json"), "utf8"));
@@ -296,6 +310,7 @@ async function start(
 		`--model ${model}`,
 		`--route ${route}`,
 		`--cap ${cap}`,
+		...features.map((feature) => `--feature ${feature}`),
 	].join(" ");
 	const lastUpdate = status(state)?.updated ?? 0;
 	// The box as the Dockerfile has it now, so a restart has what was added to it since; from the cache, a second.
@@ -338,7 +353,7 @@ async function start(
 	for (let tries = 0; tries < 60 && (status(state)?.updated ?? 0) <= lastUpdate; tries += 1)
 		await new Promise((done) => setTimeout(done, 500));
 	console.log(
-		`${resume ? "resumed" : "started"} ${name} in ${containerOf(name)} · ${model} · route ${route} · cap $${cap}`,
+		`${resume ? "resumed" : "started"} ${name} in ${containerOf(name)} · ${model} · route ${route} · cap $${cap} · ${featuresLine(features)}`,
 	);
 	console.log(`  clone:   ${project} (branch dogfood/${name})`);
 	console.log(`  state:   ${state}`);
@@ -418,7 +433,9 @@ async function report(name: string): Promise<void> {
 	const lastAt = list.at(-1)?.at ?? Date.now();
 	const workingMs = list.filter((event) => event.kind === "turn_end").reduce((sum, event) => sum + Number(event.ms), 0);
 	const upMs = lastAt - first;
-	console.log(`# ${name}: ${settings.model} · route ${settings.route} · cap $${settings.cap}`);
+	console.log(
+		`# ${name}: ${settings.model} · route ${settings.route} · cap $${settings.cap} · ${featuresLine(settings.features)}`,
+	);
 	if (starts.at(-1)?.tools) console.log(`box: ${boxLine(starts.at(-1)?.tools)}`);
 	console.log(
 		`up ${minutes(Math.round(upMs / 60_000))} since ${new Date(first).toISOString().slice(0, 16)}Z · ` +
@@ -578,6 +595,7 @@ async function main(): Promise<void> {
 			provider: { type: "string" },
 			route: { type: "string" },
 			cap: { type: "string" },
+			feature: { type: "string", multiple: true },
 			task: { type: "string" },
 			script: { type: "string", multiple: true },
 			wait: { type: "boolean" },

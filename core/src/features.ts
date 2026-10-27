@@ -60,6 +60,24 @@ export const FEATURES = {
 			"not read as if its text had reached anyone. Not measured live. Replayed the same way: the " +
 			"default's input within −1 to +4 points, with 8–35% fewer repaints.",
 	},
+	"carry-room-8": {
+		title: "Room for the history, an eighth",
+		description:
+			"The windows are painted to seven eighths of the screen budget, and what is carried after a whole " +
+			"screen — the model's answers, its tools' results, the windows that changed — may still grow to the " +
+			"whole budget before the screen goes whole again. Without it the windows fill the budget, and on a " +
+			"long session the history passes it within a step or two: in the dogfood host's 302-step session " +
+			"(deepseek-v4.1-flash, 64k, 2026-10-27) 63% of the later steps were whole screens, 88% of their bill. " +
+			"Not measured live. Replayed on that session: 117 whole screens against 147 and input −12% against " +
+			"the default's, 11 points of it the room rather than the smaller screen. With `keep-answers-*`, the " +
+			"larger of the two rooms.",
+	},
+	"carry-room-4": {
+		title: "Room for the history, a quarter",
+		description:
+			"`carry-room-8`, with the windows painted to three quarters of the screen budget. Not measured live; " +
+			"replayed the same way, 101 whole screens against 147 and input −18%, 14 points of it the room.",
+	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:
@@ -97,13 +115,21 @@ export function answersKept(features: readonly string[] | undefined): number {
 const ANSWER_SHARE = 1 / 8;
 const MOST_KEPT_SHARE = 1 / 4;
 
+/** The share of the screen budget `carry-room-*` holds back for what is carried after a whole screen, or none. */
+function historyShare(features: readonly string[] | undefined): number {
+	if (hasFeature(features, "carry-room-4")) return 1 / 4;
+	return hasFeature(features, "carry-room-8") ? 1 / 8 : 0;
+}
+
 /**
- * Tokens of the screen budget held back from the windows for the answers a
- * repaint keeps: none unless `keep-answers-*`. Fixed for the session, so the
- * windows' shares, and so their title bars and the cached prefix, do not move
- * with the size of an answer.
+ * Tokens of the screen budget held back from the windows: for the answers a
+ * repaint keeps (`keep-answers-*`), or for the history carried after a whole
+ * screen (`carry-room-*`), the larger of the two; none otherwise. Fixed for
+ * the session, so the windows' shares, and so their title bars and the cached
+ * prefix, do not move with the size of an answer.
  */
 export function carryRoom(features: readonly string[] | undefined, budget: number): number {
 	if (hasFeature(features, "fresh-screen")) return 0;
-	return Math.floor(budget * Math.min(MOST_KEPT_SHARE, answersKept(features) * ANSWER_SHARE));
+	const kept = Math.min(MOST_KEPT_SHARE, answersKept(features) * ANSWER_SHARE);
+	return Math.floor(budget * Math.max(kept, historyShare(features)));
 }

@@ -230,3 +230,24 @@ test("a run that uses up its steps is a step cap, though the agent spoke on the 
 		],
 	);
 });
+
+test("a feature named at the start is the session's, and each host start logs it", async () => {
+	const { root, state, exited } = host(["--feature", "carry-room-8"]);
+	await up(state);
+	post(state, { stop: true });
+	assert.equal(await exited, 0);
+	const { root: home } = JSON.parse(readFileSync(join(state, "session.json"), "utf8")) as { root: string };
+	const made = JSON.parse(readFileSync(join(home, "workspace.json"), "utf8")) as { config: { features?: string[] } };
+	assert.deepEqual(made.config.features, ["carry-room-8"]);
+	// A host started again on the same session, named nothing, runs it as it was made.
+	const again = host([], root);
+	await up(again.state);
+	post(again.state, { stop: true });
+	assert.equal(await again.exited, 0);
+	assert.deepEqual(
+		events(state)
+			.filter((event) => event.kind === "host_start")
+			.map((event) => event.features),
+		[["carry-room-8"], ["carry-room-8"]],
+	);
+});

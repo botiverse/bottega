@@ -24,7 +24,10 @@ node bench/dogfood/df.ts stop work
 more for the same task, as a new round. `say --wait` sends and waits, then
 prints what came back. `status`, `logs` and `list` say how a session or all of
 them stand. `start` on a stopped session's name resumes it, with its model,
-route and cap unless they are given again.
+route and cap unless they are given again. `start --feature <name>`, as often
+as needed, turns on one of core's features (`core/src/features.ts`) for an
+arm: fixed when the session is made, kept in its settings, logged at each
+host start and named by `report`.
 
 A session is a folder, `.sessions/<name>/`: the project's clone (`project/`,
 on a branch `dogfood/<name>`, its remotes removed), the bottega session under

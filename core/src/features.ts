@@ -36,16 +36,6 @@ export const FEATURES = {
 			"(2026-09-13, 420 runs per arm, six inexpensive models): +9 points for qwen3.8-flash, −4 for " +
 			"gpt-5.6-luna, −5 for MiniMax-M3, within noise for the rest; 83% against 81% overall.",
 	},
-	"quiet-ending": {
-		title: "A quiet ending is stated",
-		description:
-			"A turn that owes the person a reply may end without one only by saying so: `wait` takes `quiet`, the " +
-			"person's own words asking for no reply, and is refused when those words are not in what they said " +
-			"since the agent last posted. A stated quiet ending is neither held nor refused as not acted on, and " +
-			"no `wait` — let, held or refused — counts toward the repeat guard, which never refuses one. Built " +
-			"for the streaming yardstick (bench/longrun/stream, 2026-10-27), where on main every silent, " +
-			"tracker-only or FYI task held the turn four times and two quiet tasks in a row locked `wait` out.",
-	},
 } as const satisfies Record<string, { title: string; description: string }>;
 
 export type Feature = keyof typeof FEATURES;

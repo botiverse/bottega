@@ -33,7 +33,6 @@ import {
 	toolOf,
 	type Verb,
 } from "./app.ts";
-import { hasFeature } from "./features.ts";
 import { notify } from "./inbox.ts";
 import { REFUSED, STALL_REFUSE, slice, stall } from "./render.ts";
 import { memoryApp } from "./roles.ts";
@@ -175,7 +174,7 @@ function verbIndex(apps: string[]): Map<string, { app: ReturnType<typeof getApp>
  * The complete tool set: window controls, every verb of every standard app as
  * a tool of its own, and the text door when an installable app is enabled.
  */
-export function toolsFor(apps: string[], features?: readonly string[]): Tool[] {
+export function toolsFor(apps: string[]): Tool[] {
 	const tools: Tool[] = [...wmTools(apps)];
 	const enabled = enabledApps(apps);
 	if (enabled.some((app) => app.installable)) tools.push(APP_TOOL);
@@ -187,11 +186,6 @@ export function toolsFor(apps: string[], features?: readonly string[]): Tool[] {
 		if (app.installable) continue;
 		for (const verb of app.verbs) {
 			if (!talk && app.builtin && verb.name === "wait") continue;
-			// `wait` takes `quiet` only where a quiet ending is stated; elsewhere its schema is what it was.
-			if (app.builtin && verb.name === "wait" && !hasFeature(features, "quiet-ending")) {
-				tools.push({ ...toolOf(app, verb), parameters: Type.Object({}) });
-				continue;
-			}
 			tools.push(toolOf(app, verb));
 		}
 	}
@@ -692,8 +686,6 @@ export async function applyAction(ws: Workspace, call: ToolCall, actor: Actor = 
 		const loop = stall(ws);
 		if (
 			actor === "agent" &&
-			// An ending is the turn's to refuse, not the repeat guard's: refused, a quiet turn has no way out.
-			!(verb.yields && hasFeature(ws.data.config.features, "quiet-ending")) &&
 			loop.repeats >= STALL_REFUSE &&
 			loop.tool === call.name &&
 			loop.args === JSON.stringify(args)

@@ -15,7 +15,6 @@
 
 import { createHash } from "node:crypto";
 import { type Ctx, ctxOf, enabledApps, getApp, hasApp, pinRoom, toolName, usageOf } from "./app.ts";
-import { hasFeature } from "./features.ts";
 
 type AnyApp = ReturnType<typeof getApp>;
 
@@ -492,7 +491,10 @@ export const STALL_STOP = 12;
  * the person does next. Counted, six short exchanges in twenty actions made
  * the next `wait` a stall, and the guard refused it — on the hybrid's
  * household day (2026-10-27) as the agent's first call on a new request.
- * A `wait` the turn refused is still counted: that one is circling.
+ * Nor is a `wait` the turn refused: whether a turn may end is the turn's to
+ * say (`turn.ts`). Counted, a turn held open four times on a task the person
+ * asked to be done quietly made the next one's `wait` a stall — on the
+ * streaming yardstick (2026-10-27), two quiet tasks in a row locked it out.
  */
 export function stall(ws: Workspace): { repeats: number; label: string; tool: string; args: string } {
 	const recent = ws.data.recent.slice(-STALL_WINDOW);
@@ -501,15 +503,9 @@ export function stall(ws: Workspace): { repeats: number; label: string; tool: st
 			app.verbs.filter((verb) => verb.yields).map((verb) => toolName(app, verb)),
 		),
 	);
-	// Where a quiet ending is stated, no `wait` is counted, let or held or refused: holding a turn is the
-	// turn's business, and a held quiet turn counted would lock its own way out.
-	const quiet = hasFeature(ws.data.config.features, "quiet-ending");
-	const ended = (entry: { tool: string; note: string }) =>
-		yielding.has(entry.tool) &&
-		(quiet || (!entry.note.startsWith(`${entry.tool} failed:`) && !entry.note.startsWith(`${entry.tool} rejected:`)));
 	const counts = new Map<string, { n: number; tool: string; args: string }>();
 	for (const entry of recent) {
-		if (entry.note.startsWith(REFUSED) || ended(entry)) continue;
+		if (entry.note.startsWith(REFUSED) || yielding.has(entry.tool)) continue;
 		const key = JSON.stringify([entry.tool, entry.args, entry.note]);
 		const seen = counts.get(key) ?? { n: 0, tool: entry.tool, args: entry.args };
 		seen.n += 1;

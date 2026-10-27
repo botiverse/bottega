@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { applyAction, bootstrapWorkspace, personActs, recordStep, toolsFor, yieldsTurn } from "./actions.ts";
+import { applyAction, bootstrapWorkspace, personActs, recordStep, yieldsTurn } from "./actions.ts";
 import { type AppDef, type Conversation, type JsonObject, registerApps, type Turn, Type, verb } from "./app.ts";
 import { renderWorkspace, STALL_REFUSE, stall } from "./render.ts";
 import { personSays } from "./roles.ts";
@@ -197,26 +197,9 @@ describe("a turn that owes the user a reply", () => {
 	});
 });
 
-describe("a quiet ending, stated (quiet-ending)", () => {
-	const quiet = async () => {
-		const ws = await workspace();
-		ws.data.config.features = ["quiet-ending"];
-		return ws;
-	};
-
-	test("is not offered without the feature: wait's schema is what it was, and a quote changes nothing", async () => {
-		const ws = await workspace();
-		const wait = toolsFor(ws.data.config.apps).find((tool) => tool.name === "wait");
-		assert.ok(wait);
-		assert.deepEqual(Object.keys((wait.parameters as { properties?: object }).properties ?? {}), []);
-		personSays(ws, "FYI, staging is down. No need to reply.");
-		const [refused] = await step(ws, { name: "wait", args: { quiet: "No need to reply." } });
-		assert.match(refused ?? "", /not been acted on/);
-	});
-
+describe("a quiet ending, stated", () => {
 	test("ends a turn that owes a reply when the person asked for none, quoted, without a hold", async () => {
-		const ws = await quiet();
-		assert.ok(toolsFor(ws.data.config.apps, ws.data.config.features).find((tool) => tool.name === "wait"));
+		const ws = await workspace();
 		personSays(ws, "FYI: the staging database is down until 3pm. Nothing for you to do, and no need to reply.");
 		// Nothing done, nothing said: an FYI has nothing to act on, and says so.
 		const [ended] = await step(ws, { name: "wait", args: { quiet: "no need to reply" } });
@@ -227,7 +210,7 @@ describe("a quiet ending, stated (quiet-ending)", () => {
 	});
 
 	test("refuses words the person did not write, and says how a quiet ending is stated", async () => {
-		const ws = await quiet();
+		const ws = await workspace();
 		personSays(ws, "What is the tax rate?");
 		const [refused] = await step(ws, { name: "wait", args: { quiet: "no need to reply" } });
 		assert.match(refused ?? "", /^wait failed: "no need to reply" is not what the user said since your last post/);
@@ -237,8 +220,15 @@ describe("a quiet ending, stated (quiet-ending)", () => {
 		assert.match(turnBlock(ws), /`wait` with `quiet` quoting their words ends the turn/);
 	});
 
+	test("is any ending when nothing is owed", async () => {
+		const ws = await workspace();
+		personSays(ws, "Twist it and tell me how it went.");
+		await step(ws, { name: "knob_twist" }, { name: "say", args: { text: "twisted once" } });
+		assert.deepEqual(await step(ws, { name: "wait", args: { quiet: "words nobody wrote" } }), ["waiting for the user"]);
+	});
+
 	test("never has its wait refused by the repeat guard, nor counted by it", async () => {
-		const ws = await quiet();
+		const ws = await workspace();
 		personSays(ws, "Twist it and tell me how it went.");
 		await step(ws, { name: "knob_twist" });
 		// Held, refused, then let: none of it is a repeat.

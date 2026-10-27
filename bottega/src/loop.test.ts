@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
-import { STALL_STOP } from "@bottega/core/render.ts";
+import { REFUSED, STALL_STOP } from "@bottega/core/render.ts";
 import { personSays, transcript } from "@bottega/core/roles.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
@@ -286,9 +286,9 @@ describe("a request that comes after a run of short ones", () => {
 		assert.equal(ws.data.recent.at(-1)?.note, "waiting for the user");
 	});
 
-	test("is not left when the agent keeps waiting until the repeat guard refuses it", async () => {
-		// Six bare waits on a fresh request, each refused as not acted on; the
-		// seventh is refused by the repeat guard, which must not end the turn.
+	test("is not left when the agent keeps waiting before it acts", async () => {
+		// Seven bare waits on a fresh request, each refused as not acted on, and
+		// none by the repeat guard: whether a turn may end is the turn's to say.
 		const ws = await session([
 			...Array.from({ length: 7 }, () => "action: wait {}"),
 			'action: chat_post {"text": "Looked around: an empty project."}\naction: wait {}',
@@ -296,6 +296,6 @@ describe("a request that comes after a run of short ones", () => {
 		const { outcome } = await runSession(ws, { limit: 12 });
 		assert.equal(outcome, "done");
 		assert.equal(transcript(ws).at(-1)?.text, "Looked around: an empty project.");
-		assert.equal(ws.data.held?.step, 7);
+		assert.ok(ws.data.recent.every((entry) => !entry.note.startsWith(REFUSED)));
 	});
 });

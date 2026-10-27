@@ -66,7 +66,7 @@ const { values } = parseArgs({
 });
 if (!values.out) {
 	console.error(
-		"usage: node run.ts --out <dir> [--context N] [--features a,b] [--provider faux --agent idle|perfect|chatty]",
+		"usage: node run.ts --out <dir> [--context N] [--features a,b] [--provider faux --agent idle|perfect|chatty|unstated]",
 	);
 	process.exit(2);
 }
@@ -76,14 +76,14 @@ if (features.some((name) => !isFeature(name))) {
 	process.exit(2);
 }
 const faux = values.provider === "faux";
-const statedQuiet = features.includes("quiet-ending");
 const policies: Record<string, () => Policy> = {
 	idle,
-	perfect: () => scripted(false, statedQuiet),
-	chatty: () => scripted(true, statedQuiet),
+	perfect: () => scripted(false),
+	chatty: () => scripted(true),
+	unstated: () => scripted(false, false),
 };
 if (faux && !policies[values.agent ?? ""]) {
-	console.error("run.ts: the faux provider needs --agent idle|perfect|chatty");
+	console.error("run.ts: the faux provider needs --agent idle|perfect|chatty|unstated");
 	process.exit(2);
 }
 const policy = faux ? policies[values.agent as string]?.() : undefined;

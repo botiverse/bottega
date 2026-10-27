@@ -22,7 +22,10 @@
  * all; working in silence is allowed, doing nothing is not. And a turn that
  * would end — by `wait` or by a step with no calls — while the user's last
  * message has had no reply is held open, up to four times, with a line saying why
- * (`holdSilentEnd`): text outside a tool call reaches nobody.
+ * (`holdSilentEnd`): text outside a tool call reaches nobody. A person who
+ * asked for no reply is answered by none: `wait` with `quiet`, their own words
+ * asking for it, ends the turn unheld, and words they did not write are
+ * refused, so a quiet ending is an act the turn can check, as speaking is.
  *
  * Measured in bench/turns (2026-09-13, six inexpensive models, 420 runs per
  * arm): the window alone took the answered-and-idle relapses from 27 to 12
@@ -30,10 +33,17 @@
  * overall pass rate from 71% to 81%. The two non-fact lines at the end of the
  * window — a warning past three silent steps and one explanation — carry
  * that result: with the facts alone it fell to 74%.
+ *
+ * The quiet ending, measured on the streaming yardstick (bench/longrun/stream,
+ * 2026-10-27, 32k, three runs a side): before it, every task the person asked
+ * to be done quietly was held and answered anyway — "OK.", "Done." — and
+ * qwen3.8-27b kept 10 of 27 protocols, deepseek-v4.1-flash 11; with it both
+ * kept 27, with no unwanted post, in 126 calls against 167 and 136 against
+ * 168. On the IM Monday, where nobody asks for silence, it was never used,
+ * and delivery was what it was: 54 of 54 heard back on both sides.
  */
 
 import { type AppDef, registerApps, Type, type WindowState } from "./app.ts";
-import { hasFeature } from "./features.ts";
 import { type Arrival, unseen } from "./inbox.ts";
 import { conversationApp } from "./roles.ts";
 import type { Workspace } from "./workspace.ts";
@@ -128,9 +138,6 @@ function quotes(ws: Workspace, quote: string): boolean {
 	const theirs = turns.slice(since > turns.length ? 0 : since).filter((turn) => turn.who === "user");
 	return theirs.some((turn) => plain(turn.text).includes(wanted));
 }
-
-/** Whether this session states its quiet endings (the `quiet-ending` feature). */
-const statesQuiet = (ws: Workspace) => hasFeature(ws.data.config.features, "quiet-ending");
 
 /** How a turn the user asked to end quietly ends, said where an ending was refused. */
 const QUIET_HINT = "; if they asked for no reply, `wait` with `quiet` quoting their words ends the turn";
@@ -235,8 +242,7 @@ function lines(ws: Workspace): string[] {
 	if (talk && held?.step === ws.data.step && held.message === owedMessage(ws)) {
 		out.push(
 			"! you tried to end your turn with nothing sent — the user has heard nothing since their last message. " +
-				`Text outside a tool call reaches nobody: ${talk.speak} is the only thing they see` +
-				(statesQuiet(ws) ? QUIET_HINT : ""),
+				`Text outside a tool call reaches nobody: ${talk.speak} is the only thing they see${QUIET_HINT}`,
 		);
 	}
 	// The clock, when there is one: a run that does not know its budget is
@@ -298,7 +304,7 @@ export const turn: AppDef = {
 			run(args: { quiet?: string }, ctx) {
 				const ws = ctx.ws;
 				// Owing nothing, a quiet ending is any ending.
-				const quiet = statesQuiet(ws) && owedMessage(ws) !== undefined ? args.quiet?.trim() : undefined;
+				const quiet = owedMessage(ws) !== undefined ? args.quiet?.trim() : undefined;
 				if (quiet) {
 					if (!quotes(ws, quiet)) {
 						throw new Error(
@@ -312,8 +318,7 @@ export const turn: AppDef = {
 				}
 				if (!actedOn(ws)) {
 					throw new Error(
-						"the user's last input has not been acted on — answer it, or do what it asks, before waiting" +
-							(statesQuiet(ws) ? QUIET_HINT : ""),
+						`the user's last input has not been acted on — answer it, or do what it asks, before waiting${QUIET_HINT}`,
 					);
 				}
 				if (holdSilentEnd(ctx.ws)) {

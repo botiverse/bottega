@@ -402,7 +402,9 @@ every check.
 - replies missed;
 - the long task, in five parts;
 - latency in steps from an addressed event to its answer;
-- recorded cost.
+- recorded cost;
+- by task, what the harness did to its endings: holds, refused waits, and
+  runs to the step cap.
 
 ```sh
 bench/longrun/marathon/run.sh stream-flash <linux-node-dir> --stream --context 32000   # a model, in a container
@@ -410,8 +412,9 @@ node bench/longrun/stream/run.ts --provider faux --agent perfect --out /tmp/stre
 node bench/longrun/stream/score.ts bench/longrun/.runs/stream-*                       # the table again
 ```
 
-`stream.test.ts` runs three scripted agents with no model. An agent that
+`stream.test.ts` runs four scripted agents with no model. An agent that
 follows every protocol keeps 9/9, sends nothing unwanted, misses nothing and
 finishes the long task. One that answers everything keeps 3/9 and is counted
 for 9 unwanted messages. One that does nothing keeps 1/9 (the FYI) and misses
-6 replies.
+6 replies. One that follows every protocol but never quotes a request for no
+reply is held on each quiet task, and still keeps 9/9.

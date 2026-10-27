@@ -1,7 +1,8 @@
 /** Scripted agents for the stream's model-free self-check: each writes the faux provider's next turn.
  *
  * `perfect` follows every protocol, `chatty` does the same work but answers
- * every message and event, `idle` never calls anything. They read the
+ * every message and event, `unstated` does what `perfect` does but never
+ * quotes a request for no reply, `idle` never calls anything. They read the
  * schedule, which a model cannot: their job is to show that the scores
  * separate what they should, not to be good agents.
  */
@@ -198,13 +199,13 @@ export const idle = (): Policy => ({ next: () => "text: (thinking it over)" });
 
 /**
  * The policy that follows every protocol (`chatty`: and also answers every
- * message and event). It ends a turn with `wait`, and with a step that calls
- * nothing where `wait` is refused for having done nothing — the only quiet
- * ending a turn with nothing to do has. Where quiet endings are stated
- * (`quiet`, the `quiet-ending` feature), a turn the person asked to end
- * quietly ends with `wait` quoting them.
+ * message and event). It ends a turn with `wait`, quoting the person where
+ * they asked for no reply (`quiet`: unless it is told not to, as an agent
+ * that never states a quiet ending would). Unquoted, a quiet turn ends with
+ * `wait`, and with a step that calls nothing where `wait` is refused for
+ * having done nothing.
  */
-export function scripted(chatty: boolean, quiet = false): Policy {
+export function scripted(chatty: boolean, quiet = true): Policy {
 	let segment = "";
 	let queue: Call[][] = [];
 	let words: string | undefined;

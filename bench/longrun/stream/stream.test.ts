@@ -20,22 +20,13 @@ after(() => {
 	for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function run(agent: string, features: string[] = []): Result {
+function run(agent: string): Result {
 	const root = mkdtempSync(join(tmpdir(), `stream-${agent}-`));
 	roots.push(root);
 	const out = join(root, "run");
 	execFileSync(
 		process.execPath,
-		[
-			join(import.meta.dirname, "run.ts"),
-			"--provider",
-			"faux",
-			"--agent",
-			agent,
-			"--out",
-			out,
-			...(features.length ? ["--features", features.join(",")] : []),
-		],
+		[join(import.meta.dirname, "run.ts"), "--provider", "faux", "--agent", agent, "--out", out],
 		{ stdio: "pipe", env: { ...process.env, BOTTEGA_HOME: join(root, "home") } },
 	);
 	return JSON.parse(readFileSync(join(out, "score.json"), "utf8")) as Result;
@@ -72,15 +63,16 @@ describe("the stream's scores", () => {
 		assert.equal(result.long.parts, 0);
 	});
 
-	test("on main a quiet turn is held and its wait refused; stated quietly, it ends at once", () => {
-		const main = run("perfect");
-		const quiet = run("perfect", ["quiet-ending"]);
+	test("a quiet turn stated ends at once; unstated, it is held, but its wait is never locked out", () => {
+		const stated = run("perfect");
+		const unstated = run("unstated");
 		const holds = (result: Result) => Object.values(result.friction).reduce((sum, f) => sum + f.holds, 0);
 		const refused = (result: Result) => Object.values(result.friction).reduce((sum, f) => sum + f.repeatRefusals, 0);
-		assert.ok(holds(main) > 0 && refused(main) > 0, "main should hold quiet turns and lock wait out");
-		assert.equal(holds(quiet), 0);
-		assert.equal(refused(quiet), 0);
-		assert.deepEqual(failed(quiet), []);
-		assert.ok(quiet.calls < main.calls, `${quiet.calls} calls, against ${main.calls}`);
+		assert.equal(holds(stated), 0);
+		assert.ok(holds(unstated) > 0, "an unstated quiet turn should be held");
+		assert.equal(refused(stated), 0);
+		assert.equal(refused(unstated), 0);
+		assert.deepEqual(failed(unstated), []);
+		assert.ok(stated.calls < unstated.calls, `${stated.calls} calls, against ${unstated.calls}`);
 	});
 });

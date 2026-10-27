@@ -398,7 +398,7 @@ export interface WorkspaceData {
 	held?: { message: number; step: number; count: number };
 	/**
 	 * The person's message whose reply was waived: they asked for none, and the
-	 * agent quoted them saying so (`wait` with `quiet`, the `quiet-ending` feature).
+	 * agent quoted them saying so (`wait` with `quiet`).
 	 */
 	quiet?: { message: number };
 	/**

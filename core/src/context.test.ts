@@ -598,56 +598,70 @@ describe("the context across a stream, under the turn-free switches", () => {
 		assert.equal(turn(keeping), turn(plain));
 	});
 
-	test("carry-room-8 and -4 hold back an eighth and a quarter, the larger room winning over keep-answers'", () => {
+	test("stale-room holds back a quarter, the larger room winning over keep-answers'", () => {
 		const budget = 39_870;
 		assert.equal(carryRoom([], budget), 0);
-		assert.equal(carryRoom(["carry-room-8"], budget), 4983);
-		assert.equal(carryRoom(["carry-room-4"], budget), 9967);
+		assert.equal(carryRoom(["stale-room"], budget), 9967);
 		assert.equal(carryRoom(["keep-answers-1"], budget), 4983, "keep-answers-1's room is as it was");
 		assert.equal(carryRoom(["keep-answers-3"], budget), 9967, "keep-answers-3's room is as it was");
-		assert.equal(carryRoom(["keep-answers-1", "carry-room-4"], budget), 9967, "the larger room, not the sum");
-		assert.equal(carryRoom(["keep-answers-3", "carry-room-8"], budget), 9967);
-		assert.equal(carryRoom(["carry-room-8", "carry-room-4"], budget), 9967);
-		assert.equal(carryRoom(["repaint-on-cost", "carry-room-8"], budget), 4983);
-		assert.equal(carryRoom(["fresh-screen", "carry-room-4"], budget), 0, "a fresh screen carries nothing");
+		assert.equal(carryRoom(["keep-answers-1", "stale-room"], budget), 9967, "the larger room, not the sum");
+		assert.equal(carryRoom(["repaint-on-cost", "stale-room"], budget), 9967);
+		assert.equal(carryRoom(["fresh-screen", "stale-room"], budget), 0, "a fresh screen carries nothing");
 	});
 
 	/** Twelve steps twisting the knob beside a stone that would fill the screen: each request's size, whether it went whole, and its layout. */
-	async function fullScreen(features: Feature[]) {
-		const ws = await workspace(features, 3000, ["knob", "stone"]);
+	async function fullScreen(features: Feature[], apps = ["knob", "stone"], lines = 400) {
+		const ws = await workspace(features, 3000, apps);
 		const stone = ws.windows.find((win) => win.app === "stone");
-		stone?.lines.push(...Array.from({ length: 400 }, (_, i) => `a long line of the stone, number ${i}`));
+		stone?.lines.push(...Array.from({ length: lines }, (_, i) => `a long line of the stone, number ${i}`));
 		const requests: { total: number; painted: boolean; layout: string }[] = [];
 		for (let i = 0; i < 12; i += 1) {
 			const { begun } = await answer(ws, "", "twist");
 			requests.push({ total: begun.total, painted: begun.painted, layout: layoutOf(begun.messages) });
 		}
-		return requests;
+		return { ws, requests };
 	}
 
-	test("on a full screen the room lets the history run on, to the whole budget and no further", async () => {
-		const plain = await fullScreen([]);
-		const eighth = await fullScreen(["carry-room-8"]);
-		const quarter = await fullScreen(["carry-room-4"]);
-		const whole = (requests: typeof plain) => requests.filter((request) => request.painted).length;
-		for (const request of [...plain, ...eighth, ...quarter]) {
+	test("stale-room stands the window left alone down and lets the history run on, to the whole budget and no further", async () => {
+		// The stone opens first and never changes; whole, it draws more than the screen less the room. The knob changes every step.
+		const plain = await fullScreen([], ["stone", "knob"], 240);
+		const roomy = await fullScreen(["stale-room"], ["stone", "knob"], 240);
+		const whole = (requests: typeof plain.requests) => requests.filter((request) => request.painted).length;
+		for (const request of [...plain.requests, ...roomy.requests]) {
 			assert.ok(request.total <= 3000, `a request of ${request.total} tokens, over the budget`);
 		}
 		assert.ok(
-			whole(plain) > whole(eighth) && whole(eighth) >= whole(quarter),
-			`whole screens: ${whole(plain)} by default, ${whole(eighth)} with an eighth, ${whole(quarter)} with a quarter`,
+			whole(plain.requests) > whole(roomy.requests),
+			`whole screens: ${whole(plain.requests)} by default, ${whole(roomy.requests)} with the room`,
 		);
-		for (const [requests, share] of [
-			[eighth, 7 / 8],
-			[quarter, 3 / 4],
-		] as const) {
-			assert.ok(
-				requests.some((request) => !request.painted && request.total > 3000 * share),
-				"the history stopped at the windows' share, not at the budget",
-			);
-		}
-		for (const request of [...eighth, ...quarter].filter((request) => request.painted)) {
+		const of = (ws: Workspace, app: string) => ws.windows.find((win) => win.app === app);
+		assert.equal(of(roomy.ws, "stone")?.collapsed, true, "the window left alone stood down");
+		assert.ok(!of(plain.ws, "stone")?.collapsed, "without the room it stays open");
+		assert.ok(
+			(of(roomy.ws, "knob")?.budget ?? 0) >= (of(plain.ws, "knob")?.budget ?? 0),
+			"the window being worked on keeps its share",
+		);
+		for (const request of roomy.requests.filter((request) => request.painted)) {
 			assert.equal(request.layout, "SCREEN", "a repaint kept an answer, which only keep-answers does");
+		}
+	});
+
+	test("stale-room never stands down the newest window or the focused one, and cuts neither", async () => {
+		const plain = await workspace([], 3000, ["knob", "stone"]);
+		const roomy = await workspace(["stale-room"], 3000, ["knob", "stone"]);
+		for (const ws of [plain, roomy]) {
+			ws.windows
+				.find((win) => win.app === "stone")
+				?.lines.push(...Array.from({ length: 400 }, (_, i) => `a long line of the stone, number ${i}`));
+			// The stone opened last but the knob has the focus: both are kept.
+			ws.focus(ws.windows.find((win) => win.app === "knob")?.id ?? "");
+			ws.allocateBudgets();
+		}
+		for (const app of ["knob", "stone"]) {
+			const mine = roomy.windows.find((win) => win.app === app);
+			const theirs = plain.windows.find((win) => win.app === app);
+			assert.ok(!mine?.collapsed, `the ${app} stood down`);
+			assert.equal(mine?.budget, theirs?.budget, `the ${app} was cut for the room`);
 		}
 	});
 

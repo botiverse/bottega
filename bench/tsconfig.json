@@ -1,4 +1,4 @@
 {
 	"extends": "../tsconfig.base.json",
-	"include": ["polyglot/**/*.ts", "longrun/**/*.ts"]
+	"include": ["polyglot/**/*.ts", "longrun/**/*.ts", "dogfood/**/*.ts"]
 }

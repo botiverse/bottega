@@ -9,7 +9,9 @@
 
 import { newSession, personActs } from "@bottega/core/actions.ts";
 import { type AppEvent, ctxOf, getApp, type Turn } from "@bottega/core/app.ts";
+import { hasFeature } from "@bottega/core/features.ts";
 import { type Arrival, listen, notify, waking } from "@bottega/core/inbox.ts";
+import { TurnProgress } from "@bottega/core/progress.ts";
 import { renderWorkspace } from "@bottega/core/render.ts";
 import { conversationApp, isSpeaking, personSays, transcript } from "@bottega/core/roles.ts";
 import type { Workspace } from "@bottega/core/workspace.ts";
@@ -465,14 +467,21 @@ export class Session {
 		// "Did it say anything" is a question about the conversation, so ask the
 		// conversation rather than counting callbacks.
 		const before = transcript(this.ws).length;
+		const cap = this.options.maxSteps;
+		// With `progress-cap`, a turn at the cap goes on while its steps keep turning something up.
+		const turnUp = hasFeature(this.ws.data.config.features, "progress-cap") ? new TurnProgress(this.ws) : undefined;
 		let taken = 0;
+		let ended = false;
 		try {
-			for (; taken < this.options.maxSteps; taken += 1) {
+			for (; taken < cap || (turnUp?.goesOn(taken, cap) ?? false); taken += 1) {
 				await this.perform();
 				for (const queued of this.queue.splice(0)) {
 					if (!(await this.handle(queued))) this.say(queued);
 				}
-				if (this.quit) break;
+				if (this.quit) {
+					ended = true;
+					break;
+				}
 				// While the call is in flight the journal holds only what the *last*
 				// step did, so showing it here reports finished work as work in
 				// progress — a stalled request read as an agent repeating its last
@@ -482,9 +491,12 @@ export class Session {
 				this.stopping = new AbortController();
 				const report = await step(this.ws, this.stopping.signal, (progress) => this.progressing(progress));
 				this.drain();
+				turnUp?.observe(this.ws, taken + 1);
 				this.view.busy?.({ text: this.doing() });
-				if (report.idle) break;
-				if (this.stopping.signal.aborted) break;
+				if (report.idle || this.stopping.signal.aborted) {
+					ended = true;
+					break;
+				}
 			}
 		} catch (error) {
 			// A stop the person asked for is not an error to report back to them.
@@ -503,7 +515,7 @@ export class Session {
 		// later, and they were not told.
 		const spoke = transcript(this.ws).length > before;
 		if (!this.quit) {
-			if (taken >= this.options.maxSteps) this.view.note(capped(this.options.maxSteps, spoke));
+			if (!ended && taken >= cap) this.view.note(capped(taken, cap, spoke));
 			else if (!spoke) this.view.note("(the agent stopped without saying anything)");
 		}
 		this.view.busy?.(null);
@@ -534,9 +546,15 @@ export class Session {
 }
 
 /** What the person is told when a run stops at the cap rather than at the agent's own end. */
-function capped(steps: number, spoke: boolean): string {
+function capped(steps: number, cap: number, spoke: boolean): string {
 	const silent = spoke ? "" : ", and hasn't said anything";
-	return `(stopped at ${steps} steps, the most one message gives it, before it finished its turn${silent} — say "continue" and it goes on from where it is)`;
+	const why =
+		steps === cap
+			? "the most one message gives it"
+			: steps >= TurnProgress.ceiling(cap)
+				? "the most one message gives it while its steps keep turning something up"
+				: `past the ${cap} one message gives it, once its steps stopped turning anything up`;
+	return `(stopped at ${steps} steps, ${why}, before it finished its turn${silent} — say "continue" and it goes on from where it is)`;
 }
 
 /**

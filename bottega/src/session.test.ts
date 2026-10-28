@@ -14,6 +14,7 @@ import { after, describe, test } from "node:test";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import type { Turn } from "@bottega/core/app.ts";
+import type { Feature } from "@bottega/core/features.ts";
 import { renderFrame } from "@bottega/core/render.ts";
 import { transcript } from "@bottega/core/roles.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
@@ -318,6 +319,56 @@ describe("session", () => {
 		await session.run();
 
 		assert.deepEqual(view.notes, [], "a turn the agent ended was reported as cut short");
+	});
+
+	/** A command whose output is a dozen lines no step printed before. */
+	const finding = (n: number) => `action: sh {"command": "printf 'finding %s of the audit, step ${n}\\n' $(seq 1 12)"}`;
+	const steady = (steps: number) => Array.from({ length: steps }, (_, i) => finding(i + 1));
+
+	async function capRun(script: string[], maxSteps: number, features: Feature[]) {
+		const { ws, view } = await fixture(script);
+		ws.data.config.features = features;
+		const session = new Session(ws, view, { maxSteps });
+		session.submit("audit the project");
+		view.onIdle = () => session.leave();
+		await session.run();
+		return { ws, notes: view.notes.filter((note) => note.includes("steps")) };
+	}
+
+	test("with progress-cap, a turn still turning things up goes past the cap and ends on its own", async () => {
+		const script = [...steady(12), 'action: chat_post {"text": "audited: twelve findings"}\naction: wait {}'];
+		const capped = await capRun(script, 8, []);
+		assert.equal(capped.ws.data.step, 8, "without the feature the cap is where it was");
+		const free = await capRun(script, 8, ["progress-cap"]);
+		assert.deepEqual(free.notes, [], "a turn that ended itself past the cap was reported as cut short");
+		assert.equal(free.ws.data.step, 13);
+	});
+
+	test("with progress-cap, a turn going round in circles still stops at the cap", async () => {
+		// The same command again and again: the first step's lines are news, the rest bring nothing back.
+		const { ws, notes } = await capRun(
+			Array.from({ length: 14 }, () => finding(1)),
+			8,
+			["progress-cap"],
+		);
+		assert.equal(ws.data.step, 8, "a turn that turned nothing up ran on past the cap");
+		assert.match(notes[0] ?? "", /stopped at 8 steps, the most one message gives it/);
+		// Past the cap it goes on while it turns things up, and stops five quiet steps after the last.
+		const tail = await capRun([...steady(10), ...Array.from({ length: 8 }, () => finding(10))], 8, ["progress-cap"]);
+		assert.equal(tail.ws.data.step, 15);
+		assert.match(
+			tail.notes[0] ?? "",
+			/stopped at 15 steps, past the 8 one message gives it, once its steps stopped turning anything up/,
+		);
+	});
+
+	test("with progress-cap, no turn runs past twice the cap, and the note says why it stopped", async () => {
+		const { ws, notes } = await capRun(steady(12), 4, ["progress-cap"]);
+		assert.equal(ws.data.step, 8);
+		assert.match(
+			notes[0] ?? "",
+			/stopped at 8 steps, the most one message gives it while its steps keep turning something up/,
+		);
 	});
 });
 

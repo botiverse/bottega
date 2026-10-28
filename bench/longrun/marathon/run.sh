@@ -61,8 +61,22 @@ for shared in .env catalog settings.json; do
 	[ -e "$home/$shared" ] && mounts+=(-v "$home/$shared:/root/.bottega/$shared:ro")
 done
 
+# A ChatGPT plan's run: Codex's login, read-only, since a refresh is never
+# started where it cannot be written back; and this machine's proxy, because
+# chatgpt.com did not finish a TLS handshake with a container in 20 s while it
+# answered one through the proxy (2026-10-28). Nothing changes for any other run.
+env=()
+args=("$@")
+for ((i = 0; i < ${#args[@]} - 1; i++)); do
+	[ "${args[i]}" = --provider ] && [ "${args[i + 1]}" = openai-codex ] || continue
+	auth="${CODEX_HOME:-$HOME/.codex}/auth.json"
+	[ -e "$auth" ] && mounts+=(-v "$auth:/root/.codex/auth.json:ro")
+	proxy="${HTTPS_PROXY:-${https_proxy:-}}"
+	[ -n "$proxy" ] && env+=(-e "HTTPS_PROXY=$(sed -E 's#//(127\.0\.0\.1|localhost)([:/]|$)#//host.docker.internal\2#' <<<"$proxy")")
+done
+
 exec docker run --rm --platform "linux/$(uname -m | sed 's/x86_64/amd64/')" "${mounts[@]}" \
 	-e HOME=/root -e PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin -e PYTHONDONTWRITEBYTECODE=1 -e "MARATHON_COMMIT=$commit" \
-	-e BOTTEGA_OPENROUTER_ROUTING \
+	-e BOTTEGA_OPENROUTER_ROUTING ${env[@]+"${env[@]}"} \
 	-w /repo/bench python:3.13-slim \
 	node "longrun/$driver" --out "/runs/$tag" "$@"

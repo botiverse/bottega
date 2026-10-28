@@ -64,6 +64,13 @@ and wire protocols come from pi's `pi-ai`; the model list is asked of the
 services themselves and cached under `~/.bottega/catalog/`, so a model the
 service serves is one bottega can choose.
 
+A ChatGPT plan is reached through the login the Codex CLI keeps in
+`~/.codex/auth.json` (`$CODEX_HOME` moves it): its models are the
+`openai-codex` provider, called ChatGPT, with no key. bottega reads the file on
+every request and writes it only to refresh a token near its end, the way Codex
+does, so the two stay signed in together; where the file cannot be written —
+a container given it read-only — it does not refresh at all.
+
 An endpoint pi has no entry for — a proxy, a gateway, a box on the network —
 goes in `~/.bottega/settings.json` under `endpoints`, and is then a provider
 like any other. The desktop has a form for it; by hand:

@@ -15,6 +15,7 @@ import { openingLine } from "@bottega/core/roles.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
 import { installApps, remoteApps, signedIn } from "@bottega/host/apps.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
+import { CHATGPT_MODEL, CHATGPT_PROVIDER, hasChatGPTLogin } from "../../src/chatgpt.ts";
 import { createWorkspace as newWorkspace, newWorkspaceConfig, screenFor as screenOf } from "../../src/config.ts";
 import { offered } from "../../src/keys.ts";
 import { allModels, FAUX_PROVIDER } from "../../src/models.ts";
@@ -49,7 +50,10 @@ function defaultTarget() {
 	// `provider`, not `id`: a row is a brand and pi's provider is the service the
 	// key is for — `moonshot` is what the panel calls it, `moonshotai-cn` is what
 	// a workspace has to say.
-	return ready ? { provider: ready.provider, model: ready.model } : null;
+	if (ready) return { provider: ready.provider, model: ready.model };
+	// No key, but a ChatGPT plan Codex is signed in to: that is a provider too,
+	// and the one somebody with no key most likely already pays for.
+	return hasChatGPTLogin() ? { provider: CHATGPT_PROVIDER, model: CHATGPT_MODEL } : null;
 }
 
 /**

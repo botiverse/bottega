@@ -57,7 +57,9 @@ pnpm install                 # links the packages, applies patches/, installs th
 A key goes in `~/.bottega/.env` or the environment; the desktop's Settings
 writes it for you. Any one of `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`,
 `OPENAI_API_KEY`, `GEMINI_API_KEY` is enough, and an endpoint of your own —
-a proxy, a gateway — is added in Settings › Providers.
+a proxy, a gateway — is added in Settings › Providers. A ChatGPT Plus or Pro
+plan needs no key: once the Codex CLI is signed in, its models are the
+`openai-codex` provider.
 
 ### The desktop
 

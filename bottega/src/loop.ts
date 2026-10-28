@@ -351,6 +351,11 @@ export async function step(
 					(watchdog) =>
 						models.streamSimple(model, context, {
 							sessionId: `bottega:${ws.name}`,
+							// Where a provider offers a socket and a stream, the stream. The
+							// ChatGPT plan's backend offers both, and through this machine's
+							// proxy a socket-first request went unanswered past 90 s, twice, while
+							// the stream answered in 6 s (2026-10-28).
+							transport: "sse",
 							...(thinking ? { reasoning: thinking } : {}),
 							// A turn is a few tool calls; what a model may write is bounded so
 							// the request's ceiling is the prompt plus this, not the prompt plus

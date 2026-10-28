@@ -19,6 +19,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { keyVar } from "@bottega/core/store.ts";
 import { keysFile, parseDotenv, writeKeyVar } from "@bottega/host/store.ts";
+import { hasChatGPTLogin } from "./chatgpt.ts";
 import { allModels } from "./models.ts";
 import {
 	APIS,
@@ -478,9 +479,9 @@ export function keyStatus(): KeyStatus[] {
 	});
 }
 
-/** Is any provider usable at all? What the empty state asks. */
+/** Is any provider usable at all? What the empty state asks. A ChatGPT login is one, with no key. */
 export function anyKey(): boolean {
-	return offered().some((provider) => Boolean(process.env[provider.env]));
+	return offered().some((provider) => Boolean(process.env[provider.env])) || hasChatGPTLogin();
 }
 
 /** Save a key, and make it true of this process as well as of the file. */

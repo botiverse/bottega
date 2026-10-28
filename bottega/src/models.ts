@@ -30,6 +30,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { withLiveCatalogs } from "./catalog.ts";
+import { chatgptCredentials, nameChatGPT } from "./chatgpt.ts";
 import { registerCustom } from "./providers.ts";
 import { runtimeOf } from "./runtime.ts";
 
@@ -44,9 +45,12 @@ export interface Target {
 	model: Model<Api>;
 }
 
+/** The one store, so every collection this process makes reads the same logins. */
+const credentials = chatgptCredentials();
+
 /**
  * A `Models` collection with every provider pi ships registered — and every one
- * this machine has been told about.
+ * this machine has been told about, and the ChatGPT login Codex holds.
  *
  * Both, in one call, because everything downstream asks the same question of it:
  * `resolveTarget` looks a workspace's model up here, the app's picker lists what
@@ -54,7 +58,8 @@ export interface Target {
  * that works in the picker and fails in the loop.
  */
 export function allModels(): MutableModels {
-	const models = builtinModels();
+	const models = builtinModels({ credentials });
+	nameChatGPT(models);
 	registerCustom(models);
 	// And whatever the services themselves last said. pi's catalog is generated
 	// into a build and shipped, so on its own this list is as fresh as the pinned

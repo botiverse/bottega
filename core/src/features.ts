@@ -60,21 +60,6 @@ export const FEATURES = {
 			"not read as if its text had reached anyone. Not measured live. Replayed the same way: the " +
 			"default's input within −1 to +4 points, with 8–35% fewer repaints.",
 	},
-	"stale-room": {
-		title: "Room for the history, from the windows left alone",
-		description:
-			"What the open windows draw is held to three quarters of the screen budget, so what is carried after " +
-			"a whole screen — the model's answers, its tools' results, the windows that changed — may grow by a " +
-			"quarter before the screen goes whole again. The quarter comes from the windows left alone longest: " +
-			"they stand down to their title line, as when the screen is full, and come back when the agent returns " +
-			"to one; never the focused window or the newest. The windows that stay open are divided as if there " +
-			"were no room, so none of them is cut for it. Taken from every window's share instead (2026-10-28, " +
-			"dogfood host, deepseek-v4.1-flash at a 43k screen, one run a side), the room cut the cost of a step " +
-			"by 22–25% but cut the file being read to a page; the agent paged, took 37–45% more steps, and spent " +
-			"3–13% more. Not measured live. Replayed on those three sessions and a fourth: input −9 to −21% " +
-			"against the default, about two thirds of what the share-cut room saved, with a window being read " +
-			"shown less at 0.2–3.3% of reads against 9–25%. With `keep-answers-*`, the larger of the two rooms.",
-	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:
@@ -112,23 +97,13 @@ export function answersKept(features: readonly string[] | undefined): number {
 const ANSWER_SHARE = 1 / 8;
 const MOST_KEPT_SHARE = 1 / 4;
 
-/** The share of the screen budget `stale-room` holds back for what is carried after a whole screen. */
-const HISTORY_SHARE = 1 / 4;
-
-/** Whether the room comes from the windows left alone longest, standing down, rather than from every window's share. */
-export function roomFromStale(features: readonly string[] | undefined): boolean {
-	return hasFeature(features, "stale-room");
-}
-
 /**
- * Tokens of the screen budget held back from the windows: for the answers a
- * repaint keeps (`keep-answers-*`), or for the history carried after a whole
- * screen (`stale-room`), the larger of the two; none otherwise. Fixed for
- * the session, so the windows' shares, and so their title bars and the cached
- * prefix, do not move with the size of an answer.
+ * Tokens of the screen budget held back from the windows for the answers a
+ * repaint keeps: none unless `keep-answers-*`. Fixed for the session, so the
+ * windows' shares, and so their title bars and the cached prefix, do not move
+ * with the size of an answer.
  */
 export function carryRoom(features: readonly string[] | undefined, budget: number): number {
 	if (hasFeature(features, "fresh-screen")) return 0;
-	const kept = Math.min(MOST_KEPT_SHARE, answersKept(features) * ANSWER_SHARE);
-	return Math.floor(budget * Math.max(kept, roomFromStale(features) ? HISTORY_SHARE : 0));
+	return Math.floor(budget * Math.min(MOST_KEPT_SHARE, answersKept(features) * ANSWER_SHARE));
 }

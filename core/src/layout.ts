@@ -10,7 +10,7 @@
  * be divided differently, that when what is kept on disk does.
  */
 
-import { carryRoom, roomFromStale } from "./features.ts";
+import { carryRoom } from "./features.ts";
 import { COLLAPSED_BUDGET, clampBudget, MIN_WINDOW_BUDGET, type WindowState, type Workspace } from "./workspace.ts";
 
 /**
@@ -42,40 +42,14 @@ export function setPinnedSource(fn: (win: WindowState, ws: Workspace) => number)
 
 /**
  * The screen the windows divide: what is left once every pin is paid for,
- * and the room `keep-answers-*` holds back for what is carried after a whole
- * screen (`carryRoom`), unless `stale-room` takes that room from the stale
- * windows instead (`drawable`). Pins are drawn whatever a window is given, so
- * they come off the top, from the whole budget as before.
+ * and the room `keep-answers-*` holds back for the answers a repaint keeps
+ * (`carryRoom`). Pins are drawn whatever a window is given, so they come off
+ * the top, from the whole budget as before.
  */
 function room(ws: Workspace): number {
 	const pins = ws.onScreen().reduce((sum, win) => sum + pinnedOf(win, ws), 0);
-	const features = ws.data.config.features;
-	const carried = roomFromStale(features) ? 0 : carryRoom(features, ws.data.viewport.budget);
+	const carried = carryRoom(ws.data.config.features, ws.data.viewport.budget);
 	return Math.max(MIN_WINDOW_BUDGET, ws.data.viewport.budget - pins - carried);
-}
-
-/**
- * What the open windows may draw before the least recently changed stand down:
- * the screen, or with `stale-room` the screen less the room for the history.
- * The windows are divided as if there were no room, so none that stays open is
- * cut for it; the room comes from the windows the agent left alone longest,
- * standing down to their title line, as when the screen is full. Taken from
- * every window's share instead, as `carry-room-*` did, it cut the file being
- * read to a page, and the agent paged: on the dogfood host 29–37 steps did
- * nothing but scroll, against 2 without the room.
- */
-function drawable(ws: Workspace, screen: number): number {
-	const features = ws.data.config.features;
-	if (!roomFromStale(features)) return screen;
-	return Math.max(MIN_WINDOW_BUDGET, screen - carryRoom(features, ws.data.viewport.budget));
-}
-
-/** The window opened last, by its number: it was focused as it opened, and is what the agent last asked to see. */
-function newest(ws: Workspace): string | undefined {
-	const opened = (win: WindowState) => Number(win.id.slice(1)) || 0;
-	let best: WindowState | undefined;
-	for (const win of ws.onScreen()) if (!best || opened(win) > opened(best)) best = win;
-	return best?.id;
 }
 
 /**
@@ -112,10 +86,8 @@ export function allocateBudgets(ws: Workspace): void {
 	// down do — not locked, not the one in focus, not one too small to free
 	// anything — until it is `MARGIN` of the screen, and the screen is divided
 	// again. Past that are the floors of the windows that may not stand down,
-	// which the screen owes them whatever it holds. With `stale-room` the same
-	// stand-down makes the room, and the newest window does not stand down either.
-	const screen = drawable(ws, room(ws));
-	const kept = roomFromStale(ws.data.config.features) ? newest(ws) : undefined;
+	// which the screen owes them whatever it holds.
+	const screen = room(ws);
 	for (;;) {
 		divide(ws);
 		const open = ws.onScreen();
@@ -123,9 +95,7 @@ export function allocateBudgets(ws: Workspace): void {
 		if (drawn <= screen) return;
 		const excess = drawn - screen * MARGIN;
 		const yielding = open
-			.filter(
-				(win) => win.fixed == null && !win.collapsed && !win.locked && win.id !== ws.data.focus && win.id !== kept,
-			)
+			.filter((win) => win.fixed == null && !win.collapsed && !win.locked && win.id !== ws.data.focus)
 			.filter((win) => draws(win) > 2 * COLLAPSED_BUDGET)
 			.sort((a, b) => a.changedAt - b.changedAt);
 		if (!yielding.length) return;

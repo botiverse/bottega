@@ -26,7 +26,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
-import type { KeptContext } from "./context.ts";
+import type { KeptContext, SnapshotRecord } from "./context.ts";
 import type { Feature } from "./features.ts";
 import type { InboxState } from "./inbox.ts";
 import { allocateBudgets } from "./layout.ts";
@@ -344,7 +344,11 @@ export interface WorkspaceData {
 	 * beside it and was the only one that ever bit — hiding windows while 95% of
 	 * the budget went unspent — because a count cannot know what a window costs.
 	 */
-	viewport: { budget: number };
+	/**
+	 * The windows' budget, and under `snapshot-increment` the room the context
+	 * leaves for messages, of which the windows have a share (`context.ts`).
+	 */
+	viewport: { budget: number; room?: number };
 	focus: string | null;
 	step: number;
 	/**
@@ -407,6 +411,12 @@ export interface WorkspaceData {
 	 * changes shown. Absent under a fresh context. See `context.ts`.
 	 */
 	context?: KeptContext;
+	/**
+	 * Under `snapshot-increment`, the record kept across the person's
+	 * messages: theirs, the model's answers, the receipts, the guard's lines,
+	 * and the screen and its changes since it last went whole. See `context.ts`.
+	 */
+	record?: SnapshotRecord;
 }
 
 export class Workspace {

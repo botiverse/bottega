@@ -110,6 +110,21 @@ function owedMessage(ws: Workspace): number | undefined {
 	return last.step;
 }
 
+/**
+ * The guard's line, when the step just taken tried to end the turn owing a
+ * reply and was held open: said in the turn window, and kept in the record
+ * under `snapshot-increment` (`context.ts`).
+ */
+export function heldLine(ws: Workspace): string | undefined {
+	const talk = conversationApp(ws.data.config.apps)?.conversation;
+	const held = ws.data.held;
+	if (!talk || held?.step !== ws.data.step || held.message !== owedMessage(ws)) return undefined;
+	return (
+		"! you tried to end your turn with nothing sent — the user has heard nothing since their last message. " +
+		`Text outside a tool call reaches nobody: ${talk.speak} is the only thing they see${QUIET_HINT}`
+	);
+}
+
 /** Words as a quote is matched: case, quotes, dashes and runs of white space set aside. */
 function plain(text: string): string {
 	return text
@@ -237,14 +252,8 @@ function lines(ws: Workspace): string[] {
 			`! the user has heard nothing for ${quiet} steps — say where things stand, done or what is left, before checking anything else`,
 		);
 	}
-	// The step just taken tried to end the turn owing a reply and was held open.
-	const held = ws.data.held;
-	if (talk && held?.step === ws.data.step && held.message === owedMessage(ws)) {
-		out.push(
-			"! you tried to end your turn with nothing sent — the user has heard nothing since their last message. " +
-				`Text outside a tool call reaches nobody: ${talk.speak} is the only thing they see${QUIET_HINT}`,
-		);
-	}
+	const held = heldLine(ws);
+	if (held) out.push(held);
 	// The clock, when there is one: a run that does not know its budget is
 	// killed mid-edit at the cap, and what it leaves is worse than what it had.
 	if (ws.data.deadline) {

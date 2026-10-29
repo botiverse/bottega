@@ -21,7 +21,8 @@ import { resolve } from "node:path";
 import { DEFAULT_APPS } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { getApp, missingConfig } from "@bottega/core/app.ts";
-import { FEATURES, isFeature } from "@bottega/core/features.ts";
+import { snapshotScreen } from "@bottega/core/context.ts";
+import { FEATURES, hasFeature, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { scaleOf, startCount, type TokenScale } from "@bottega/core/tokens.ts";
 import { type Order, steadyBudget, type Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
@@ -123,7 +124,29 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
  * simply be projected again at a different size.
  */
 export function screenFor(config: WorkspaceConfig, tokens?: TokenScale | null): number {
-	return screenBudget(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
+	const screen = screenBudget(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
+	// Under `snapshot-increment` the windows take half the room and the record the rest.
+	return hasFeature(config.features, "snapshot-increment") ? snapshotScreen(screen, tokens?.chrome ?? 0) : screen;
+}
+
+/**
+ * Under `snapshot-increment`, the room the context leaves for messages: the
+ * whole screen the session would draw without it, its chrome included. Kept
+ * as it is rather than read back from the windows' budget, which is held
+ * steady around its target and moves with the chrome: on H2's DeepSeek week
+ * at 32k the room was 6% over what the budget gave back.
+ */
+function roomFor(config: WorkspaceConfig, tokens?: TokenScale | null): number | undefined {
+	if (!hasFeature(config.features, "snapshot-increment")) return undefined;
+	const screen = screenBudget(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
+	return screen + (tokens?.chrome ?? 0);
+}
+
+/** The viewport's room, or none, as `roomFor` sizes it. */
+function setRoom(ws: Workspace, config: WorkspaceConfig, tokens?: TokenScale | null): void {
+	const room = roomFor(config, tokens);
+	if (room === undefined) delete ws.data.viewport.room;
+	else ws.data.viewport.room = room;
 }
 
 /**
@@ -151,6 +174,7 @@ export function fitScreen(ws: Workspace, options: { asked?: boolean; context?: n
 	if (options.asked && ws.data.tokens) delete ws.data.tokens.ceiling;
 	const config = { ...ws.data.config, contextBudget: ws.data.config.contextBudget ?? options.context };
 	ws.data.viewport.budget = screenFor(config, ws.data.tokens && scaleOf(ws.data.tokens));
+	setRoom(ws, config, ws.data.tokens && scaleOf(ws.data.tokens));
 }
 
 /**
@@ -163,6 +187,7 @@ export function refitScreen(ws: Workspace): void {
 	rememberTokens(ws.data.tokens);
 	if (ws.data.config.contextBudget == null) return;
 	ws.data.viewport.budget = steadyBudget(ws.data.viewport.budget, screenFor(ws.data.config, scaleOf(ws.data.tokens)));
+	setRoom(ws, ws.data.config, scaleOf(ws.data.tokens));
 	ws.save();
 }
 

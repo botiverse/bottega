@@ -73,6 +73,22 @@ export const FEATURES = {
 			"stopped at 38; on the five with a room for the history, where agents paged or went round in circles, " +
 			"6 of 17 would have finished, and 10 ran on for 174 steps without committing, four of them to 58–60.",
 	},
+	"snapshot-increment": {
+		title: "Snapshot and increment",
+		description:
+			"The conversation is kept across the person's messages instead of dropped at each: their messages, the " +
+			"model's answers with their reasoning (through the API's reasoning channel, never as screen text), each " +
+			"call's one-line receipt and the guard's lines. The screen goes in whole when the person says or does " +
+			"something, when a call failed, or when the request would pass the room the context leaves, and takes the " +
+			"earlier screens and changes out; in between, a step adds the windows that changed. The windows get half " +
+			"the room and the record the rest; when a whole screen still does not fit, the oldest whole turns are " +
+			"dropped to half of what the record may hold, and one fixed line says so. Nothing is summarized. It is H2 " +
+			"of the pi hybrid, in bottega's own loop. Not measured live. Replayed on H2's five DeepSeek weeks at 32k " +
+			"(deepseek-v4.1-flash, 680–769 steps each, 2026-10-26; `bench/longrun/snapshot-parity.ts`), with the " +
+			"record built from bottega's own sources: the same request, token for token, up to the first step where " +
+			"the room decides; over each week, input per step −1.6% to +0.5% of H2's, the screen's part −0.7% to " +
+			"+0.3% and the record's −2.9% to +1.9%, the whole screen drawn at the same step on 80–88% of steps.",
+	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:

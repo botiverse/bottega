@@ -115,7 +115,10 @@ export async function runSession(
 				if (ws.data.tokens) {
 					ws.data.tokens = refused(ws.data.tokens, overheadTokens(apps, instructions, features), before, 16_000);
 					fitScreen(ws);
-				} else ws.data.viewport.budget = Math.max(16_000, Math.floor(before * 0.66));
+				} else {
+					ws.data.viewport.budget = Math.max(16_000, Math.floor(before * 0.66));
+					if (ws.data.viewport.room) ws.data.viewport.room = Math.floor(ws.data.viewport.room * 0.66);
+				}
 				console.error(
 					`! the provider refused the screen as too large; budget ${before} → ${ws.data.viewport.budget} for the retry`,
 				);

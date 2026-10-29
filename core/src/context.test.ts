@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
-import { placeMarks, splitForCache } from "./context.ts";
+import { placeMarks, planSnapshot, snapshotRoom, snapshotScreen, splitForCache } from "./context.ts";
 
 describe("forward-looking breakpoints", () => {
 	const stable = "W".repeat(500);
@@ -426,6 +426,9 @@ function layoutOf(messages: Message[]): string {
 			}
 			if (message.role === "toolResult") return "r";
 			const text = textOf(message);
+			if (text.startsWith("one more thing")) return "msg";
+			if (text.startsWith("(earlier turns were dropped")) return "dropped";
+			if (text.startsWith("! you tried to end your turn")) return "guard";
 			if (text.startsWith("WORKSPACE · workdir")) return "SCREEN";
 			if (text.startsWith("WORKSPACE · the whole screen above")) return "note";
 			if (text.includes("reached nobody")) return "delta!";
@@ -440,14 +443,16 @@ function layoutOf(messages: Message[]): string {
  * until what is kept overflows a 3,000-token screen. Returns each step's
  * request in short, a `*` on those that drew the screen whole.
  */
-async function stream(features: Feature[]): Promise<string[]> {
+async function stream(features: Feature[], steps = 18): Promise<string[]> {
 	said.length = 0;
 	const ws = await workspace(features, 3000, ["knob", "hall"]);
+	// Under snapshot-increment the windows' 3,000 is half the room, and the record has the rest.
+	const room = features.includes("snapshot-increment") ? snapshotRoom(3000, 0) : 3000;
 	const out: string[] = [];
-	for (let i = 1; i <= 18; i += 1) {
+	for (let i = 1; i <= steps; i += 1) {
 		if (i === 4 || i === 6) personSays(ws, `one more thing, before step ${i}`);
 		const { begun } = i === 8 ? await answer(ws, "done, as plain text") : await answer(ws, "", "twist");
-		assert.ok(begun.total <= 3000, `step ${i} sent ${begun.total} tokens, over the budget`);
+		assert.ok(begun.total <= room, `step ${i} sent ${begun.total} tokens, over the room of ${room}`);
 		out.push(`${begun.step}${begun.painted ? "*" : ""} ${layoutOf(begun.messages)}`);
 	}
 	return out;
@@ -602,5 +607,97 @@ describe("the context across a stream, under the turn-free switches", () => {
 		assert.match(systemPrompt([], undefined, ["keep-answers-1"]), /all but your last answer and its results are gone/);
 		assert.match(systemPrompt([], undefined, ["keep-answers-3"]), /all but your last 3 answers and their results/);
 		assert.match(systemPrompt([], undefined, ["repaint-on-cost"]), /and\nthen they are gone/);
+	});
+});
+
+// -- snapshot + increment: the record kept across messages ---------------------
+
+describe("the context under snapshot-increment", () => {
+	test("keeps the person's messages, the answers and the guard's line across a message, and drops only the screens", async () => {
+		const steps = await stream(["snapshot-increment"], 22);
+		assert.deepEqual(steps.slice(0, 9), [
+			"1* SCREEN",
+			"2 SCREEN a1 r delta",
+			"3 SCREEN a1 r delta a2 r delta",
+			// The person spoke: a whole screen, the earlier one and its changes out, the answers kept before the message.
+			"4* a1 r a2 r a3 r msg SCREEN",
+			"5 a1 r a2 r a3 r msg SCREEN a4 r delta",
+			"6* a1 r a2 r a3 r msg a4 r a5 r msg SCREEN",
+			"7 a1 r a2 r a3 r msg a4 r a5 r msg SCREEN a6 r delta",
+			"8 a1 r a2 r a3 r msg a4 r a5 r msg SCREEN a6 r delta a7 r delta",
+			// Step 8 answered in its own text, owing a reply, and was held: the guard's line stays.
+			"9 a1 r a2 r a3 r msg a4 r a5 r msg SCREEN a6 r delta a7 r delta a8.text guard delta",
+		]);
+		// Past the room, the screen goes whole and the changes go; every answer is still there.
+		assert.equal(
+			steps[21],
+			"22* a1 r a2 r a3 r msg a4 r a5 r msg a6 r a7 r a8.text guard a9 r a10 r a11 r a12 r a13 r a14 r a15 r a16 r a17 r a18 r a19 r a20 r a21 r SCREEN",
+		);
+	});
+
+	test("drops the oldest whole turns when a whole screen does not fit, says so at the front, and keeps a call with its result", async () => {
+		said.length = 0;
+		const ws = await workspace(["snapshot-increment"], 700, ["knob", "hall"]);
+		const room = snapshotRoom(700, 0);
+		let cuts = 0;
+		let oldest: string | undefined;
+		for (let i = 1; i <= 24; i += 1) {
+			if (i === 3) personSays(ws, "one more thing, before step 3");
+			const { begun } = await answer(ws, "", "twist");
+			assert.ok(begun.total <= room, `step ${i} sent ${begun.total} tokens, over the room of ${room}`);
+			const layout = layoutOf(begun.messages).split(" ");
+			if (layout[0] !== "dropped") {
+				assert.equal(cuts, 0, `step ${i} lost the note once turns were dropped`);
+				continue;
+			}
+			assert.notEqual(layout[1], "r", `step ${i} parted a result from its call: ${layout.join(" ")}`);
+			assert.equal(layout.filter((part) => part === "dropped").length, 1, "the note is said once");
+			// A step that drops more draws the screen whole; the ones after it send their changes.
+			if (layout[1] !== oldest) {
+				cuts += 1;
+				assert.ok(begun.painted, `step ${i} dropped turns without drawing the screen whole`);
+			}
+			oldest = layout[1];
+		}
+		assert.ok(cuts > 1, "the record overflowed once at most");
+		assert.ok(ws.data.record?.cut, "the record does not remember it was cut");
+	});
+
+	test("shows a call that failed the screen whole again", async () => {
+		const ws = await workspace(["snapshot-increment"]);
+		await step(ws, "twist");
+		await step(ws, "twist");
+		assert.equal(beginStep(ws).painted, false, "the step after a twist is its changes");
+		// The provider failed that request, and the loop retries the step.
+		ws.data.inferenceFailures = { count: 1, last: "Connection error.", step: ws.data.step };
+		assert.equal(beginStep(ws).painted, true, "what a failed call was shown may not have reached the model");
+	});
+
+	test("cuts in front of an answer or a message, never between a call and its result, to half of what the screen leaves", () => {
+		const record = [
+			{ kind: "person" as const, tokens: 50 },
+			{ kind: "answer" as const, tokens: 300 },
+			{ kind: "receipt" as const, tokens: 20 },
+			{ kind: "receipt" as const, tokens: 20 },
+			{ kind: "screen" as const, tokens: 900 },
+			{ kind: "answer" as const, tokens: 300 },
+			{ kind: "receipt" as const, tokens: 20 },
+			{ kind: "change" as const, tokens: 100 },
+		];
+		const fits = planSnapshot(record, false, { due: false, change: 100, whole: () => 900 }, 2000);
+		assert.deepEqual(fits, { whole: false, keep: [0, 1, 2, 3, 4, 5, 6, 7], cut: false, over: false });
+		// Over the room: whole, the screen and its change out; still over at 1,200, so turns go to half of 300.
+		const cut = planSnapshot(record, false, { due: false, change: 100, whole: () => 900 }, 1200);
+		assert.deepEqual(cut, { whole: true, keep: [5, 6], cut: true, over: true });
+		// A checkpoint that fits keeps every turn and takes only the screens out.
+		const due = planSnapshot(record, false, { due: true, change: undefined, whole: () => 900 }, 2000);
+		assert.deepEqual(due, { whole: true, keep: [0, 1, 2, 3, 5, 6], cut: false, over: false });
+	});
+
+	test("gives the windows half the room, and the system prompt says the conversation is kept", () => {
+		assert.equal(snapshotScreen(10_000, 200), 4_900);
+		assert.equal(snapshotRoom(4_900, 200), 10_200);
+		assert.match(systemPrompt([], undefined, ["snapshot-increment"]), /Your conversation keeps what you did/);
+		assert.doesNotMatch(systemPrompt([], undefined, []), /Your conversation keeps what you did/);
 	});
 });

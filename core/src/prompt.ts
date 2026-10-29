@@ -146,6 +146,16 @@ ${yourTurn(talk ? speak : null, features)}`;
  * described as what it then is: painted once, then patched.
  */
 function contextSection(features: readonly string[] | undefined): string {
+	// Under `snapshot-increment` the conversation is kept and the screen is the state: H2's words on pi.
+	if (!hasFeature(features, "fresh-screen") && hasFeature(features, "snapshot-increment")) {
+		return `Your conversation keeps what you did — your messages, your reasoning and your
+tool calls, each call's result as one line — but not what you saw: that is in
+the windows. Your windows are shown whole when the user says or does something
+and when the conversation is cut; on each step after that you are shown only the
+windows that changed, with the rest standing as last shown. When the
+conversation grows long its oldest turns are dropped and the windows are shown
+whole again. What survives for certain is whatever the windows hold.`;
+	}
 	if (!hasFeature(features, "fresh-screen")) {
 		const kept = answersKept(features);
 		const gone = kept

@@ -19,10 +19,17 @@
  *   `keep-answers-*` keeps the model's last answers across a repaint, and
  *   `repaint-on-cost` repaints when carrying has cost a whole screen, not when
  *   the person speaks.
+ * - **snapshot** (`snapshot-increment`) keeps a record across the person's
+ *   messages instead: theirs, the model's answers, the receipts, the guard's
+ *   lines. The screen goes in whole at a checkpoint and as its changes in
+ *   between, and a checkpoint takes the earlier screens and changes out of
+ *   the record, so it holds one copy of the state. The windows get half the
+ *   room; the oldest turns are dropped when a whole screen no longer fits.
  *
  * `step.ts` asks the strategy twice per step, before the model and after; the
  * runtimes send what it returns and never look inside. A workspace runs the
- * incremental one unless it turned on `fresh-screen` (`features.ts`).
+ * incremental one unless it turned on `fresh-screen` or `snapshot-increment`
+ * (`features.ts`).
  */
 
 import { createHash } from "node:crypto";
@@ -41,9 +48,10 @@ import {
 } from "./render.ts";
 import { conversationApp, transcript } from "./roles.ts";
 import type { StepOutcome } from "./step.ts";
-import type { Workspace } from "./workspace.ts";
+import { heldLine } from "./turn.ts";
+import { MIN_WINDOW_BUDGET, type Workspace } from "./workspace.ts";
 
-export type ContextMode = "fresh" | "incremental";
+export type ContextMode = "fresh" | "incremental" | "snapshot";
 
 /** A block of the screen, with the cache flag the patched pi-ai converter reads. */
 export interface TextBlock {
@@ -79,6 +87,8 @@ export interface Shown {
 	carrying?: Carrying;
 	/** Of the model's own answers, how many a repaint kept after the whole screen (`keep-answers-*`). */
 	kept?: number;
+	/** Under `snapshot`, the record this request was cut from, with its screen or changes: `finish` keeps it. */
+	record?: SnapshotRecord;
 }
 
 export interface ContextStrategy {
@@ -95,7 +105,9 @@ export interface ContextStrategy {
 
 /** The strategy a workspace runs. */
 export function contextOf(ws: Workspace): ContextStrategy {
-	return hasFeature(ws.data.config.features, "fresh-screen") ? fresh : incremental;
+	const features = ws.data.config.features;
+	if (hasFeature(features, "fresh-screen")) return fresh;
+	return hasFeature(features, "snapshot-increment") ? snapshot : incremental;
 }
 
 function user(content: string | Block[]): Message {
@@ -342,7 +354,7 @@ export const incremental: ContextStrategy = {
 		const ids = new Set(onScreen.map((win) => win.id));
 		const closed = kept?.shown.filter((id) => !ids.has(id)) ?? [];
 		const apps = ws.data.config.apps.join(",");
-		const delta = kept && kept.apps === apps ? renderDelta(ws, damaged, closed, kept) : null;
+		const delta = kept && kept.apps === apps ? renderDelta(ws, damaged, closed, unsentText(ws, kept)) : null;
 		const fits = delta !== null && kept !== undefined && kept.tokens + estimateTokens(delta) <= budget;
 		if (fits && !repaintDue(ws, kept)) {
 			writeFileSync(ws.promptPath, delta);
@@ -460,7 +472,7 @@ function repaint(
  * windows follow and that the rest stand as last shown, then those windows'
  * blocks as the whole screen would paint them, then the status line.
  */
-function renderDelta(ws: Workspace, damaged: string[], closed: string[], kept: KeptContext): string {
+function renderDelta(ws: Workspace, damaged: string[], closed: string[], unsent: string | undefined): string {
 	const visible = composited(ws);
 	// A window that is the transcript says what the kept messages say; it goes
 	// only when the screen goes whole. See `AppDefaults.transcript`.
@@ -471,7 +483,6 @@ function renderDelta(ws: Workspace, damaged: string[], closed: string[], kept: K
 			: "WORKSPACE · nothing on the screen changed since the last screen",
 	];
 	if (closed.length) header.push(`closed: ${closed.join(", ")}`);
-	const unsent = unsentText(ws, kept);
 	if (unsent) header.push(unsent);
 	const parts = [header.join("\n"), ...moved.map((win) => renderWindow(ws, win).join("\n"))];
 	parts.push(screenStatus(ws, visible, false).join("\n"));
@@ -495,6 +506,225 @@ function unsentText(ws: Workspace, kept: KeptContext): string | undefined {
 	const speak = conversationApp(ws.data.config.apps)?.conversation?.speak;
 	return `your last answer called nothing, so its text reached nobody${speak ? ` — only what you send with ${speak} is seen` : ""}`;
 }
+
+// -- snapshot + increment --------------------------------------------------------
+
+/** The share of the room the windows are given under `snapshot-increment`; the record has the rest. */
+export const SNAPSHOT_SHARE = 0.5;
+
+/**
+ * The windows' budget under `snapshot-increment`, from the screen the session
+ * would draw without it: a share of the room that screen and its chrome take,
+ * fixed, so the windows are not re-cut as the record grows.
+ */
+export function snapshotScreen(screen: number, chrome: number): number {
+	return Math.max(MIN_WINDOW_BUDGET, Math.floor((screen + chrome) * SNAPSHOT_SHARE) - chrome);
+}
+
+/** The room a request has for messages, read back from the windows' budget, where no room was sized (`viewport.room`). */
+export function snapshotRoom(budget: number, chrome: number): number {
+	return Math.floor((budget + chrome) / SNAPSHOT_SHARE);
+}
+
+/** Where turns were dropped. Fixed, so the prefix it starts holds until the next cut. */
+export const DROPPED = "(earlier turns were dropped here; the screen holds the current state)";
+
+/** What an entry of the record is. */
+export type RecordKind = "person" | "answer" | "receipt" | "guard" | "screen" | "change";
+
+export interface RecordEntry {
+	/** Numbered as made, so a request can tell how much of the last one it repeats. */
+	id: number;
+	kind: RecordKind;
+	message: Message;
+	tokens: number;
+}
+
+/** The record a `snapshot-increment` workspace keeps between steps. */
+export interface SnapshotRecord {
+	/** Oldest first; a screen or its changes stand where they went in. */
+	entries: RecordEntry[];
+	/** Turns were dropped from the front, and a request starts with `DROPPED`. */
+	cut: boolean;
+	/** How many of the person's messages the record has taken in, kept or since dropped. */
+	heard: number;
+	/** The person's last act the screen went whole for. */
+	act?: number;
+	/** The windows on the screen at the last request, so one closing is named. */
+	shown: string[];
+	/** The apps block the screen was drawn under; it changing draws the screen whole. */
+	apps: string;
+	/** The entries the last request carried, by id, oldest first (0 is `DROPPED`): what the next may repeat. */
+	sent: number[];
+	/** The last id given. */
+	serial: number;
+}
+
+const isScreen = (kind: RecordKind | undefined) => kind === "screen" || kind === "change";
+
+/** What one request carries: whether the screen goes whole, which entries stay, and whether turns were dropped. */
+export interface SnapshotPlan {
+	whole: boolean;
+	/** Indices into the record, oldest first. */
+	keep: number[];
+	cut: boolean;
+	/** The request would have passed the room, so the screen went whole and turns may have been dropped. */
+	over: boolean;
+}
+
+/**
+ * The rules, on sizes alone, so a replay decides as a session does.
+ *
+ * The screen goes whole when a checkpoint is due — the person said or did
+ * something, a call failed, nothing is kept yet — and takes the earlier
+ * screens and changes out of the record; otherwise the request adds what
+ * changed. One that would pass `room` goes whole, and one that still would
+ * drops the oldest whole turns until the record is under half of what the
+ * whole screen leaves. A cut falls in front of an entry that is not a
+ * receipt, so a call and its result go together; if nothing short of the
+ * last turn fits, the last turn is what is kept.
+ */
+export function planSnapshot(
+	record: readonly { kind: RecordKind; tokens: number }[],
+	cut: boolean,
+	next: { due: boolean; change: number | undefined; whole: () => number },
+	room: number,
+): SnapshotPlan {
+	const note = estimateTokens(DROPPED);
+	const size = (keep: number[], from: number, dropped: boolean) =>
+		(dropped || from > 0 ? note : 0) + keep.slice(from).reduce((sum, at) => sum + (record[at]?.tokens ?? 0), 0);
+	const all = record.map((_, at) => at);
+	let whole = next.due || next.change === undefined;
+	let keep = whole ? all.filter((at) => !isScreen(record[at]?.kind)) : all;
+	let tail = whole ? next.whole() : (next.change ?? 0);
+	let over = false;
+	let from = 0;
+	if (size(keep, 0, cut) + tail > room) {
+		over = true;
+		if (!whole) {
+			whole = true;
+			keep = keep.filter((at) => !isScreen(record[at]?.kind));
+			tail = next.whole();
+		}
+		if (size(keep, 0, cut) + tail > room) {
+			const target = Math.floor((room - tail) / 2);
+			for (let at = 1; at < keep.length; at += 1) {
+				if (record[keep[at] ?? -1]?.kind === "receipt") continue;
+				from = at;
+				if (size(keep, at, true) <= target) break;
+			}
+		}
+	}
+	return { whole, keep: keep.slice(from), cut: cut || from > 0, over };
+}
+
+/**
+ * Snapshot and increment: a record kept across the person's messages, and
+ * the screen as the state.
+ *
+ * The record keeps what was said and done: the person's messages as they
+ * wrote them, the model's answers as the provider returned them (their
+ * reasoning replayed through the API's own channel, never as screen text),
+ * each call's one-line receipt, and the guard's line when a turn was held
+ * open. What the model saw is not kept but for the screen and its changes
+ * since the last whole one; `planSnapshot` says when it goes whole and what
+ * is dropped. Nothing is summarized.
+ */
+export const snapshot: ContextStrategy = {
+	mode: "snapshot",
+	begin(ws, step) {
+		const before = ws.data.record;
+		// Stamped first: a change is exactly the windows the stamp names.
+		const damaged = trackDamage(ws, step);
+		const ids = composited(ws).map((win) => win.id);
+		const closed = before?.shown.filter((id) => !ids.includes(id)) ?? [];
+		const apps = ws.data.config.apps.join(",");
+		let serial = before?.serial ?? 0;
+		const made = (kind: RecordKind, message: Message): RecordEntry => {
+			serial += 1;
+			return { id: serial, kind, message, tokens: tokensOf(message) };
+		};
+		// What arrived since the last request: the guard's line, then the person's messages.
+		const entries = [...(before?.entries ?? [])];
+		const held = heldLine(ws);
+		if (held) entries.push(made("guard", user(held)));
+		const theirs = transcript(ws).filter((turn) => turn.who === "user");
+		const heard = before?.heard ?? 0;
+		for (const turn of theirs.slice(heard)) entries.push(made("person", user(turn.text)));
+		const act = ws.data.lastAct;
+		// A failed call is not known to have reached the model: what it was shown is shown again whole.
+		const due =
+			before === undefined ||
+			theirs.length > heard ||
+			act !== before.act ||
+			ws.data.inferenceFailures !== undefined ||
+			before.apps !== apps ||
+			!entries.some((entry) => isScreen(entry.kind));
+		const change = due ? undefined : renderDelta(ws, damaged, closed, undefined);
+		let screen: { text: string; tail: number } | undefined;
+		const drawn = () => {
+			screen ??= renderScreen(ws);
+			return screen;
+		};
+		const room = ws.data.viewport.room ?? snapshotRoom(ws.data.viewport.budget, ws.data.tokens?.chrome ?? 0);
+		const plan = planSnapshot(
+			entries,
+			before?.cut ?? false,
+			{
+				due,
+				change: change === undefined ? undefined : estimateTokens(change),
+				whole: () => estimateTokens(drawn().text),
+			},
+			room,
+		);
+		const kept = plan.keep.flatMap((at) => entries[at] ?? []);
+		const text = plan.whole ? drawn().text : (change ?? "");
+		const sent = plan.whole ? user(repaint(ws, drawn(), false).content) : user(text);
+		const tail = made(plan.whole ? "screen" : "change", unmarked(sent));
+		writeFileSync(ws.promptPath, text);
+		const order = [...(plan.cut ? [0] : []), ...kept.map((entry) => entry.id), tail.id];
+		const weight = new Map([
+			[0, estimateTokens(DROPPED)],
+			...[...kept, tail].map((entry) => [entry.id, entry.tokens] as const),
+		]);
+		let reused = 0;
+		for (const [at, id] of order.entries()) {
+			if (before?.sent[at] !== id) break;
+			reused += weight.get(id) ?? 0;
+		}
+		return {
+			messages: [...(plan.cut ? [user(DROPPED)] : []), ...kept.map((entry) => entry.message), sent],
+			sent: text,
+			total: order.reduce((sum, id) => sum + (weight.get(id) ?? 0), 0),
+			reused,
+			damaged,
+			painted: plan.whole,
+			record: {
+				entries: [...kept, tail],
+				cut: plan.cut,
+				heard: theirs.length,
+				...(act !== undefined ? { act } : {}),
+				shown: ids,
+				apps,
+				sent: order,
+				serial,
+			},
+		};
+	},
+	finish(ws, shown, { message, actions }) {
+		const record = shown.record;
+		if (!record) return;
+		let serial = record.serial;
+		const made = (kind: RecordKind, entry: Message): RecordEntry => {
+			serial += 1;
+			return { id: serial, kind, message: entry, tokens: tokensOf(entry) };
+		};
+		// A request answered with nothing — stopped before a word — leaves nothing to keep.
+		const answer = message.content.length ? [made("answer", message)] : [];
+		const receipts = resultsOf(message, actions).map((result) => made("receipt", result));
+		ws.data.record = { ...record, entries: [...record.entries, ...answer, ...receipts], serial };
+	},
+};
 
 /** Each call's result, paired with the call in the order both were made. */
 function resultsOf(message: StepOutcome["message"], actions: StepOutcome["actions"]): ToolResultMessage[] {

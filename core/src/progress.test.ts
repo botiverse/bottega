@@ -28,6 +28,15 @@ test("a step turns something up when its windows bring ten lines the turn has no
 	assert.equal(progress.goesOn(2, 1), false, "the turn ran past twice the cap");
 });
 
+test("a turn that has turned nothing up stops at a cap under five", () => {
+	// Its start is not a step that turned something up: counted as one, two quiet steps went on past a cap of 2.
+	const ws = screen({ lines: lines(1, 20) });
+	const progress = new TurnProgress(ws);
+	progress.observe(ws, 1);
+	progress.observe(ws, 2);
+	assert.equal(progress.goesOn(2, 2), false, "a turn that found nothing went on past the cap");
+});
+
 test("a file read again through grep or cat is not news, and neither are the agent's own windows", () => {
 	const ws = screen({ lines: lines(1, 12).map((line, i) => `  ${i + 1}│${line}`) });
 	const progress = new TurnProgress(ws);

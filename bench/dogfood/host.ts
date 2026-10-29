@@ -22,8 +22,8 @@
  * - trouble: `provider_retry` (and `recovered` once a step completes after
  *   one), `provider_error` (the loop gave up), `cut`, `empty_answer`,
  *   `screen_refused`, `hold` (a turn owing a reply held open), `step_cap` (a
- *   run that took `--max-steps` steps and its last did not end the turn,
- *   whether or not the agent had spoken), `hang` and `hang_end` (working, and
+ *   turn the session stopped at its step cap, as its note says, whether or
+ *   not the agent had spoken), `hang` and `hang_end` (working, and
  *   no step for `--hang-minutes`), `capped`.
  *
  * `status.json` holds the running totals. Billed cost is OpenRouter's own
@@ -319,7 +319,8 @@ let failedThisStep = 0;
 let lastHeld = JSON.stringify(ws.data.held ?? null);
 let hangOpen = 0;
 let turnSteps = 0;
-let lastEnded = true;
+/** The session said this turn stopped at the step cap. */
+let capNoted = false;
 let firstReply = 0;
 let lastReply = 0;
 
@@ -366,7 +367,6 @@ function stepsDone(): void {
 		};
 		totals.steps.push(row);
 		turnSteps += 1;
-		lastEnded = frame.ended === true;
 		log("step", {
 			...row,
 			...(task ? { round: task.round } : {}),
@@ -414,6 +414,7 @@ const view: Presenter = {
 	},
 	note(text) {
 		log("note", { text });
+		if (text.startsWith("(stopped at ")) capNoted = true;
 		if (/the agent hit an error/.test(text)) {
 			log("provider_error", { step: session?.ws.data.step, message: text.slice(0, 600), recovered: false });
 			retries = 0;
@@ -439,14 +440,15 @@ const view: Presenter = {
 			working = true;
 			turnStarted = now;
 			turnSteps = 0;
+			capNoted = false;
 			lastStepAt = now;
 			log("turn_start", { step: session?.ws.data.step, ...(task ? { task: task.task, round: task.round } : {}) });
 		} else if (!what && working) {
 			working = false;
 			totals.workingMs += now - turnStarted;
-			// The run used up its steps with the turn still open. The desktop says
-			// so only when the agent never spoke, so the last frame is asked.
-			const capped = turnSteps >= maxSteps && !lastEnded && !ending;
+			// The session says when the cap stopped a turn. Counting steps cannot:
+			// a turn may run past the cap, and an error past it is not the cap's.
+			const capped = capNoted && !ending;
 			if (capped) {
 				log("step_cap", {
 					step: session?.ws.data.step,

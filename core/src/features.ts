@@ -60,19 +60,6 @@ export const FEATURES = {
 			"not read as if its text had reached anyone. Not measured live. Replayed the same way: the " +
 			"default's input within −1 to +4 points, with 8–35% fewer repaints.",
 	},
-	"progress-cap": {
-		title: "A step cap that waits for the work",
-		description:
-			"A turn that reaches the step cap goes on while its steps keep turning something up, to twice the " +
-			"cap: past the cap, it stops once five steps in a row have brought fewer than ten lines its windows had " +
-			"not shown in the turn. A line counts as itself whatever path, line number or margin leads it, so a " +
-			"file read again is not news, and the agent's notes, plan, journal and conversation are not the work. " +
-			"Not measured live. Replayed on the dogfood host's ten sessions (deepseek-v4.1-flash, 25 tasks, " +
-			"2026-10-27/28), where 27 turns stopped at 30 steps: on the five with the default context, 9 of their " +
-			"10 would have finished the work they carried into the next turn, at 32–54 steps, and the tenth " +
-			"stopped at 38; on the five with a room for the history, where agents paged or went round in circles, " +
-			"6 of 17 would have finished, and 10 ran on for 174 steps without committing, four of them to 58–60.",
-	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:

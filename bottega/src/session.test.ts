@@ -14,7 +14,6 @@ import { after, describe, test } from "node:test";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import type { Turn } from "@bottega/core/app.ts";
-import type { Feature } from "@bottega/core/features.ts";
 import { renderFrame } from "@bottega/core/render.ts";
 import { transcript } from "@bottega/core/roles.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
@@ -325,9 +324,8 @@ describe("session", () => {
 	const finding = (n: number) => `action: sh {"command": "printf 'finding %s of the audit, step ${n}\\n' $(seq 1 12)"}`;
 	const steady = (steps: number) => Array.from({ length: steps }, (_, i) => finding(i + 1));
 
-	async function capRun(script: string[], maxSteps: number, features: Feature[]) {
+	async function capRun(script: string[], maxSteps: number) {
 		const { ws, view } = await fixture(script);
-		ws.data.config.features = features;
 		const session = new Session(ws, view, { maxSteps });
 		session.submit("audit the project");
 		view.onIdle = () => session.leave();
@@ -335,26 +333,23 @@ describe("session", () => {
 		return { ws, notes: view.notes.filter((note) => note.includes("steps")) };
 	}
 
-	test("with progress-cap, a turn still turning things up goes past the cap and ends on its own", async () => {
+	test("a turn still turning things up goes past the cap and ends on its own", async () => {
 		const script = [...steady(12), 'action: chat_post {"text": "audited: twelve findings"}\naction: wait {}'];
-		const capped = await capRun(script, 8, []);
-		assert.equal(capped.ws.data.step, 8, "without the feature the cap is where it was");
-		const free = await capRun(script, 8, ["progress-cap"]);
+		const free = await capRun(script, 8);
 		assert.deepEqual(free.notes, [], "a turn that ended itself past the cap was reported as cut short");
 		assert.equal(free.ws.data.step, 13);
 	});
 
-	test("with progress-cap, a turn going round in circles still stops at the cap", async () => {
+	test("a turn going round in circles still stops at the cap", async () => {
 		// The same command again and again: the first step's lines are news, the rest bring nothing back.
 		const { ws, notes } = await capRun(
 			Array.from({ length: 14 }, () => finding(1)),
 			8,
-			["progress-cap"],
 		);
 		assert.equal(ws.data.step, 8, "a turn that turned nothing up ran on past the cap");
 		assert.match(notes[0] ?? "", /stopped at 8 steps, the most one message gives it/);
 		// Past the cap it goes on while it turns things up, and stops five quiet steps after the last.
-		const tail = await capRun([...steady(10), ...Array.from({ length: 8 }, () => finding(10))], 8, ["progress-cap"]);
+		const tail = await capRun([...steady(10), ...Array.from({ length: 8 }, () => finding(10))], 8);
 		assert.equal(tail.ws.data.step, 15);
 		assert.match(
 			tail.notes[0] ?? "",
@@ -362,8 +357,44 @@ describe("session", () => {
 		);
 	});
 
-	test("with progress-cap, no turn runs past twice the cap, and the note says why it stopped", async () => {
-		const { ws, notes } = await capRun(steady(12), 4, ["progress-cap"]);
+	// On the dogfood host (2026-10-28) the network cut two turns that had run on
+	// past the cap, and each was told the cap had found it going quiet.
+	test("a turn an error ends past the cap is not said to have stopped at it", async () => {
+		const { ws, view } = await fixture(steady(12));
+		const server = createServer(() => {});
+		await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+		const port = (server.address() as { port: number }).port;
+		await new Promise<void>((closed) => server.close(() => closed()));
+		process.env.ANTHROPIC_API_KEY ??= "not-a-real-key";
+		const busy = view.busy.bind(view);
+		view.busy = (what) => {
+			// Two steps past the cap, the provider is gone.
+			if (ws.data.step === 6) {
+				ws.data.config.provider = "anthropic";
+				ws.data.config.model = "claude-opus-5";
+				ws.data.config.runtime = { baseUrl: `http://127.0.0.1:${port}`, thinking: null, retries: 0 } satisfies Runtime;
+			}
+			busy(what);
+		};
+		const session = new Session(ws, view, { maxSteps: 4 });
+		session.submit("audit the project");
+		view.onIdle = () => session.leave();
+		await session.run();
+
+		assert.equal(ws.data.step, 6, "the turn did not get past the cap before the provider went");
+		assert.ok(
+			view.notes.some((note) => note.includes("hit an error")),
+			`no note of the error: ${view.notes.join(" | ")}`,
+		);
+		assert.deepEqual(
+			view.notes.filter((note) => note.includes("stopped at")),
+			[],
+			"a turn the error ended was said to have stopped at the cap",
+		);
+	});
+
+	test("no turn runs past twice the cap, and the note says why it stopped", async () => {
+		const { ws, notes } = await capRun(steady(12), 4);
 		assert.equal(ws.data.step, 8);
 		assert.match(
 			notes[0] ?? "",

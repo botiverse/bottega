@@ -1,4 +1,4 @@
-/** Whether a turn is still turning something up: what `progress-cap` lets run past the step cap.
+/** Whether a turn is still turning something up, and so goes on past the step cap.
  *
  * A runtime caps a turn at so many steps, and a turn that reaches the cap is
  * stopped wherever it is. That is right for a turn going round in circles and
@@ -11,6 +11,20 @@
  * Only the windows the agent works in count. A locked window — its notes, its
  * plan, its journal, the conversation — changes because the agent wrote to it
  * or because a step was taken, and neither is news about the work.
+ *
+ * Measured on deepseek-v4.1-flash, 25 dogfood tasks. Replayed on five
+ * sessions (2026-10-27/28), 9 of the 10 turns stopped at 30 steps would have
+ * finished the work they carried into the next turn, at 32–54 steps; the
+ * tenth stops at 38. Live, three sessions a side against the plain cap
+ * (2026-10-28): the plain cap stopped 6 turns, whose work was committed one
+ * to three turns later, or in one session not before the network went down
+ * two turns on; with this, no turn was stopped and every task was committed,
+ * for 13% less billed. No turn that ended on its own went past 30, so that
+ * difference is the model's, not this: the two that did go past were cut by
+ * the network at 41 and 44. What it cannot tell
+ * apart is a turn going round in circles that keeps meeting new lines: with
+ * a room for the history, where agents paged, 10 of 17 replayed turns ran on
+ * for 174 steps without committing.
  */
 
 import type { Workspace } from "./workspace.ts";
@@ -27,8 +41,12 @@ const CEILING = 2;
 /** What a turn's windows have shown so far, and the step it last showed something new. */
 export class TurnProgress {
 	private readonly seen = new Set<string>();
-	/** How many steps the turn had taken when one last turned something up. */
-	private found = 0;
+	/**
+	 * How many steps the turn had taken when one last turned something up.
+	 * None has yet, and its start is not one: under a cap of fewer than five
+	 * steps, a turn that found nothing would otherwise go on.
+	 */
+	private found = Number.NEGATIVE_INFINITY;
 
 	/** A turn starts on what is already on screen, and none of that is news. */
 	constructor(ws: Workspace) {

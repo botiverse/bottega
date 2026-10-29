@@ -22,6 +22,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { setExec } from "@bottega/channels/backend.ts";
 import { applyAction, setApps, toolsFor } from "@bottega/core/actions.ts";
 import { registerApps } from "@bottega/core/app.ts";
+import type { Feature } from "@bottega/core/features.ts";
 import { renderWorkspace } from "@bottega/core/render.ts";
 import { envStore } from "@bottega/core/store.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
@@ -177,7 +178,7 @@ function service(argv: string[], _seconds?: number, input?: string): Promise<str
 
 const roots: string[] = [];
 
-async function fixture(apps = ["slack"]): Promise<{ ws: Workspace }> {
+async function fixture(apps = ["slack"], features: Feature[] = []): Promise<{ ws: Workspace }> {
 	const root = mkdtempSync(join(tmpdir(), "bottega-channels-"));
 	roots.push(root);
 	const workdir = join(root, "project");
@@ -188,6 +189,7 @@ async function fixture(apps = ["slack"]): Promise<{ ws: Workspace }> {
 		workdir,
 		apps,
 		order: "stable",
+		features,
 	};
 	return { ws: Workspace.create(envStore(root), "channels", config, root) };
 }
@@ -361,6 +363,38 @@ describe("the slack app", () => {
 		// And the channel window's reply count moved with it, rather than going on
 		// showing a number that is wrong without looking wrong.
 		assert.match(block(renderWorkspace(ws), idOf(ws, "#eng")), /\(3 replies\)/);
+	});
+
+	test("under stable-handles a full page that takes one more message moves no handle, and a reply reaches it", async () => {
+		// Fifty messages, newest first as Slack answers; then one more arrives.
+		const said = (n: number) => ({
+			type: "message",
+			user: "U_ALICE",
+			text: `note ${n}`,
+			ts: `${1756200000 + n}.000100`,
+		});
+		const handleOf = (screen: string, n: number) => screen.match(new RegExp(`\\[(\\d+)\\] [^\\n]*note ${n}\\b`))?.[1];
+		for (const features of [[], ["stable-handles"]] as Feature[][]) {
+			HISTORY.C_ENG = { ok: true, messages: Array.from({ length: 50 }, (_, i) => said(50 - i)) };
+			const { ws } = await fixture(["slack"], features);
+			await verb(ws, "open #eng");
+			assert.equal(handleOf(block(renderWorkspace(ws), idOf(ws, "#eng")), 10), "10");
+			(HISTORY.C_ENG.messages as any[]).unshift(said(51));
+			await verb(ws, "open #eng");
+			const screen = block(renderWorkspace(ws), idOf(ws, "#eng"));
+			assert.doesNotMatch(screen, /note 1\b/, "the page did not slide");
+			if (!features.length) {
+				assert.equal(handleOf(screen, 10), "9", "without the feature the handles count from the top");
+				continue;
+			}
+			assert.equal(handleOf(screen, 10), "10", "a message still on the page took a new handle");
+			assert.equal(handleOf(screen, 51), "51");
+			assert.match(await verb(ws, "reply #eng 1 seen"), /no message \[1\] in w\d+ — it shows \[2\]\.\.\[51\]/);
+			await verb(ws, "reply #eng 10 seen");
+			const sent = calls.filter((argv) => argv[argv.length - 1]?.includes("chat.postMessage")).at(-1) as string[];
+			const body = JSON.parse(sent[sent.indexOf("-d") + 1] as string);
+			assert.equal(body.thread_ts, said(10).ts, "the reply did not reach the message its handle names");
+		}
 	});
 
 	// Every test below was written after the same failure against a real

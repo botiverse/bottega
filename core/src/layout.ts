@@ -133,6 +133,27 @@ function snap(tokens: number): number {
 	return Math.max(MIN_WINDOW_BUDGET, 2 ** Math.floor(Math.log2(tokens)));
 }
 
+/**
+ * How long a window sits still before a whole screen under `stand-down-stale`
+ * stands it down. On screen-compaction's DeepSeek week at 256k, 37% of what
+ * the windows drew had not changed in 20 steps.
+ */
+const STALE_STEPS = 20;
+
+/**
+ * Under `stand-down-stale`, as the screen goes whole: every window that may
+ * stand down for room and has not changed in `STALE_STEPS` does, to the one
+ * line that says how to bring it back. Standing down is sticky (`divide`), so
+ * it stays one line in the changes after, until the agent returns to it.
+ */
+export function standDownStale(ws: Workspace, step: number): void {
+	for (const win of ws.onScreen()) {
+		if (win.fixed != null || win.collapsed || win.locked || win.primary || win.id === ws.data.focus) continue;
+		if (step - win.changedAt < STALE_STEPS || draws(win) <= 2 * COLLAPSED_BUDGET) continue;
+		win.collapsed = true;
+	}
+}
+
 /** What a window will draw at its budget: no more than its content, nothing past its title when stood down. */
 function draws(win: WindowState): number {
 	return win.collapsed ? COLLAPSED_BUDGET : Math.min(win.budget, demand(win) - HEADROOM);

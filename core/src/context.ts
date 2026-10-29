@@ -37,6 +37,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Message, ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import { getApp } from "./app.ts";
 import { answersKept, hasFeature } from "./features.ts";
+import { standDownStale } from "./layout.ts";
 import {
 	composited,
 	estimateTokens,
@@ -803,6 +804,8 @@ export const snapshot: ContextStrategy = {
 					{ due, change: changeTokens, whole: () => estimateTokens(drawn().text) },
 					room,
 				);
+		// A whole screen under stand-down-stale leaves out what has sat still, before it is drawn.
+		if (compacting && plan.whole && hasFeature(ws.data.config.features, "stand-down-stale")) standDownStale(ws, step);
 		const kept = plan.keep.flatMap((at) => entries[at] ?? []);
 		const text = plan.whole ? drawn().text : (change ?? "");
 		const sent = plan.whole ? user(repaint(ws, drawn(), false).content) : user(text);

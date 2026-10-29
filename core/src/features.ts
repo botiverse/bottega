@@ -102,6 +102,27 @@ export const FEATURES = {
 			"67.3% at 64k, $1.03 against $1.65 and $1.23 against $2.47 a week at DeepInfra's rates; what losing the " +
 			"reasoning at each repaint costs, the replay cannot see.",
 	},
+	"stable-handles": {
+		title: "Handles that stay put",
+		description:
+			"A conversation window's `[n]` handles number each message once, when the window first shows it, " +
+			"instead of counting from the top of the page: once the page is full, a new message no longer moves " +
+			"every handle, and every line, by one. Under `screen-compaction` a change then carries the new " +
+			"message, not the whole conversation again. Not measured live. Replayed on screen-compaction's live " +
+			"DeepSeek week at 256k (2026-10-29, `prefix-study/live_sim.py`): a step's change 656 estimated tokens " +
+			"against 1,233, 8 whole screens against 10, $0.667 against $0.725 a week at DeepInfra's rates; at " +
+			"64k, 685 against 931.",
+	},
+	"stand-down-stale": {
+		title: "Stale windows stand down at a whole screen",
+		description:
+			"Under `screen-compaction`, when the screen goes whole, a window that has not changed in 20 steps " +
+			"stands down to its one line — as the layout stands one down for room, and with the same way back: " +
+			"`focus` it, or act on it. Never the agent's own windows, the one in focus, a pinned size, or an " +
+			"app's front door. A whole screen then carries what is being worked on, and the history after it " +
+			"grows from less. Not measured live. Replayed with `stable-handles` on the same week: $0.624 against " +
+			"$0.667 at 256k, 7 whole screens against 8; $0.239 against $0.242 on 45 tasks at 64k.",
+	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:

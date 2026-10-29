@@ -154,7 +154,18 @@ const talk: AppDef = {
 		turns: () => heard.map((turn, i) => ({ id: `m${i + 1}`, step: turn.step, who: "user" as const, text: turn.text })),
 	},
 };
-registerApps(knob, stone, ledger, talk);
+/** A large window that never changes once open: a file read once and left. */
+const slab: AppDef = {
+	name: "slab",
+	summary: "a slab",
+	defaults: { budget: 600, anchor: "top" },
+	openAtStart: "",
+	verbs: [],
+	open: (_arg, win) => {
+		for (let i = 1; i <= 30; i += 1) win.lines.push(`slab line ${i}, as it was read`);
+	},
+};
+registerApps(knob, stone, ledger, talk, slab);
 
 async function workspace(features: Feature[], budget = 8000, apps = ["knob", "stone", "ledger"]): Promise<Workspace> {
 	const root = mkdtempSync(join(tmpdir(), "bottega-context-"));
@@ -795,5 +806,31 @@ describe("the context under screen-compaction", () => {
 
 	test("the system prompt says the conversation is replaced by the windows, not cut", () => {
 		assert.match(systemPrompt([], undefined, ["screen-compaction"]), /replaced by your windows shown whole/);
+	});
+});
+
+describe("the context under stand-down-stale", () => {
+	test("a whole screen stands a window still for 20 steps down to one line, and the changes after keep it so", async () => {
+		for (const features of [["screen-compaction"], ["screen-compaction", "stand-down-stale"]] as Feature[][]) {
+			const ws = await workspace(features, 8000, ["knob", "stone", "ledger", "slab"]);
+			for (let i = 0; i < 21; i += 1) await step(ws, "twist");
+			const record = ws.data.record;
+			assert.ok(record, "no record kept");
+			record.at = Date.now() - CACHE_TTL_MS - 1_000;
+			const { begun: whole } = await step(ws, "twist");
+			assert.equal(whole.painted, true, "a cold cache did not draw the screen whole");
+			if (features.length === 1) {
+				assert.match(whole.sent, /slab line 1,/, "without the feature a still window stood down");
+				continue;
+			}
+			const id = ws.windows.find((win) => win.app === "slab")?.id ?? "";
+			assert.doesNotMatch(whole.sent, /slab line 1,/, "a window still for 20 steps went whole");
+			assert.match(whole.sent, new RegExp(`no room to show it; \`focus ${id}\` to bring it back`));
+			assert.match(whole.sent, /step 21: 1 action\(s\)/, "a window that changes every step stood down");
+			assert.match(whole.sent, /^still$/m, "a window too small to free anything stood down");
+			const next = beginStep(ws);
+			assert.equal(next.painted, false);
+			assert.doesNotMatch(next.sent, /slab line/, "the change after brought the still window back");
+		}
 	});
 });

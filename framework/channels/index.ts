@@ -36,6 +36,7 @@ import {
 	appState,
 	type Ctx,
 	empty,
+	hasFeature,
 	lineCost,
 	NO_ROOM,
 	noSuch,
@@ -91,6 +92,9 @@ export type State = {
 	root?: string;
 	/** The `ts` behind each `[n]` on screen, in order. */
 	ids?: string[];
+	/** Under `stable-handles`: each message on the page with the handle it was first shown with, and the last one given. */
+	handles?: [string, number][];
+	last?: number;
 	/** Whether the window starts in the middle of the channel. */
 	more?: boolean;
 	/**
@@ -302,15 +306,19 @@ function day(at?: number): string {
  * rather than the service's own id — which is a 17-character float that the
  * agent would have to copy exactly, once per message, at a cost of about a
  * hundred tokens a screen. The window keeps the mapping; the agent counts.
+ * Under `stable-handles` the number is the one the window gave the message
+ * when it first showed it (`handlesFor`).
  */
 function render(
 	win: WindowState,
 	messages: Message[],
 	who: Record<string, string>,
+	stable: boolean,
 	more = false,
 	pins: Message[] = [],
 ): void {
 	win.state.ids = messages.map((m) => m.ts);
+	const handles = handlesFor(win, messages, stable);
 	if (!messages.length) {
 		replaceBuffer(win, empty("nothing said here yet"));
 		return;
@@ -329,7 +337,7 @@ function render(
 		}
 		const thread = message.replies ? ` (${message.replies} ${message.replies === 1 ? "reply" : "replies"})` : "";
 		starts.set(message.ts, lines.join("\n").split("\n").length - (lines.length ? 0 : 1));
-		lines.push(`[${index + 1}] ${said(message)}${thread}`);
+		lines.push(`[${handles[index]}] ${said(message)}${thread}`);
 	});
 	// A copy of each pinned message in the workspace file, bounded: past this it
 	// could never be drawn anyway.
@@ -348,6 +356,39 @@ function render(
 	// chrome: fixed under the title bar, outside the scroll region.
 	win.state.more = more;
 	replaceBuffer(win, lines.join("\n"));
+}
+
+/**
+ * Each message's handle: its place on the page, or under `stable-handles` the
+ * number the window gave it when it first showed it, kept while it is on the
+ * page. Counted from the top, a full page that takes one message more moves
+ * every handle by one, so every line differs from the one shown before, and a
+ * change that carries the lines not shown before carries the whole
+ * conversation again: on screen-compaction's DeepSeek week at 256k, 577 of
+ * the 1,233 estimated tokens a step's change carried.
+ */
+function handlesFor(win: WindowState, messages: Message[], stable: boolean): number[] {
+	if (!stable) {
+		delete win.state.handles;
+		delete win.state.last;
+		return messages.map((_, index) => index + 1);
+	}
+	const given = new Map(appState<[string, number][]>(win, "handles", () => [], Array.isArray));
+	let last = appState<number>(win, "last", () => 0, Number.isInteger);
+	const handles = messages.map((m) => {
+		const handle = given.get(m.ts);
+		if (handle !== undefined) return handle;
+		last += 1;
+		return last;
+	});
+	win.state.handles = messages.map((m, index) => [m.ts, handles[index] as number]);
+	win.state.last = last;
+	return handles;
+}
+
+/** Whether this workspace numbers a message once (`stable-handles`). */
+function stableHandles(ctx: Ctx): boolean {
+	return hasFeature(ctx.ws.data.config.features, "stable-handles");
 }
 
 /**
@@ -374,7 +415,7 @@ export function redraw<K extends Schema | undefined>(
 	// name; a solo service's one window is named by its app alone.
 	win.title = "";
 	const shown = history.slice(-PAGE);
-	render(win, shown, names(win), history.length > shown.length, pins);
+	render(win, shown, names(win), stableHandles(ctx), history.length > shown.length, pins);
 	win.scroll = 0;
 }
 
@@ -480,7 +521,7 @@ async function project<K extends Schema | undefined>(
 	const messages = await fetchMessages(backend, ctx, home, stateString(win, "channel"), root || undefined);
 	// A thread's pins are its channel's, drawn in the channel's window.
 	const pins = root ? [] : await pinsOf(backend, ctx, stateString(win, "channel"));
-	render(win, messages, names(home), moreBehind(messages), pins);
+	render(win, messages, names(home), stableHandles(ctx), moreBehind(messages), pins);
 	win.scroll = 0;
 	return messages.length;
 }
@@ -512,6 +553,13 @@ function shown<K extends Schema | undefined>(
 
 /** The `ts` behind a `[n]` the agent pointed at. */
 function messageAt(win: WindowState, n: number): string {
+	const handles = win.state.handles as [string, number][] | undefined;
+	if (handles) {
+		const hit = handles.find(([, handle]) => handle === n);
+		if (hit) return hit[0];
+		const shown = handles.length ? `[${handles[0]?.[1]}]..[${handles.at(-1)?.[1]}]` : "nothing";
+		throw new Error(`no message [${n}] in ${win.id} — it shows ${shown}`);
+	}
 	const ids = appState<string[]>(win, "ids", () => [], Array.isArray);
 	if (!Number.isInteger(n) || n < 1 || n > ids.length) {
 		throw new Error(`no message [${n}] in ${win.id} — it shows [1]..[${ids.length}]`);
@@ -564,7 +612,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 		// Filtering it in place would hide the last thing anyone said, which is
 		// usually the part being answered.
 		const win = await result(ctx, backend.name, label, `find:${channel.id}:${wanted}`);
-		render(win, hits, names(at));
+		render(win, hits, names(at), stableHandles(ctx));
 		if (!hits.length) replaceBuffer(win, `(nothing in the last ${deep.length} messages matches ${label})`);
 		win.scroll = 0;
 		ctx.focus(win);
@@ -636,7 +684,14 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				// Read first. Nothing is opened for a channel that refuses to be read.
 				const messages = await fetchMessages(backend, ctx, at, channel.id);
 				const win = await channelWindow(backend, ctx, channel);
-				render(win, messages, names(at), moreBehind(messages), await pinsOf(backend, ctx, channel.id));
+				render(
+					win,
+					messages,
+					names(at),
+					stableHandles(ctx),
+					moreBehind(messages),
+					await pinsOf(backend, ctx, channel.id),
+				);
 				win.scroll = 0;
 				renderList(backend, ctx, at);
 				ctx.focus(win);
@@ -685,7 +740,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				const ts = messageAt(shown(backend, ctx, channel), n);
 				const messages = await fetchMessages(backend, ctx, at, channel.id, ts);
 				const win = await threadWindow(backend, ctx, channel, ts);
-				render(win, messages, names(at), moreBehind(messages));
+				render(win, messages, names(at), stableHandles(ctx), moreBehind(messages));
 				win.scroll = 0;
 				ctx.focus(win);
 				return `#${channel.name} thread: ${messages.length} message(s) in ${win.id}`;

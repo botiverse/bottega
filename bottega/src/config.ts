@@ -150,6 +150,15 @@ function setRoom(ws: Workspace, config: WorkspaceConfig, tokens?: TokenScale | n
 }
 
 /**
+ * The room as a session's screen is sized now, for a front end that sizes the
+ * screen itself (`screenFor`) rather than through `fitScreen`: a bench runner.
+ * Without it the room is read back from the windows' budget.
+ */
+export function sizeRoom(ws: Workspace): void {
+	setRoom(ws, ws.data.config, ws.data.tokens && scaleOf(ws.data.tokens));
+}
+
+/**
  * Count a workspace's tokens for the model it talks to now: carry on with the
  * count it has, or start one from what is known of the model when the model is
  * new to it. Says whether it started one, because a screen sized under another

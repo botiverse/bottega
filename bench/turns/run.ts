@@ -37,14 +37,15 @@ import { bootstrapWorkspace, personActs, toolsFor } from "@bottega/core/actions.
 import { fauxTurnLine } from "@bottega/core/faux.ts";
 import { isFeature } from "@bottega/core/features.ts";
 import { notify } from "@bottega/core/inbox.ts";
-import { overheadTokens, systemPrompt } from "@bottega/core/prompt.ts";
+import { systemPrompt } from "@bottega/core/prompt.ts";
 import { personSays, transcript } from "@bottega/core/roles.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { loadKeys } from "@bottega/host/store.ts";
 import type { Context } from "@earendil-works/pi-ai";
+import { screenFor, sizeRoom } from "bottega/config.ts";
 import { step } from "bottega/loop.ts";
-import { allModels, screenBudget } from "bottega/models.ts";
+import { allModels } from "bottega/models.ts";
 import { routeThroughEnvProxy } from "bottega/proxy.ts";
 import type { Runtime } from "bottega/runtime.ts";
 import { type Call, SCENARIOS, type Scenario, type World } from "./scenarios.ts";
@@ -126,7 +127,7 @@ async function build(scenario: Scenario, root: string): Promise<Workspace> {
 	const ws = await bootstrapWorkspace("turn", config, {
 		store: envStore(root),
 		cwd: workdir,
-		budget: screenBudget(config, overheadTokens(config.apps, config.instructions, config.features)),
+		budget: screenFor(config),
 	});
 	for (const item of scenario.history) {
 		if ("user" in item) {
@@ -382,10 +383,8 @@ async function runOne(
 		const features = featuresOf(variant).filter(isFeature);
 		if (features.length) ws.data.config.features = features;
 		if (options.instructions) ws.data.config.instructions = options.instructions;
-		ws.data.viewport.budget = screenBudget(
-			ws.data.config,
-			overheadTokens(ws.data.config.apps, ws.data.config.instructions, ws.data.config.features),
-		);
+		ws.data.viewport.budget = screenFor(ws.data.config);
+		sizeRoom(ws);
 		ws.save();
 		const pending = [...(scenario.events ?? [])].sort((a, b) => a.beforeStep - b.beforeStep);
 		for (let i = 0; i < options.maxSteps; i += 1) {

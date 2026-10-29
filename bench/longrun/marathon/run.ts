@@ -22,13 +22,12 @@ import { parseArgs } from "node:util";
 import { DEFAULT_APPS, installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { type Feature, isFeature } from "@bottega/core/features.ts";
-import { overheadTokens } from "@bottega/core/prompt.ts";
 import { personSays, transcript } from "@bottega/core/roles.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { Workspace, WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { loadKeys } from "@bottega/host/store.ts";
+import { screenFor, sizeRoom } from "bottega/config.ts";
 import { step } from "bottega/loop.ts";
-import { screenBudget } from "bottega/models.ts";
 import { routeThroughEnvProxy } from "bottega/proxy.ts";
 import type { Runtime } from "bottega/runtime.ts";
 import { addUsage, dropFiles, judge, noUsage, prepare, routingOf } from "./drive.ts";
@@ -104,8 +103,10 @@ const config: WorkspaceConfig = {
 const ws: Workspace = await bootstrapWorkspace("marathon", config, {
 	store: envStore(run.out),
 	cwd: run.workdir,
-	budget: screenBudget(config, overheadTokens(config.apps, config.instructions, config.features)),
+	budget: screenFor(config),
 });
+// Under snapshot-increment the windows have half the room, which is kept as sized.
+sizeRoom(ws);
 // A person is attached: the conversation changes when they speak, and is painted accordingly.
 ws.data.interactive = true;
 ws.save();

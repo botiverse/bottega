@@ -21,8 +21,8 @@ import { resolve } from "node:path";
 import { DEFAULT_APPS } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { getApp, missingConfig } from "@bottega/core/app.ts";
-import { snapshotScreen } from "@bottega/core/context.ts";
-import { FEATURES, hasFeature, isFeature } from "@bottega/core/features.ts";
+import { keepsRecord, snapshotScreen } from "@bottega/core/context.ts";
+import { FEATURES, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { scaleOf, startCount, type TokenScale } from "@bottega/core/tokens.ts";
 import { type Order, steadyBudget, type Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
@@ -126,7 +126,7 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 export function screenFor(config: WorkspaceConfig, tokens?: TokenScale | null): number {
 	const screen = screenBudget(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
 	// Under `snapshot-increment` the windows take half the room and the record the rest.
-	return hasFeature(config.features, "snapshot-increment") ? snapshotScreen(screen, tokens?.chrome ?? 0) : screen;
+	return keepsRecord(config.features) ? snapshotScreen(screen, tokens?.chrome ?? 0) : screen;
 }
 
 /**
@@ -137,7 +137,7 @@ export function screenFor(config: WorkspaceConfig, tokens?: TokenScale | null): 
  * at 32k the room was 6% over what the budget gave back.
  */
 function roomFor(config: WorkspaceConfig, tokens?: TokenScale | null): number | undefined {
-	if (!hasFeature(config.features, "snapshot-increment")) return undefined;
+	if (!keepsRecord(config.features)) return undefined;
 	const screen = screenBudget(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
 	return screen + (tokens?.chrome ?? 0);
 }

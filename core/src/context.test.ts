@@ -10,7 +10,16 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
-import { placeMarks, planSnapshot, snapshotRoom, snapshotScreen, splitForCache } from "./context.ts";
+import {
+	CACHE_TTL_MS,
+	keepsRecord,
+	placeMarks,
+	planCompaction,
+	planSnapshot,
+	snapshotRoom,
+	snapshotScreen,
+	splitForCache,
+} from "./context.ts";
 
 describe("forward-looking breakpoints", () => {
 	const stable = "W".repeat(500);
@@ -447,7 +456,7 @@ async function stream(features: Feature[], steps = 18): Promise<string[]> {
 	said.length = 0;
 	const ws = await workspace(features, 3000, ["knob", "hall"]);
 	// Under snapshot-increment the windows' 3,000 is half the room, and the record has the rest.
-	const room = features.includes("snapshot-increment") ? snapshotRoom(3000, 0) : 3000;
+	const room = keepsRecord(features) ? snapshotRoom(3000, 0) : 3000;
 	const out: string[] = [];
 	for (let i = 1; i <= steps; i += 1) {
 		if (i === 4 || i === 6) personSays(ws, `one more thing, before step ${i}`);
@@ -699,5 +708,92 @@ describe("the context under snapshot-increment", () => {
 		assert.equal(snapshotRoom(4_900, 200), 10_200);
 		assert.match(systemPrompt([], undefined, ["snapshot-increment"]), /Your conversation keeps what you did/);
 		assert.doesNotMatch(systemPrompt([], undefined, []), /Your conversation keeps what you did/);
+	});
+});
+
+// -- the screen as compaction ----------------------------------------------------
+
+describe("the context under screen-compaction", () => {
+	test("a message is one more entry and the window it changed; at 90% of the room the history gives way to the screen", async () => {
+		const steps = await stream(["screen-compaction"], 20);
+		assert.deepEqual(steps.slice(0, 6), [
+			"1* SCREEN",
+			"2 SCREEN a1 r delta",
+			"3 SCREEN a1 r delta a2 r delta",
+			// The person spoke: no whole screen, their message and the chat's change appended.
+			"4 SCREEN a1 r delta a2 r delta a3 r msg delta+msg",
+			"5 SCREEN a1 r delta a2 r delta a3 r msg delta+msg a4 r delta",
+			"6 SCREEN a1 r delta a2 r delta a3 r msg delta+msg a4 r delta a5 r msg delta+msg",
+		]);
+		// The record reached 90% of the room: the note and the whole screen, nothing kept after them, then appending again.
+		assert.deepEqual(steps.slice(17, 19), ["18* dropped SCREEN", "19 dropped SCREEN a18 r delta"]);
+		assert.equal(steps.filter((line) => line.includes("*")).length, 2, "the screen went whole more than twice");
+	});
+
+	test("a change carries the lines a window had not shown, the rest folded", async () => {
+		const ws = await workspace(["screen-compaction"]);
+		for (let i = 0; i < 4; i += 1) await step(ws, "twist");
+		const { sent } = beginStep(ws);
+		assert.match(sent, /⋮ \d+ line\(s\) as last shown/, "lines shown before were sent again");
+		assert.match(sent, /twisted at step 3/, "the new line was not sent");
+	});
+
+	test("a retried call carries the change the failed one did", async () => {
+		const ws = await workspace(["screen-compaction"]);
+		await step(ws, "twist");
+		await step(ws, "twist");
+		const knob = ws.windows.find((win) => win.app === "knob")?.id ?? "";
+		assert.match(beginStep(ws).sent, new RegExp(`changed since the last screen: [^\n]*${knob}`));
+		// That request failed: its begin stamped the knob's change, and the retry must still carry it.
+		const retry = beginStep(ws);
+		assert.equal(retry.painted, false, "a failed call drew the screen whole");
+		assert.match(retry.sent, new RegExp(`changed since the last screen: [^\n]*${knob}`), "the retry lost the change");
+	});
+
+	test("a pause past the cache's TTL draws the screen whole, the history given way", async () => {
+		const ws = await workspace(["screen-compaction"]);
+		await step(ws, "twist");
+		await step(ws, "twist");
+		assert.equal(beginStep(ws).painted, false);
+		const record = ws.data.record;
+		assert.ok(record, "no record kept");
+		record.at = Date.now() - CACHE_TTL_MS - 1_000;
+		const cold = beginStep(ws);
+		assert.equal(cold.painted, true, "a cold cache did not draw the screen whole");
+		assert.equal(layoutOf(cold.messages), "dropped SCREEN");
+	});
+
+	test("the rule on sizes: the first screen keeps what came before it, then append until 90%", () => {
+		const record = [
+			{ kind: "person" as const, tokens: 50 },
+			{ kind: "screen" as const, tokens: 900 },
+			{ kind: "answer" as const, tokens: 300 },
+			{ kind: "receipt" as const, tokens: 20 },
+		];
+		const at = { due: false, change: 100, first: false };
+		assert.deepEqual(planCompaction(record.slice(0, 1), false, { due: true, change: undefined, first: true }, 2000), {
+			whole: true,
+			keep: [0],
+			cut: false,
+			over: false,
+		});
+		assert.deepEqual(planCompaction(record, false, at, 2000), {
+			whole: false,
+			keep: [0, 1, 2, 3],
+			cut: false,
+			over: false,
+		});
+		// 1,370 of 1,500 passes 90%: the history gives way, and nothing is kept.
+		assert.deepEqual(planCompaction(record, false, at, 1500), { whole: true, keep: [], cut: true, over: true });
+		assert.deepEqual(planCompaction(record, false, { ...at, due: true }, 2000), {
+			whole: true,
+			keep: [],
+			cut: true,
+			over: false,
+		});
+	});
+
+	test("the system prompt says the conversation is replaced by the windows, not cut", () => {
+		assert.match(systemPrompt([], undefined, ["screen-compaction"]), /replaced by your windows shown whole/);
 	});
 });

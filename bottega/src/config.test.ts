@@ -44,3 +44,10 @@ test("under snapshot-increment the room is the screen the session would draw, an
 	assert.ok(room <= whole && room > whole * 0.99, `the room ${room} is not the ${whole} the session would draw`);
 	assert.equal(snapshot.data.viewport.budget, Math.floor(room / 2), "the windows do not get half the room");
 });
+
+test("screen-compaction keeps a room and gives the windows half of it, as snapshot-increment does", async () => {
+	const compacting = await sized(["screen-compaction"]);
+	const room = compacting.data.viewport.room ?? 0;
+	assert.ok(room > 0, "screen-compaction has no room of its own");
+	assert.equal(compacting.data.viewport.budget, Math.floor(room / 2));
+});

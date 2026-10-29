@@ -89,6 +89,19 @@ export const FEATURES = {
 			"the room decides; over each week, input per step −1.6% to +0.5% of H2's, the screen's part −0.7% to " +
 			"+0.3% and the record's −2.9% to +1.9%, the whole screen drawn at the same step on 80–88% of steps.",
 	},
+	"screen-compaction": {
+		title: "The screen as compaction",
+		description:
+			"`snapshot-increment`'s record, appended to and never repainted for what the person says or does: their " +
+			"message is one more entry, and each step adds the windows that changed, with the lines each had shown " +
+			"before folded into one. When the request would pass 90% of the room, or after a pause longer than a " +
+			"provider keeps its cache, the history gives way to the windows shown whole, with nothing kept after the " +
+			"note but the screen: the state rendered from the apps rather than a summary written by the model. A " +
+			"prefix cache then reads every request but those. Not measured live. Replayed on H2's DeepSeek week 1 " +
+			"(2026-10-29, `prefix-study`): cache 77.9% against snapshot-increment's 60.9% at 32k and 85.4% against " +
+			"67.3% at 64k, $1.03 against $1.65 and $1.23 against $2.47 a week at DeepInfra's rates; what losing the " +
+			"reasoning at each repaint costs, the replay cannot see.",
+	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:

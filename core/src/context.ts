@@ -107,7 +107,7 @@ export interface ContextStrategy {
 export function contextOf(ws: Workspace): ContextStrategy {
 	const features = ws.data.config.features;
 	if (hasFeature(features, "fresh-screen")) return fresh;
-	return hasFeature(features, "snapshot-increment") ? snapshot : incremental;
+	return keepsRecord(features) ? snapshot : incremental;
 }
 
 function user(content: string | Block[]): Message {
@@ -472,21 +472,100 @@ function repaint(
  * windows follow and that the rest stand as last shown, then those windows'
  * blocks as the whole screen would paint them, then the status line.
  */
-function renderDelta(ws: Workspace, damaged: string[], closed: string[], unsent: string | undefined): string {
+function renderDelta(
+	ws: Workspace,
+	damaged: string[],
+	closed: string[],
+	unsent: string | undefined,
+	shown?: Map<string, string[]>,
+): string {
 	const visible = composited(ws);
 	// A window that is the transcript says what the kept messages say; it goes
 	// only when the screen goes whole. See `AppDefaults.transcript`.
-	const moved = visible.filter((win) => damaged.includes(win.id) && !getApp(win.app).defaults?.transcript);
+	const lines = new Map(visible.map((win) => [win.id, renderWindow(ws, win)]));
+	// Given what each window last showed, a window moved if its lines differ from those, whatever the damage
+	// stamps say: a request that failed stamped its windows, and the retry must still carry them.
+	const moved = visible.filter(
+		(win) =>
+			!getApp(win.app).defaults?.transcript &&
+			(shown
+				? (shown.get(win.id) ?? []).join("\n") !== (lines.get(win.id) ?? []).map(lineKey).join("\n")
+				: damaged.includes(win.id)),
+	);
 	const header = [
 		moved.length
-			? `WORKSPACE · changed since the last screen: ${moved.map((win) => win.id).join(", ")} — every other window stands as last shown`
+			? `WORKSPACE · changed since the last screen: ${moved.map((win) => win.id).join(", ")} — every other window stands as last shown${shown ? ', and "⋮" folds lines shown before' : ""}`
 			: "WORKSPACE · nothing on the screen changed since the last screen",
 	];
 	if (closed.length) header.push(`closed: ${closed.join(", ")}`);
 	if (unsent) header.push(unsent);
-	const parts = [header.join("\n"), ...moved.map((win) => renderWindow(ws, win).join("\n"))];
+	const blocks = moved.map((win) => {
+		const block = lines.get(win.id) ?? [];
+		if (!shown) return block.join("\n");
+		const before = shown.get(win.id);
+		shown.set(win.id, block.map(lineKey));
+		return (before ? diffBlock(before, block) : block).join("\n");
+	});
+	const parts = [header.join("\n"), ...blocks];
 	parts.push(screenStatus(ws, visible, false).join("\n"));
 	return `${parts.join("\n\n").trimEnd()}\n`;
+}
+
+/** A line as `diffBlock` compares it: short, so a kept record can carry every window's. */
+export function lineKey(line: string): string {
+	return createHash("sha1").update(line).digest("base64").slice(0, 10);
+}
+
+/** Every window's lines as the whole screen shows them now, by key. */
+export function shownBlocks(ws: Workspace): Map<string, string[]> {
+	return new Map(composited(ws).map((win) => [win.id, renderWindow(ws, win).map(lineKey)]));
+}
+
+/**
+ * A window's block against the one last shown (`before`, by line key): the
+ * title bar, then its lines, each run of two or more that were shown before,
+ * in order, folded into one line. The whole block when folding saves nothing.
+ */
+export function diffBlock(before: string[], after: string[]): string[] {
+	const [bar, ...body] = after;
+	const old = before.slice(1);
+	const keys = body.map(lineKey);
+	const n = old.length;
+	const m = keys.length;
+	if (!n || !m) return after;
+	// Longest common subsequence of lines, filled from the end.
+	const width = m + 1;
+	const table = new Uint16Array((n + 1) * width);
+	for (let i = n - 1; i >= 0; i -= 1) {
+		for (let j = m - 1; j >= 0; j -= 1) {
+			table[i * width + j] =
+				old[i] === keys[j]
+					? (table[(i + 1) * width + j + 1] ?? 0) + 1
+					: Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+		}
+	}
+	const kept: boolean[] = new Array(m).fill(false);
+	for (let i = 0, j = 0; i < n && j < m; ) {
+		if (old[i] === keys[j]) {
+			kept[j] = true;
+			i += 1;
+			j += 1;
+		} else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) i += 1;
+		else j += 1;
+	}
+	const out = [bar ?? ""];
+	for (let j = 0; j < m; ) {
+		let run = 0;
+		while (j + run < m && kept[j + run]) run += 1;
+		if (run >= 2) {
+			out.push(`  ⋮ ${run} line(s) as last shown`);
+			j += run;
+		} else {
+			out.push(body[j] ?? "");
+			j += 1;
+		}
+	}
+	return out.length < after.length ? out : after;
 }
 
 /**
@@ -508,6 +587,11 @@ function unsentText(ws: Workspace, kept: KeptContext): string | undefined {
 }
 
 // -- snapshot + increment --------------------------------------------------------
+
+/** Whether a workspace keeps a record across messages: `snapshot-increment`, or `screen-compaction` on it. */
+export function keepsRecord(features: readonly string[] | undefined): boolean {
+	return hasFeature(features, "snapshot-increment") || hasFeature(features, "screen-compaction");
+}
 
 /** The share of the room the windows are given under `snapshot-increment`; the record has the rest. */
 export const SNAPSHOT_SHARE = 0.5;
@@ -558,6 +642,10 @@ export interface SnapshotRecord {
 	sent: number[];
 	/** The last id given. */
 	serial: number;
+	/** Under `screen-compaction`, each window's lines as the record last showed them, by key (`lineKey`). */
+	blocks?: Record<string, string[]>;
+	/** When the last call was answered, so a pause past the cache's TTL is seen. */
+	at?: number;
 }
 
 const isScreen = (kind: RecordKind | undefined) => kind === "screen" || kind === "change";
@@ -618,6 +706,38 @@ export function planSnapshot(
 	return { whole, keep: keep.slice(from), cut: cut || from > 0, over };
 }
 
+/** Under `screen-compaction`, the share of the room at which the history gives way to a whole screen. */
+export const COMPACT_AT = 0.9;
+
+/**
+ * How long a provider keeps a prefix cached: five minutes, the shortest of
+ * those bottega talks to keep one. A request after a longer pause is read
+ * whole at full price anyway, so replacing its history costs nothing extra.
+ */
+export const CACHE_TTL_MS = 5 * 60_000;
+
+/**
+ * The rules of `screen-compaction`, on sizes alone: append, and when the
+ * request would pass `COMPACT_AT` of the room, or a checkpoint is due (the
+ * cache went cold), the history gives way to a whole screen, with nothing
+ * kept after the note but the screen itself. The session's first screen has
+ * nothing to give way, and keeps what came before it.
+ */
+export function planCompaction(
+	record: readonly { kind: RecordKind; tokens: number }[],
+	cut: boolean,
+	next: { due: boolean; change: number | undefined; first: boolean },
+	room: number,
+): SnapshotPlan {
+	const size = (cut ? estimateTokens(DROPPED) : 0) + record.reduce((sum, entry) => sum + entry.tokens, 0);
+	const all = record.map((_, at) => at);
+	if (next.first) return { whole: true, keep: all.filter((at) => !isScreen(record[at]?.kind)), cut, over: false };
+	if (!next.due && next.change !== undefined && size + next.change <= COMPACT_AT * room) {
+		return { whole: false, keep: all, cut, over: false };
+	}
+	return { whole: true, keep: [], cut: true, over: !next.due };
+}
+
 /**
  * Snapshot and increment: a record kept across the person's messages, and
  * the screen as the state.
@@ -652,31 +772,37 @@ export const snapshot: ContextStrategy = {
 		const heard = before?.heard ?? 0;
 		for (const turn of theirs.slice(heard)) entries.push(made("person", user(turn.text)));
 		const act = ws.data.lastAct;
-		// A failed call is not known to have reached the model: what it was shown is shown again whole.
-		const due =
-			before === undefined ||
-			theirs.length > heard ||
-			act !== before.act ||
-			ws.data.inferenceFailures !== undefined ||
-			before.apps !== apps ||
-			!entries.some((entry) => isScreen(entry.kind));
-		const change = due ? undefined : renderDelta(ws, damaged, closed, undefined);
+		const compacting = hasFeature(ws.data.config.features, "screen-compaction");
+		// Under screen-compaction nothing the person says or does draws the screen whole, nor does a failed
+		// call (a change is diffed against what the record last showed, so a retry carries what it carried);
+		// a cold cache does, since its request is read at full price whatever it holds.
+		const cold = before?.at !== undefined && Date.now() - before.at > CACHE_TTL_MS;
+		const due = compacting
+			? before === undefined || cold || before.apps !== apps || !entries.some((entry) => isScreen(entry.kind))
+			: before === undefined ||
+				theirs.length > heard ||
+				act !== before.act ||
+				// A failed call is not known to have reached the model: what it was shown is shown again whole.
+				ws.data.inferenceFailures !== undefined ||
+				before.apps !== apps ||
+				!entries.some((entry) => isScreen(entry.kind));
+		const shown = compacting ? new Map(Object.entries(before?.blocks ?? {})) : undefined;
+		const change = due ? undefined : renderDelta(ws, damaged, closed, undefined, shown);
 		let screen: { text: string; tail: number } | undefined;
 		const drawn = () => {
 			screen ??= renderScreen(ws);
 			return screen;
 		};
 		const room = ws.data.viewport.room ?? snapshotRoom(ws.data.viewport.budget, ws.data.tokens?.chrome ?? 0);
-		const plan = planSnapshot(
-			entries,
-			before?.cut ?? false,
-			{
-				due,
-				change: change === undefined ? undefined : estimateTokens(change),
-				whole: () => estimateTokens(drawn().text),
-			},
-			room,
-		);
+		const changeTokens = change === undefined ? undefined : estimateTokens(change);
+		const plan = compacting
+			? planCompaction(entries, before?.cut ?? false, { due, change: changeTokens, first: before === undefined }, room)
+			: planSnapshot(
+					entries,
+					before?.cut ?? false,
+					{ due, change: changeTokens, whole: () => estimateTokens(drawn().text) },
+					room,
+				);
 		const kept = plan.keep.flatMap((at) => entries[at] ?? []);
 		const text = plan.whole ? drawn().text : (change ?? "");
 		const sent = plan.whole ? user(repaint(ws, drawn(), false).content) : user(text);
@@ -708,6 +834,7 @@ export const snapshot: ContextStrategy = {
 				apps,
 				sent: order,
 				serial,
+				...(compacting ? { blocks: Object.fromEntries(plan.whole ? shownBlocks(ws) : (shown ?? new Map())) } : {}),
 			},
 		};
 	},
@@ -722,7 +849,7 @@ export const snapshot: ContextStrategy = {
 		// A request answered with nothing — stopped before a word — leaves nothing to keep.
 		const answer = message.content.length ? [made("answer", message)] : [];
 		const receipts = resultsOf(message, actions).map((result) => made("receipt", result));
-		ws.data.record = { ...record, entries: [...record.entries, ...answer, ...receipts], serial };
+		ws.data.record = { ...record, entries: [...record.entries, ...answer, ...receipts], serial, at: Date.now() };
 	},
 };
 

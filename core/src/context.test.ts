@@ -445,16 +445,45 @@ function layoutOf(messages: Message[]): string {
 				return `a${text?.type === "text" ? text.text.slice(1).split(":")[0] : "?"}.text`;
 			}
 			if (message.role === "toolResult") return "r";
-			const text = textOf(message);
-			if (text.startsWith("one more thing")) return "msg";
-			if (text.startsWith("(earlier turns were dropped")) return "dropped";
-			if (text.startsWith("! you tried to end your turn")) return "guard";
-			if (text.startsWith("WORKSPACE · workdir")) return "SCREEN";
-			if (text.startsWith("WORKSPACE · the whole screen above")) return "note";
-			if (text.includes("reached nobody")) return "delta!";
-			return text.includes("person:") ? "delta+msg" : "delta";
+			return partsOf(message).map(named).join(" ");
 		})
 		.join(" ");
+}
+
+const STARTS = [
+	"one more thing",
+	"(earlier turns were dropped",
+	"! you tried to end your turn",
+	"WORKSPACE · workdir",
+	"WORKSPACE · the whole screen above",
+	"WORKSPACE · changed since",
+];
+
+/**
+ * What a user message holds, an entry each: user messages in a row go as one
+ * message, a block each, and a whole screen is itself cut into blocks, so a
+ * block that starts as no entry does continues the one before it.
+ */
+function partsOf(message: { content: unknown }): string[] {
+	if (typeof message.content === "string") return [message.content];
+	const parts: string[] = [];
+	for (const block of message.content as { text?: string }[]) {
+		const text = block.text ?? "";
+		const starts = STARTS.some((start) => text.trimStart().startsWith(start));
+		if (starts || !parts.length) parts.push(text.trimStart());
+		else parts[parts.length - 1] += text;
+	}
+	return parts;
+}
+
+function named(text: string): string {
+	if (text.startsWith("one more thing")) return "msg";
+	if (text.startsWith("(earlier turns were dropped")) return "dropped";
+	if (text.startsWith("! you tried to end your turn")) return "guard";
+	if (text.startsWith("WORKSPACE · workdir")) return "SCREEN";
+	if (text.startsWith("WORKSPACE · the whole screen above")) return "note";
+	if (text.includes("reached nobody")) return "delta!";
+	return text.includes("person:") ? "delta+msg" : "delta";
 }
 
 /**
@@ -739,6 +768,55 @@ describe("the context under screen-compaction", () => {
 		// The record reached 90% of the room: the note and the whole screen, nothing kept after them, then appending again.
 		assert.deepEqual(steps.slice(17, 19), ["18* dropped SCREEN", "19 dropped SCREEN a18 r delta"]);
 		assert.equal(steps.filter((line) => line.includes("*")).length, 2, "the screen went whole more than twice");
+	});
+
+	test("user messages in a row go as one, a block each, and the next request repeats it as it was sent", async () => {
+		said.length = 0;
+		const ws = await workspace(["screen-compaction"], 3000, ["knob", "hall"]);
+		await answer(ws, "", "twist");
+		personSays(ws, "one more thing, before step 2");
+		const { begun: second } = await answer(ws, "", "twist");
+		// Two user strings in a row reached Anthropic as one block when neither carried the cache mark and as two
+		// when the last did: the entry a request wrote was not the prefix the next one sent (2026-11-11, 100% of
+		// the steps after a person's message, a quarter of all steps, on three Opus runs).
+		const roles = second.messages.map((message) => message.role);
+		assert.ok(
+			roles.every((role, at) => role !== "user" || roles[at - 1] !== "user"),
+			`two user messages in a row: ${roles.join(" ")}`,
+		);
+		const last = second.messages.at(-1)?.content as { type: string; text: string }[];
+		assert.ok(Array.isArray(last), "the person's message and the change went as one string");
+		assert.deepEqual(
+			last.map((block) => block.text.trimStart().split("\n")[0]?.slice(0, 25)),
+			["one more thing, before st", "WORKSPACE · changed since"],
+		);
+		assert.ok(last[1]?.text.startsWith("\n"), "nothing parts the person's line from the change after it");
+		const { begun: third } = await answer(ws, "", "twist");
+		const bare = (messages: Message[]) => messages.map((message) => ({ role: message.role, content: message.content }));
+		assert.deepEqual(
+			bare(third.messages.slice(0, second.messages.length)),
+			bare(second.messages),
+			"a request no longer starts with what the last one sent",
+		);
+	});
+
+	test("a whole screen the record keeps carries no mark of core's, so pi-ai's goes where it ends", async () => {
+		const ws = await workspace(["screen-compaction"]);
+		const { begun } = await step(ws, "twist");
+		assert.equal(begun.painted, true);
+		// Cut and marked where its tail begins, the rest of the screen was billed as plain input at the repaint
+		// and written to the cache at the next step: 20k tokens paid twice at each of 27 repaints (2026-11-11).
+		// pi-ai marks the last block of a last message that has no mark: one block, the whole screen.
+		const marks = (messages: Message[]) =>
+			messages.flatMap((message) =>
+				Array.isArray(message.content)
+					? (message.content as { cacheControl?: true }[]).filter((block) => block.cacheControl)
+					: [],
+			);
+		assert.equal(typeof begun.messages.at(-1)?.content, "string", "the whole screen went cut into blocks");
+		const next = await step(ws, "twist");
+		assert.equal(marks(next.begun.messages).length, 0);
+		assert.equal(next.begun.messages[0]?.content, begun.messages.at(-1)?.content, "the kept screen is not as sent");
 	});
 
 	test("a change carries the lines a window had not shown, the rest folded", async () => {

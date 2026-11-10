@@ -117,6 +117,47 @@ function user(content: string | Block[]): Message {
 	return { role: "user", content: content as never, timestamp: Date.now() };
 }
 
+/**
+ * User messages in a row, as one message with a block each.
+ *
+ * Two user strings in a row do not reach Anthropic the same way twice. pi-ai
+ * turns the last user message into a block to hang the cache mark on, so the
+ * request that ends `person, change` sends a string and a block, and the next
+ * one, where both are history, sends two strings — which arrive as one block.
+ * The entry the first request wrote is then not a prefix of the second, and
+ * the step is written to the cache again: measured on three Opus runs
+ * (2026-11-11), every step after a person's message, 26–35% of all steps and
+ * 37–45% of what the steps between screens wrote. One message with a block
+ * for each is the same bytes whether or not its last block carries the mark.
+ *
+ * A block after the first starts on a new line: a provider that joins the
+ * blocks of a message joins them with nothing. The line break goes in front
+ * of the later block, not behind the earlier, so a block already sent never
+ * changes when another follows it.
+ */
+export function joined(messages: Message[]): Message[] {
+	const out: Message[] = [];
+	for (const message of messages) {
+		const before = out.at(-1);
+		if (message.role !== "user" || before?.role !== "user") {
+			out.push(message);
+			continue;
+		}
+		const held = blocksOf(before);
+		const last = held.at(-1);
+		const parted = last?.type !== "text" || last.text.endsWith("\n");
+		const [first, ...rest] = blocksOf(message);
+		const next = first?.type === "text" && !parted ? { ...first, text: `\n${first.text}` } : first;
+		out[out.length - 1] = { ...message, content: [...held, ...(next ? [next] : []), ...rest] as never };
+	}
+	return out;
+}
+
+function blocksOf(message: Message): Block[] {
+	if (typeof message.content === "string") return [{ type: "text", text: message.content }];
+	return [...(message.content as Block[])];
+}
+
 // -- fresh --------------------------------------------------------------------
 
 /**
@@ -364,7 +405,7 @@ export const incremental: ContextStrategy = {
 				rent: kept.carrying.rent + READ_PRICE * (kept.tokens - kept.carrying.base),
 			};
 			return {
-				messages: [...kept.messages, user(delta)],
+				messages: joined([...kept.messages, user(delta)]),
 				sent: delta,
 				total: kept.tokens + estimateTokens(delta),
 				reused: kept.tokens,
@@ -385,7 +426,7 @@ export const incremental: ContextStrategy = {
 		const total = estimateTokens(whole.text) + after.reduce((sum, message) => sum + tokensOf(message), 0);
 		const costed = hasFeature(ws.data.config.features, "repaint-on-cost");
 		return {
-			messages: [user(whole.content), ...after],
+			messages: joined([user(whole.content), ...after]),
 			sent: whole.text,
 			total,
 			reused: 0,
@@ -808,8 +849,14 @@ export const snapshot: ContextStrategy = {
 		if (compacting && plan.whole && hasFeature(ws.data.config.features, "stand-down-stale")) standDownStale(ws, step);
 		const kept = plan.keep.flatMap((at) => entries[at] ?? []);
 		const text = plan.whole ? drawn().text : (change ?? "");
-		const sent = plan.whole ? user(repaint(ws, drawn(), false).content) : user(text);
-		const tail = made(plan.whole ? "screen" : "change", unmarked(sent));
+		// A whole screen carries no mark of core's. The record keeps it in front of everything after, so it is
+		// written to the cache where it ends, which is where pi-ai's mark goes on a message that has none.
+		// Cut and marked as `fresh` cuts it — where its tail begins — the rest of the screen was plain input at
+		// the repaint and a cache write at the next step: about 20k tokens paid twice at each of 27 repaints of
+		// one Opus run, 7% of its cost (2026-11-11), and nothing of an earlier screen was ever read through
+		// the cut.
+		const sent = user(text);
+		const tail = made(plan.whole ? "screen" : "change", sent);
 		writeFileSync(ws.promptPath, text);
 		const order = [...(plan.cut ? [0] : []), ...kept.map((entry) => entry.id), tail.id];
 		const weight = new Map([
@@ -822,7 +869,7 @@ export const snapshot: ContextStrategy = {
 			reused += weight.get(id) ?? 0;
 		}
 		return {
-			messages: [...(plan.cut ? [user(DROPPED)] : []), ...kept.map((entry) => entry.message), sent],
+			messages: joined([...(plan.cut ? [user(DROPPED)] : []), ...kept.map((entry) => entry.message), sent]),
 			sent: text,
 			total: order.reduce((sum, id) => sum + (weight.get(id) ?? 0), 0),
 			reused,

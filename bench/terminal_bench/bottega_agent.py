@@ -239,6 +239,10 @@ class RuntimeAgent(BaseInstalledAgent):
         # `reasoning: {effort: "none"}` — thinking turned off, not left to the
         # provider — so a run comparing models says what it chose.
         thinking: str | None = None,
+        # Harness switches (`core/src/features.ts`), as `bottega solve --feature`
+        # takes them: a comma list, so an arm says `features=a,b` on the command
+        # line. Unset is the shipped procedure.
+        features: str | None = None,
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
@@ -249,6 +253,7 @@ class RuntimeAgent(BaseInstalledAgent):
         self._deadline_x = float(deadline_x) if deadline_x else None
         self._tasks_dir = Path(tasks_dir) if tasks_dir else None
         self._thinking = str(thinking).strip() if thinking else None
+        self._features = [f.strip() for f in str(features).split(",") if f.strip()] if features else []
 
     def _deadline_for(self, environment: BaseEnvironment) -> int | None:
         """The seconds this trial's agent has, if the runner told us how to know."""
@@ -476,6 +481,7 @@ class BottegaAgent(RuntimeAgent):
             + (f"--apps {shlex.quote(self._apps)} " if self._apps else "")
             + (f"--deadline {deadline} " if deadline else "")
             + (f"--thinking {shlex.quote(self._thinking)} " if self._thinking else "")
+            + "".join(f"--feature {shlex.quote(f)} " for f in self._features)
             # `--` before the instruction: task instructions are markdown, and one
             # of them opens with a bullet. Without this the argument parser reads
             # the leading `-` as an unknown option and the run dies before its

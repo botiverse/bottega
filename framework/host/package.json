@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/host",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"private": true,
 	"description": "A library: what every host on a machine shares — the home, the key file and the apps' settings as a store, and the whole set of apps assembled",
 	"license": "Apache-2.0",

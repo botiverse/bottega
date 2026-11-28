@@ -1,7 +1,7 @@
 {
 	"name": "@botiverse/bottega",
-	"version": "0.2.0",
-	"description": "bottega without its window: the agent harness whose context is a screen of app windows, for programs that run agents",
+	"version": "0.3.0",
+	"description": "The bottega agent without its desktop: the command line, and one session another program drives",
 	"keywords": [
 		"agent",
 		"harness",

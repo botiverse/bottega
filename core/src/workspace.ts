@@ -1,8 +1,9 @@
 /** The workspace: a set of app windows and the token budget they share.
  *
- * This is the whole state of an agent. There is no message list — everything the
- * model will ever see is derived from these windows, so anything worth
- * remembering has to be *written into a window* by the agent itself.
+ * This is the whole state of an agent. Beside it the context strategy keeps a
+ * record of what was done and said, and that record gives way to these windows
+ * drawn whole — so anything worth remembering past that has to be *written into
+ * a window* by the agent itself.
  *
  * The logic is a tiling WM (PaperWM / niri); the geometry is not. A context is
  * one-dimensional, so there are no rows, no columns and no screen edge — a

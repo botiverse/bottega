@@ -5,6 +5,8 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.0 — 2026-11-28
+
 - **One way of carrying the screen, the measured one.** Every session, the
   desktop's, `bottega solve`'s and a host's under `bottega serve`, keeps a
   record of what was done and said, shows the screen whole at its start and
@@ -39,6 +41,41 @@ using bottega; the commit log says why.
   app bottega has (`origin.source`, as Raft's daemon signs its wakes `raft`)
   turns that app on in a session that lacks it, so a session a host opens
   without naming apps reads Raft through the Raft app.
+
+- **`bottega serve`**: one session that another program drives, over JSON
+  lines on stdin and stdout (`open`, `resume`, `prompt`, `steer`, `cancel`,
+  `dispose`), which is how OAR runs bottega.
+- **A Raft app**, and `bottega doorbell`, which opens a session's inbox on a
+  local port so something outside can ring it.
+- **An app lists what waits to be read.** An event leaves a pointer, and the
+  turn window asks the app for its waiting items each time rather than
+  keeping what the event said.
+- **A ChatGPT Plus or Pro plan needs no key.** Once the Codex CLI is signed
+  in, its models are the `openai-codex` provider.
+- **`--context` is in the provider's tokens.** A session learns how its model
+  counts from the usage it reports, so a 32k setting costs about 32k as the
+  provider bills it.
+- **What the person said is pinned**: drawn every step and paid for before
+  anything else, in at most half the screen, their oldest lines giving way
+  first.
+- **A turn that owes the person a reply** and ends with nothing sent is held
+  open, up to four times. A person who asked for no reply can be answered by
+  none: `wait` with `quiet`, quoting them.
+- **Answers that end a turn by accident are asked again**: one cut at the
+  output limit, and one with neither a call nor text. A step costs at most
+  eight answers at the output limit, however its tries fail. A run stopped at
+  the step cap says so, and in a session a failed step is asked again as a
+  headless run asks it.
+- **An operator can run the agent's commands as another account**
+  (`BOTTEGA_RUN_AS`) and close places to it (`BOTTEGA_CLOSED`).
+- **Open models on OpenRouter** are asked for a provider serving them at fp8
+  or finer.
+- **A new chat on the desktop asks only for the model and the apps**: the
+  procedure, the size of the screen and the reasoning are bottega's to set.
+- **Fixed**: a program that exits before reading its input no longer takes
+  the process down (EPIPE); a step after a person's message is no longer
+  written to Anthropic's cache twice; a `wait` the repeat guard refused no
+  longer ends the turn; the app door reads options after free text.
 
 ## 0.2.0 — 2026-09-23
 

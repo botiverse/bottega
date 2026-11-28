@@ -1,8 +1,8 @@
 {
 	"name": "bottega-workspace",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"private": true,
-	"description": "An experimental agent harness where the context is a screen of app windows, not a transcript",
+	"description": "An AI agent that keeps its work in apps, so it can run for as long as the work takes without losing track or stopping to summarize",
 	"keywords": [
 		"agent",
 		"harness",

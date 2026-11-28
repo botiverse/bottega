@@ -1,24 +1,16 @@
 # Bottega
 
-**An experimental agent harness where the context is a screen of app windows,
-not a transcript.**
-
-A *bottega* was a Renaissance master's workshop, where master and apprentices
-worked on the same piece. This is that, for you and your agents: a workshop of
-apps that both of you can see and both of you can use.
+**An AI agent that keeps its work in apps, so it can run for as long as the
+work takes without losing track or stopping to summarize.**
 
 [![ci](https://github.com/botiverse/bottega/actions/workflows/ci.yml/badge.svg)](https://github.com/botiverse/bottega/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@botiverse/bottega.svg)](https://www.npmjs.com/package/@botiverse/bottega)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-The agent's world is the state of its apps: the files it has open, the
-commands it has run, the conversation, its notes, its plan, its journal. A
-session starts on one screen — a window onto each of those, rendered against
-a token budget. From there the model keeps what was done and said: its
-answers, a line for each call's result, the person's messages. What it saw is
-not kept: each step adds only the windows that changed. When that history
-grows long, would cost more to keep than to replace, or the provider's cache
-has gone cold, it gives way to the screen drawn whole: the state, rendered
-from the apps, in place of a summary a model would have had to write.
+Give it a project folder or a team chat and a job. It reads and edits files,
+runs commands, answers people, and keeps its own notes, plan and journal,
+each in an app. The desktop shows you what it is looking at: a window for
+each app, with what each costs.
 
 ![the bottega desktop: a conversation on the left, the agent's windows on the right, in the order they are painted into the prompt](docs/desktop.png)
 
@@ -27,60 +19,44 @@ from the apps, in place of a summary a model would have had to write.
 > checkout, give it a key with a spending limit, and read
 > [`SECURITY.md`](SECURITY.md) before pointing it at anything you care about.
 
-## Why
+## Why it is different
 
-Every mainstream harness keeps a message list: user, assistant, tool call,
-tool result, forever. The prompt grows with time, and the only tools for
-shaping it are truncation and summaries. bottega separates what the list
-conflates. **State** lives in apps. **Context** is drawn from that state each
-turn, sized in tokens. So:
+A model sees only what is sent to it on each call. Most agents send one
+conversation that grows with every step, and when it no longer fits they
+stop and ask the model to summarize it: a long call, after which whatever the
+summary left out is gone. An agent that runs for days does this again and
+again.
 
-- **Context is a budget, not a consequence.** Step 400 costs what step 4
-  costs. A file read ten times is one window, showing the file as it is now.
-- **Nothing is summarized.** Under pressure a window shows less of itself,
-  then stands down to one line naming what is behind it; the state is intact.
-- **Speaking is an action.** Text the model writes outside a tool call goes
-  nowhere. It talks by posting into the chat window, and a turn ends when it
-  calls nothing, or calls `wait`.
-- **The person sees the same screen.** The desktop draws the agent's windows
-  as cards, in the order the model reads them, with the cost of each.
+bottega keeps what the agent is working on in its apps — a file as it is
+now, a command's output, the chat, its notes — and keeps only a short record
+of what was done and said. When that record grows long, or would cost more
+to keep than to replace, it is swapped for a fresh view of the apps, drawn
+from their state in milliseconds. No model call is spent on it and nothing is
+paraphrased away. So:
+
+- **It keeps the thread.** Its notes, plan and journal, and what you asked
+  it, are in every view, and it cannot close them.
+- **It does not stall.** Over a week of team work on a small open model,
+  pi spent 569 minutes summarizing; bottega spent none.
+- **It costs what it should.** No request passes the context you give it,
+  counted the way the provider bills, and requests are laid out so the
+  provider's cache reads all but what is new.
+- **It speaks on purpose.** It talks by posting into a chat window; text it
+  writes anywhere else goes nowhere, so it can also choose to say nothing.
 
 ## Use it
 
-Node 24 or later and pnpm 11 (`corepack enable` picks the pinned version).
-Nothing is built and nothing is put on your `PATH`.
-
-```sh
-git clone https://github.com/botiverse/bottega.git && cd bottega
-pnpm install                 # links the packages, installs the hooks
-```
-
-A key goes in `~/.bottega/.env` or the environment; the desktop's Settings
-writes it for you. Any one of `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, `GEMINI_API_KEY` is enough, and an endpoint of your own —
-a proxy, a gateway — is added in Settings › Providers. A ChatGPT Plus or Pro
-plan needs no key: once the Codex CLI is signed in, its models are the
-`openai-codex` provider.
-
-### The desktop
-
-```sh
-pnpm --filter bottega start     # run it from this checkout
-pnpm --filter bottega run app   # or install ~/Applications/Bottega.app, for the Dock
-```
-
-`Open a folder…`, then `＋` starts a chat about it; a sheet asks for the
-model and which apps it has. Your screen holds the
-conversation and the board you and the agent both work from; the agent's
-screen holds its windows, with the cost of each, and a strip of steps that
-scrubs back through what it saw. Settings (⌘,) holds the keys, the defaults
-for a new chat, and each app's settings and sign-in.
-[`bottega/desktop/`](bottega/desktop/) is the tour.
-
 ### The command line
 
-`alias bottega="node $PWD/bottega/src/cli.ts"`. `solve` takes one task in one
-working directory and steps until the agent stops:
+```sh
+npm install -g @botiverse/bottega
+```
+
+Node 24 or later. A key goes in `~/.bottega/.env` or the environment: any one
+of `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+`GEMINI_API_KEY`. A ChatGPT Plus or Pro plan needs no key: once the Codex CLI
+is signed in, its models are the `openai-codex` provider. `solve` takes one
+task in one working directory and works until it is done:
 
 ```sh
 bottega solve --provider openrouter --model moonshotai/kimi-k3 \
@@ -93,20 +69,50 @@ list · delete · models       sessions here, and the providers and models on of
 render · windows · budget    the exact prompt this turn; the windows in paint order; what each costs
 trace · replay               a run as an animated window manager (HTML); re-run a recording and diff it
 app                          add an app from a path, a repository or a URL; list, update, remove, auth
+serve                        one session another program drives, over JSON lines
 ```
 
 `bottega <command> --help` for each; [`bottega/`](bottega/) has the rest:
 the knobs, custom endpoints, where sessions live. Apps are installed for the
-machine — `bottega app add owner/repo` — and the desktop and every other
-host find them.
+machine — `bottega app add owner/repo` — and every host finds them.
 
-The same world inside [pi](https://github.com/earendil-works/pi-mono)'s
-loop and terminal: `pi -e hosts/pi/bottega.ts`.
+### The desktop
 
-## How a turn works
+From a checkout, with pnpm 11 (`corepack enable` picks the pinned version):
+
+```sh
+git clone https://github.com/botiverse/bottega.git && cd bottega
+pnpm install                    # links the packages, installs the hooks
+pnpm --filter bottega start     # run it from this checkout
+pnpm --filter bottega run app   # or install ~/Applications/Bottega.app, for the Dock
+```
+
+`Open a folder…`, then `＋` starts a chat about it; a sheet asks for the
+model and which apps it has. Your screen holds the conversation and the
+board you and the agent both work from; the agent's screen holds its
+windows, with the cost of each, and a strip of steps that scrubs back through
+what it saw. Settings (⌘,) holds the keys, an endpoint of your own, the
+defaults for a new chat, and each app's settings and sign-in.
+[`bottega/desktop/`](bottega/desktop/) is the tour.
+
+### Inside another program
+
+`bottega serve` runs one session that a program drives over stdin and
+stdout; [`headless/`](headless/) has the protocol. The same apps also run
+inside [pi](https://github.com/earendil-works/pi-mono)'s loop and terminal:
+`pi -e hosts/pi/bottega.ts`.
+
+## How it works
+
+Each app owns windows and verbs. The verbs are the model's tools — `read` is
+the editor's, `sh` the terminal's, `chat_post` the chat's — and a call's
+result lands in the window it belongs to, not in the conversation. Apps ship
+as code (files, editor, terminal, chat, notes, tasks, journal, board, Slack,
+Raft) or as one `agent-app.json` describing a CLI or an MCP server (git,
+GitHub, Linear, Notion and more).
 
 ```
-     ┌───────────────────────── the screen, one user message ─────────────────────────┐
+     ┌──────────────────── the screen: every window, drawn from its app ──────────────────┐
      │ files  project/  3 entries       editor  SPEC.md  ln 1-7/7     terminal  $ pytest │
      │ notes  (what you learned)        tasks  (the plan)             journal  s1.1 …   │
      │ chat   user: make the tests pass                               turn   user: …    │
@@ -116,18 +122,48 @@ loop and terminal: `pi -e hosts/pi/bottega.ts`.
               read / write / edit / sh / chat_post / tasks_add  ──────────┘
 ```
 
-1. **Render.** Every window is painted into one text screen. A step sends it
-   whole only when the history gives way; otherwise it sends the windows that
-   changed, the lines already shown folded, behind everything sent before, so
-   the provider's cache reads all but what is new.
-2. **Infer.** The model gets the system prompt, the screen and the tools.
-3. **Apply.** Each call is a verb of an app — `read` is the editor's, `sh`
-   the terminal's, `chat_post` the chat's — and its result lands in the
-   window it belongs in. The screen is redrawn.
+A session keeps a record: the person's messages, the model's answers with
+their reasoning, and a one-line receipt for each call. The first request
+carries the screen, every window painted into one block of text against a
+token budget. Each step after adds only the windows that changed, behind
+everything sent before. The record gives way to the screen drawn whole when
+that is cheaper at the model's cache prices, when the request would pass 90%
+of the context, or when the provider's cache has gone cold anyway.
 
-The agent's memory (notes, plan, journal) is locked into the screen: it
-cannot close them, so it writes down what it learned before it closes the
-window it learned it from.
+Under pressure a window shows less of itself, then stands down to one line
+naming what is behind it; the state stays in the app. The agent cannot close
+its notes, plan or journal, so it writes down what it learned before it
+closes the window it learned it from. [`docs/design.md`](docs/design.md) has
+the argument and the measurement behind each choice.
+
+## Status
+
+Interfaces may change before 1.0. One run an arm unless said.
+
+**A month of scripted team work**: 338 tasks over 20 working days, sent
+through a team chat, later tasks resting on earlier days' facts and
+decisions, against pi with a reply guard and pinned instructions. The week
+it is built from, and how it is checked, are in
+[`bench/longrun`](bench/longrun/).
+
+| Model | Tasks passed | Cost |
+| --- | --- | --- |
+| Claude Opus 5.5 | 333 against 332 | $60.88 against $78.84 |
+| DeepSeek V4.1 Flash | 329 against 323 | $2.79 against $4.52 |
+| qwen3.8-27b at 32k, one week (89 tasks) | 89 against 89 | 243 minutes against 1,116 |
+
+Stock pi passed 61 and 75 of that qwen week.
+
+**A working day on Raft**, a workspace people and agents share, with
+qwen3.8-27b, judged on 13 things a good teammate would do or not do, six
+runs each: bottega 7.8, pi 7.8, Claude Code 7.3.
+
+**Terminal-Bench 2.1**, coding tasks with DeepSeek V4.1 Flash, measured
+before the record described above: of the 84 tasks every harness finished
+cleanly, bottega solved 46, Claude Code 53 and pi 60, at $13.8 against $9.7
+and $3.4. Short coding tasks are where it trails;
+[`bench/terminal_bench/results/`](bench/terminal_bench/results/) has every
+run.
 
 ## What is here
 
@@ -136,26 +172,14 @@ window it learned it from.
 | [`bottega/`](bottega/) | Bottega itself: the desktop app, the command line, and the loop that asks a model. Everything below is what it is made of, or what is built on it. |
 | [`core/`](core/) | The world: windows, the render, the app contract, the two halves of a step. Knows no model and no app. |
 | [`framework/`](framework/) | What turns a declaration into an app and a package into an installed one: a CLI or MCP app from a manifest, `install`, and `host` — the home, the settings and the set of apps every host shares. |
-| [`apps/`](apps/) | The apps that ship: files, editor, terminal, chat, notes, tasks, journal, board, Slack as code; git, GitHub, Linear, Notion and more as one `agent-app.json` each. |
+| [`apps/`](apps/) | The apps that ship. |
 | [`ui/`](ui/) | The components a window is drawn with for a person. |
-| [`headless/`](headless/) | The command line and `bottega serve` as one npm package, `@botiverse/bottega`, for a program that runs agents. |
+| [`headless/`](headless/) | The command line and `bottega serve` as one npm package, `@botiverse/bottega`. |
 | [`hosts/`](hosts/) | The same world under somebody else's loop: [`pi`](hosts/pi/), as an extension. |
 | [`examples/`](examples/) | An app somebody else might have written: [`handoff`](examples/handoff). |
 | [`spec/`](spec/) | The [Agent App specification](spec/agent-app.md): what a package is, what `agent-app.json` holds, how one is published and installed — and [why](spec/rationale.md). |
-| [`bench/`](bench/) | Terminal-Bench next to Claude Code and pi, and the smaller benchmarks the design was tuned on. |
+| [`bench/`](bench/) | The benchmarks above, and the smaller ones the design was tuned on. |
 | [`docs/`](docs/) | [Writing an app](docs/writing-an-app.md); [how the code is divided](docs/architecture.md); and the [design](docs/design.md), with the argument and the measurements behind each decision. |
-
-## Status
-
-Experimental. On Terminal-Bench 2.1 with DeepSeek V4.1 Flash, measured in
-September 2026 before the history worked as described above, on the 84 tasks
-every harness finished cleanly, bottega solves 46, Claude Code 53 and pi 60,
-and costs more than either: $13.8 against $9.7 and $3.4, at what OpenRouter
-bills for DeepSeek. pi reads 93% of its prompts from cache and runs at a
-quarter of bottega's cost. The design holds a long task in a small screen, and
-does not yet win.
-[`bench/terminal_bench/results/`](bench/terminal_bench/results/) has every
-run on file, with its caveats. Interfaces will change before 1.0.
 
 Contributions: [`CONTRIBUTING.md`](CONTRIBUTING.md). Agents changing this
 code read [`AGENTS.md`](AGENTS.md). Licensed under

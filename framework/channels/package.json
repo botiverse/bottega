@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/channels",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"private": true,
 	"description": "The channels library: a chat service with channels, as an app, for any backend",
 	"license": "Apache-2.0",

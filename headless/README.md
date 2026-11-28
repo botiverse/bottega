@@ -1,12 +1,15 @@
 # @botiverse/bottega
 
-bottega without its window: the command line, and one session that another
-program drives. bottega is an agent harness whose context is a screen of app
-windows rather than a transcript; [the repository](https://github.com/botiverse/bottega)
-explains the idea and has the desktop app.
+The bottega agent without its desktop: the command line, and one session
+that another program drives. bottega keeps an agent's work in apps — files,
+a terminal, chat, notes, a plan — and rebuilds what the model sees from them
+instead of summarizing a growing conversation, so it can run for as long as
+the work takes. [The repository](https://github.com/botiverse/bottega)
+explains how, and has the desktop app.
 
 ```bash
-npm install @botiverse/bottega
+npm install -g @botiverse/bottega   # the bottega command
+npm install @botiverse/bottega      # for a program
 ```
 
 Node 24 or later.

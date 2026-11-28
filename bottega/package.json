@@ -1,8 +1,8 @@
 {
 	"name": "bottega",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"private": true,
-	"description": "Bottega: an experimental agent harness whose context is a screen of app windows \u2014 the desktop app, the command line and the loop",
+	"description": "Bottega's desktop app, command line and loop: an AI agent that keeps its work in apps",
 	"keywords": [
 		"agent",
 		"harness",

@@ -13,6 +13,7 @@
 
 import { toolsFor } from "@bottega/core/actions.ts";
 import type { Action } from "@bottega/core/app.ts";
+import { placeCacheMarks } from "@bottega/core/marks.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { applyCall, beginStep, finishStep, runEnded, type StepReport, splitAssistant } from "@bottega/core/step.ts";
 import { refused } from "@bottega/core/tokens.ts";
@@ -437,6 +438,8 @@ export async function step(
 							// the model to finish before noticing is not an interrupt, it is a
 							// promise to interrupt later.
 							signal: signal ? AbortSignal.any([signal, watchdog]) : watchdog,
+							// The screen's cache marks, which pi-ai's converters drop (`core/src/marks.ts`).
+							onPayload: (payload) => placeCacheMarks(context.messages, payload),
 						}),
 					onProgress,
 				);

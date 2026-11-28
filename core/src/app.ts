@@ -27,7 +27,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { type Static, type Tool, type TSchema, Type } from "@earendil-works/pi-ai";
+import type { Tool } from "@earendil-works/pi-ai";
+import { type Static, type TSchema, type TUnsafe, Type } from "typebox";
 import { notify } from "./inbox.ts";
 import { setMaxContentSource, setMinContentSource, setPinnedSource } from "./layout.ts";
 import { isClosed } from "./operator.ts";
@@ -40,8 +41,26 @@ class AppError extends Error {}
 // The schema vocabulary a verb's parameters are written in, and the JSON a
 // call's arguments are. Re-exported so an app depends on this contract and not
 // on the model SDK core happens to use.
-export { type JsonObject, StringEnum } from "@earendil-works/pi-ai";
+export type { JsonObject } from "@earendil-works/pi-ai";
 export { type Static, type TSchema as Schema, Type };
+
+/**
+ * One of a fixed set of words, as `{type: "string", enum}`: the form every
+ * provider takes, where a union of constants is refused by some (Google's).
+ * pi-ai's own builds its own schema kind since 1.7, so this is TypeBox's, as
+ * pi-ai's was before.
+ */
+export function StringEnum<const T extends readonly string[]>(
+	values: T,
+	options?: { description?: string; default?: T[number] },
+): TUnsafe<T[number]> {
+	return Type.Unsafe<T[number]>({
+		type: "string",
+		enum: values,
+		...(options?.description && { description: options.description }),
+		...(options?.default && { default: options.default }),
+	});
+}
 
 /** Who is acting on the world: the agent, or the person it works for. */
 export type Actor = "agent" | "user";

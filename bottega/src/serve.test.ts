@@ -127,9 +127,12 @@ describe("a session a host drives", () => {
 		);
 		const started = host.lines.find((line) => line.type === "turn_started");
 		assert.equal(started?.inputId, "i1");
-		const step = host.lines.find((line) => line.type === "step") as { usage?: { input?: number }; model?: string };
+		type Usage = { input?: number; cacheRead?: number; cacheWrite?: number };
+		const step = host.lines.find((line) => line.type === "step") as { usage?: Usage; model?: string };
 		assert.equal(step.model, "faux");
-		assert.ok((step.usage?.input ?? 0) > 0, "a step says what the model call cost");
+		// pi's scripted provider counts the prompt as written to its cache since pi-ai 1.7, not as input.
+		const prompt = (step.usage?.input ?? 0) + (step.usage?.cacheRead ?? 0) + (step.usage?.cacheWrite ?? 0);
+		assert.ok(prompt > 0, "a step says what the model call cost");
 
 		assert.deepEqual((await host.call("dispose")).result, {});
 		await host.done;

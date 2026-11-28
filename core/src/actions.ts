@@ -12,14 +12,8 @@
  */
 
 import { basename } from "node:path";
-import {
-	type JsonObject,
-	type JsonValue,
-	type Tool,
-	type ToolCall,
-	Type,
-	validateToolCall,
-} from "@earendil-works/pi-ai";
+import { type JsonObject, type JsonValue, type Tool, type ToolCall, validateToolCall } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import {
 	type ActCtx,
 	type Action,

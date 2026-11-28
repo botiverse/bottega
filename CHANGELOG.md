@@ -3,6 +3,16 @@
 The packages version together. Each entry says what changed for a person
 using bottega; the commit log says why.
 
+## Unreleased
+
+- **pi-ai 1.7, unpatched.** The screen's cache marks are put on the request
+  pi-ai built, through its `onPayload` hook (`core/src/marks.ts`), instead of
+  by a patch to its converters. Under long cache retention over the OpenAI
+  chat format the marks now carry the request's one hour, where the patch
+  gave them five minutes ahead of pi-ai's one-hour mark on the last message,
+  an order Anthropic refuses. The app contract's `StringEnum` is TypeBox's,
+  as pi-ai's was before 1.7.
+
 ## 0.2.0 — 2026-09-23
 
 - **The repository is `botiverse/bottega`.** Clone from

@@ -54,7 +54,7 @@ import { MIN_WINDOW_BUDGET, type Workspace } from "./workspace.ts";
 
 export type ContextMode = "fresh" | "incremental" | "snapshot";
 
-/** A block of the screen, with the cache flag the patched pi-ai converter reads. */
+/** A block of the screen, with the cache mark `marks.ts` puts on the request. */
 export interface TextBlock {
 	type: "text";
 	text: string;
@@ -112,8 +112,8 @@ export function contextOf(ws: Workspace): ContextStrategy {
 }
 
 function user(content: string | Block[]): Message {
-	// pi-ai's user content type does not declare `cacheControl`; the patched
-	// converter reads it and the unpatched one ignores it.
+	// pi-ai's user content type does not declare `cacheControl`; its converters
+	// drop it, and `marks.ts` puts it on the request they build.
 	return { role: "user", content: content as never, timestamp: Date.now() };
 }
 
@@ -164,10 +164,9 @@ function blocksOf(message: Message): Block[] {
  * One snapshot of the screen, cut where cache breakpoints go so a provider that
  * reads only at breakpoints (Anthropic) can reuse the part that held still.
  * pi-ai places two of the four — the system prompt and the last tool — and core
- * places the rest inside the screen (`placeMarks`). Requires the pi-ai patch in
- * `patches/`, which pnpm applies on install; without it the flag is ignored and
- * pi marks the last block, the status line, which writes the whole screen every
- * step and reads none of it.
+ * places the rest inside the screen (`placeMarks`), which `marks.ts` puts on
+ * the request; left to pi, the mark goes on the last block, the status line,
+ * which writes the whole screen every step and reads none of it.
  */
 export const fresh: ContextStrategy = {
 	mode: "fresh",

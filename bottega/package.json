@@ -58,7 +58,7 @@
 		"@bottega/install": "workspace:*",
 		"@bottega/mcp": "workspace:*",
 		"@bottega/ui": "workspace:*",
-		"@earendil-works/pi-ai": "^1.4.0",
+		"@earendil-works/pi-ai": "^1.7.0",
 		"highlight.js": "^11.12.0",
 		"marked": "^18.1.1",
 		"react": "^19.3.1",

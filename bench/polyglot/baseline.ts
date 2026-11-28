@@ -16,6 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { Type } from "@bottega/core/app.ts";
 import {
 	type AssistantMessage,
 	type Context,
@@ -27,7 +28,6 @@ import {
 	type Tool,
 	type ToolCall,
 	type ToolResultMessage,
-	Type,
 	validateToolCall,
 } from "@earendil-works/pi-ai";
 

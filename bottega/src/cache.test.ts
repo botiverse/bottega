@@ -1,19 +1,21 @@
 /** Core's cache breakpoints reach the request, on both paths a Claude model takes.
  *
  * Core cuts the screen into blocks and flags where an entry should be written
- * (`context.ts`); pi-ai, patched in `patches/`, turns the flag into
- * `cache_control` and stops placing its own breakpoint on the last block. pi
- * sends a Claude model over its Anthropic Messages converter or its OpenAI
- * completions one depending on the catalog entry, and when the patch covered
- * only the second, the marks were dropped on the first without a sound: every
- * screen was written whole on every step and never read. These tests build the
- * request and stop before it is sent.
+ * (`context.ts`); `core/src/marks.ts` turns the flag into `cache_control` on
+ * the request pi-ai built, and takes pi-ai's own breakpoint off the last block.
+ * pi sends a Claude model over its Anthropic Messages converter or its OpenAI
+ * completions one depending on the catalog entry, and when the marks reached
+ * only the second (a patch to pi-ai, 2026-09), they were dropped on the first
+ * without a sound: every screen was written whole on every step and never
+ * read. These tests build the request as the loop does and stop before it is
+ * sent.
  *
  *     node --test src/cache.test.ts
  */
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { placeCacheMarks } from "@bottega/core/marks.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
@@ -46,7 +48,7 @@ async function payload(
 		{
 			apiKey: "test",
 			onPayload: (params: unknown) => {
-				captured = params as Record<string, unknown>;
+				captured = (placeCacheMarks(context.messages as never, params) ?? params) as Record<string, unknown>;
 				throw STOP;
 			},
 		} as never,

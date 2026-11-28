@@ -71,10 +71,20 @@ const { values } = parseArgs({
 		context: { type: "string", default: "64000" },
 		/** The desktop's standard set, and git: github needs a token and the browser a Chrome, neither of which the box has. */
 		apps: { type: "string", default: "chat,files,editor,terminal,notes,tasks,journal,board,git" },
+		/** One more app beside those, as often as needed: an installable one such as `raft`. */
+		app: { type: "string", multiple: true },
 		/** Dollars billed (or estimated, before OpenRouter's record arrives); the host stops there. */
 		cap: { type: "string", default: "1" },
 		/** Steps a turn may take before it has to come back, as the desktop allows. */
 		"max-steps": { type: "string", default: "30" },
+		/**
+		 * Turns the world may start in a row while nobody speaks to the agent (`SessionOptions.autoTurns`). Absent,
+		 * the session's own default. A bench whose agent lives on events alone (a place it is a member of) sets it,
+		 * and its dollar cap is then what stops a pair of agents waking each other.
+		 */
+		"auto-turns": { type: "string" },
+		/** A file of standing instructions for the session: what whoever put the agent to work told it, once. */
+		instructions: { type: "string" },
 		/** A feature to turn on (`core/src/features.ts`), repeatable: a bench's arm, fixed when the session is made. */
 		feature: { type: "string", multiple: true },
 		/**
@@ -86,6 +96,8 @@ const { values } = parseArgs({
 	},
 });
 
+// What a process list in the box says of this process: its name, not where it lies or what it was started with.
+process.title = "bottega";
 if (!values.state) {
 	console.error(
 		"usage: node host.ts --state <dir> [--workdir <project>] [--model id] [--route provider] [--cap dollars] [--feature name]…",
@@ -188,8 +200,12 @@ async function workspace(): Promise<Workspace> {
 			model: values.model,
 			thinking: values.thinking as "medium",
 			workdir,
-			apps: (values.apps as string).split(",").map((app) => app.trim()),
+			apps: [
+				...(values.apps as string).split(",").map((app) => app.trim()),
+				...((values.app as string[] | undefined) ?? []),
+			],
 			contextBudget: Number(values.context),
+			...(values.instructions ? { instructions: readFileSync(values.instructions, "utf8") } : {}),
 			features: values.feature,
 		},
 		readSettings(),
@@ -495,7 +511,8 @@ const view: Presenter = {
 	},
 };
 
-session = new Session(ws, view, { maxSteps });
+const autoTurns = values["auto-turns"] ? Number(values["auto-turns"]) : undefined;
+session = new Session(ws, view, { maxSteps, ...(autoTurns ? { autoTurns } : {}) });
 writeStatus();
 
 /* -- the mailbox --------------------------------------------------------------------------------- */

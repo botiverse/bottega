@@ -1,6 +1,6 @@
 /** Talk to a dogfood session from this machine: start it in a container, give it tasks, judge them, read the account.
  *
- *     node dogfood/df.ts start <name> --project <path or git url> [--model id] [--route p] [--cap dollars] [--feature f]…
+ *     node dogfood/df.ts start <name> --project <path or git url> [--model id] [--route p] [--cap dollars] [--feature f]… [--app a]… [--sealed [--reach port]…] [--auto-turns n] [--branch b] [--instructions file]
  *     node dogfood/df.ts say <name> "fix the flaky test in tests/test_io.py"     # a new task: prints its id
  *     node dogfood/df.ts wait <name>                                            # until the turn is over
  *     node dogfood/df.ts read <name>                                            # new posts, running totals
@@ -29,6 +29,8 @@ import {
 	readdirSync,
 	readFileSync,
 	renameSync,
+	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -36,10 +38,10 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { FEATURES, isFeature } from "@bottega/core/features.ts";
 import { billsOf } from "../longrun/billed.ts";
+import { IMAGE, onSealedNet, openGate, unseal } from "./sealing.ts";
 
 const here = import.meta.dirname;
 export const SESSIONS = process.env.DOGFOOD_SESSIONS ?? join(here, ".sessions");
-const IMAGE = "bottega-dogfood:1";
 
 /** What a session runs on unless told otherwise: the cheap model, pinned, and its cap. */
 const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
@@ -221,7 +223,7 @@ function running(name: string): boolean {
 	return r.status === 0 && r.stdout.trim() === "true";
 }
 
-function openRouterKey(): string {
+export function openRouterKey(): string {
 	if (process.env.OPENROUTER_API_KEY) return process.env.OPENROUTER_API_KEY;
 	const env = join(process.env.BOTTEGA_HOME ?? join(homedir(), ".bottega"), ".env");
 	const line = existsSync(env)
@@ -238,13 +240,77 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /** The project's clone: the source at its current commit, on a branch of its own, with no remote to push to. */
-function clone(source: string, project: string, name: string): string {
+function clone(source: string, project: string, branch: string, sealed: boolean): string {
 	execFileSync("git", ["clone", "--quiet", "--no-hardlinks", source, project], { stdio: "inherit" });
 	for (const remote of git(project, "remote").split("\n").filter(Boolean)) git(project, "remote", "remove", remote);
-	git(project, "checkout", "--quiet", "-b", `dogfood/${name}`);
-	git(project, "config", "user.name", "bottega dogfood");
-	git(project, "config", "user.email", "dogfood@bottega.invalid");
+	git(project, "checkout", "--quiet", "-B", branch);
+	// A sealed box's project says nothing of what made it: a plain name to commit under, and no log of the
+	// clone itself, which is stamped with today's date.
+	git(project, "config", "user.name", sealed ? "agent" : "bottega dogfood");
+	git(project, "config", "user.email", sealed ? "agent@localhost" : "dogfood@bottega.invalid");
+	if (sealed) rmSync(join(project, ".git", "logs"), { recursive: true, force: true });
 	return git(project, "rev-parse", "HEAD");
+}
+
+/**
+ * What of `bench/` the host inside the box runs from. Everything else under
+ * it is a benchmark, and a sealed box does not show a benchmark to the agent
+ * it measures: an agent that can read the script it is played against knows
+ * it is on a stage, and what the stage will do next. A sealed box is also on
+ * a network with no way out but its gate (`gate.ts`): the ports of this
+ * machine named with `--reach`, and the public internet.
+ */
+const SEAL_KEEPS = [
+	"dogfood",
+	"longrun/billed.ts",
+	"longrun/lines.ts",
+	"node_modules",
+	"package.json",
+	"tsconfig.json",
+];
+/** Folders of the repository that say what is measured and how: its notes and its history. */
+const SEAL_HIDES = ["docs", "spec", ".git", ".github"];
+
+/**
+ * Where the harness's own things lie in a box: its state and its source. In a sealed box they lie under a
+ * folder of the box's own that only root enters, the agent's commands run as the account `work`, and the
+ * tools that run inside the harness do not open that folder either (`core/src/operator.ts`): the agent's box
+ * is its machine, and what runs the agent is not in its reach. An agent that reads the harness's records
+ * reads today's date and what the run is called, and is no longer in the world it is measured in.
+ */
+const OPEN = { state: "/state", repo: "/repo" };
+const GUARDED = { state: "/var/lib/bottega/state", repo: "/var/lib/bottega/repo" };
+/** The account, and what is closed to the tools inside the harness: its folder, its home, and every process's own. */
+const GUARD_ENV = { BOTTEGA_RUN_AS: "work", BOTTEGA_CLOSED: "/var/lib/bottega:/root:/proc" };
+
+/** The mounts that seal a box: `bench/` emptied but for what runs the host, the notes and the history emptied. */
+function seal(repo: string, at: string): string[] {
+	const empty = (path: string) => ["--tmpfs", `${at}/${path}:size=64k`];
+	return [
+		...empty("bench"),
+		...SEAL_KEEPS.flatMap((path) => ["-v", `${join(repo, "bench", path)}:${at}/bench/${path}:ro`]),
+		// A worktree's `.git` is a file that points out of the box: there is nothing behind it to hide.
+		...SEAL_HIDES.filter((path) => existsSync(join(repo, path)) && statSync(join(repo, path)).isDirectory()).flatMap(
+			empty,
+		),
+	];
+}
+
+/**
+ * What df knows about a box (where its project came from, its model and cap, whether it is sealed) is kept beside
+ * the session's folder, not in it. The folder is the box's `/state`, and an agent that looks around its box reads
+ * what is there: a path of this machine, or the word `sealed`, tells it where it is. A session made before this
+ * has the file inside, and its next start moves it out.
+ */
+const settingsFile = (state: string) => `${state}.json`;
+const hasSettings = (state: string) => existsSync(settingsFile(state)) || existsSync(join(state, "project.json"));
+function readSettings<T = Record<string, unknown>>(state: string): T {
+	const file = existsSync(settingsFile(state)) ? settingsFile(state) : join(state, "project.json");
+	return JSON.parse(readFileSync(file, "utf8"));
+}
+function writeSettings(state: string, settings: Record<string, unknown>): void {
+	writeFileSync(settingsFile(state), `${JSON.stringify(settings)}\n`);
+	rmSync(join(state, "project.json"), { force: true });
 }
 
 interface Settings {
@@ -254,6 +320,18 @@ interface Settings {
 	cap: number;
 	/** The features the session was made with, an arm's, fixed for its life; absent in a session made before they were recorded. */
 	features?: string[];
+	/** The apps the session has beside the host's standard set. */
+	apps?: string[];
+	/** The box shows nothing of this repository but what runs the session, and reaches nothing but its gate (`seal`). */
+	sealed?: boolean;
+	/** The harness's own things lie where the agent's account and tools do not reach (`GUARDED`); a sealed box made since. */
+	guarded?: boolean;
+	/** The ports of this machine a sealed box may reach, through its gate. */
+	reach?: string[];
+	/** Turns the world may start in a row with nobody speaking (`SessionOptions.autoTurns`); absent, the session's own. */
+	autoTurns?: number;
+	/** The clone's branch; absent in a session made before it could be named, where it is `dogfood/<name>`. */
+	branch?: string;
 }
 
 /** How a session's features read on its settings line. */
@@ -262,16 +340,29 @@ const featuresLine = (features: string[] | undefined) =>
 
 async function start(
 	name: string,
-	options: { project?: string; model?: string; provider?: string; route?: string; cap?: string; feature?: string[] },
+	options: {
+		project?: string;
+		model?: string;
+		provider?: string;
+		route?: string;
+		cap?: string;
+		feature?: string[];
+		app?: string[];
+		sealed?: boolean;
+		reach?: string[];
+		"auto-turns"?: string;
+		branch?: string;
+		instructions?: string;
+	},
 ): Promise<void> {
 	const state = stateOf(name);
 	if (running(name)) throw new Error(`${name} is running already`);
 	// A container that ended — a stop, or a crash past its restarts — is gone before a new one takes the name.
 	spawnSync("docker", ["rm", "-f", containerOf(name)], { stdio: "ignore" });
-	const resume = existsSync(join(state, "project.json"));
+	const resume = hasSettings(state);
 	const project = join(state, "project");
 	// A session keeps the provider, model, route and cap it was started with; a flag on a resume changes them.
-	const before = (resume ? JSON.parse(readFileSync(join(state, "project.json"), "utf8")) : {}) as Partial<Settings>;
+	const before = resume ? readSettings<Partial<Settings>>(state) : {};
 	const provider = options.provider ?? before.provider ?? "openrouter";
 	const model = options.model ?? before.model ?? (provider === "faux" ? "faux" : DEFAULT_MODEL);
 	const route =
@@ -282,6 +373,16 @@ async function start(
 	const cap = options.cap !== undefined ? Number(options.cap) : (before.cap ?? capFor(model));
 	// The features are the workspace's, set when it is made: a resume can only name the same ones.
 	const features = options.feature ?? before.features ?? [];
+	// Apps beside the host's standard set, an installable one such as `raft`: the session's for its life, as its features are.
+	const apps: string[] = options.app ?? before.apps ?? [];
+	const sealed = options.sealed ?? before.sealed ?? false;
+	// A session keeps the layout it was made with: what it wrote down names its own paths.
+	const guarded = resume ? (before.guarded ?? false) : sealed;
+	const box = guarded ? GUARDED : OPEN;
+	const reach = options.reach ?? before.reach ?? [];
+	const autoTurns = options["auto-turns"] !== undefined ? Number(options["auto-turns"]) : before.autoTurns;
+	// The clone's branch. An agent reads its branch's name: one measured without knowing it is given a plain one.
+	const branch = options.branch ?? before.branch ?? `dogfood/${name}`;
 	const unknown = features.filter((feature) => !isFeature(feature));
 	if (unknown.length)
 		throw new Error(`no feature named ${unknown.join(", ")} — the features are ${Object.keys(FEATURES).join(", ")}`);
@@ -290,31 +391,49 @@ async function start(
 	if (!resume) {
 		if (!options.project) throw new Error("start needs --project <path or git url> for a new session");
 		mkdirSync(join(state, "home"), { recursive: true });
-		const base = clone(String(options.project), project, name);
+		const base = clone(String(options.project), project, branch, sealed);
+		// What whoever put the agent to work told it, kept with the session: the host reads it when it makes the workspace.
+		if (options.instructions) cpSync(options.instructions, join(state, "instructions.md"));
 		const catalog = join(process.env.BOTTEGA_HOME ?? join(homedir(), ".bottega"), "catalog");
 		if (existsSync(catalog)) cpSync(catalog, join(state, "home", "catalog"), { recursive: true });
-		writeFileSync(
-			join(state, "project.json"),
-			`${JSON.stringify({ source: options.project, base, branch: `dogfood/${name}`, provider, model, route, cap, features })}\n`,
-		);
+		writeSettings(state, {
+			source: options.project,
+			base,
+			branch,
+			provider,
+			model,
+			route,
+			cap,
+			features,
+			apps,
+			sealed,
+			guarded,
+			reach,
+			autoTurns,
+		});
 	} else {
-		const kept = JSON.parse(readFileSync(join(state, "project.json"), "utf8"));
-		writeFileSync(join(state, "project.json"), `${JSON.stringify({ ...kept, provider, model, route, cap })}\n`);
+		writeSettings(state, { ...readSettings(state), provider, model, route, cap });
 	}
 	const node = process.env.DOGFOOD_NODE ?? join(here, ".cache", "node");
 	if (!existsSync(join(node, "bin", "node"))) throw new Error(`no Linux node at ${node}: run dogfood/fetch.sh first`);
 	const repo = resolve(here, "..", "..");
 	const host = [
-		"node dogfood/host.ts --state /state --workdir /work/project",
+		`node dogfood/host.ts --state ${box.state} --workdir /work/project`,
 		`--provider ${provider}`,
 		`--model ${model}`,
 		`--route ${route}`,
 		`--cap ${cap}`,
 		...features.map((feature) => `--feature ${feature}`),
+		...apps.map((app) => `--app ${app}`),
+		...(autoTurns ? [`--auto-turns ${autoTurns}`] : []),
+		...(existsSync(join(state, "instructions.md")) ? [`--instructions ${box.state}/instructions.md`] : []),
 	].join(" ");
 	const lastUpdate = status(state)?.updated ?? 0;
 	// The box as the Dockerfile has it now, so a restart has what was added to it since; from the cache, a second.
 	docker(["build", "-q", "-t", IMAGE, here]);
+	// A network with no way out and no address on this machine, and on it the one door the box has.
+	unseal(containerOf(name));
+	if (sealed) openGate(containerOf(name), repo, node, reach);
 	docker([
 		"run",
 		"-d",
@@ -326,36 +445,38 @@ async function start(
 		"--label",
 		"bottega.dogfood=1",
 		"-v",
-		`${repo}:/repo:ro`,
+		`${repo}:${box.repo}:ro`,
+		...(guarded ? Object.entries(GUARD_ENV).flatMap(([key, value]) => ["-e", `${key}=${value}`]) : []),
+		...(sealed ? [...seal(repo, box.repo), ...onSealedNet(containerOf(name))] : []),
 		"-v",
 		`${node}:/opt/node:ro`,
 		"-v",
-		`${state}:/state`,
+		`${state}:${box.state}`,
 		"-v",
 		`${project}:/work/project`,
 		"-e",
 		"HOME=/root",
 		"-e",
-		"BOTTEGA_HOME=/state/home",
+		`BOTTEGA_HOME=${box.state}/home`,
 		// pnpm as corepack fetched it, kept with the session: a restart does not fetch it again.
 		"-e",
-		"COREPACK_HOME=/state/corepack",
+		`COREPACK_HOME=${box.state}/corepack`,
 		"-e",
 		"PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin",
 		...(provider === "openrouter" ? ["-e", `OPENROUTER_API_KEY=${openRouterKey()}`] : []),
 		"-w",
-		"/repo/bench",
+		`${box.repo}/bench`,
 		IMAGE,
 		"sh",
 		"-c",
-		`exec ${host} >> /state/host.log 2>&1`,
+		`exec ${host} >> ${box.state}/host.log 2>&1`,
 	]);
 	for (let tries = 0; tries < 60 && (status(state)?.updated ?? 0) <= lastUpdate; tries += 1)
 		await new Promise((done) => setTimeout(done, 500));
 	console.log(
 		`${resume ? "resumed" : "started"} ${name} in ${containerOf(name)} · ${model} · route ${route} · cap $${cap} · ${featuresLine(features)}`,
 	);
-	console.log(`  clone:   ${project} (branch dogfood/${name})`);
+	console.log(`  clone:   ${project} (branch ${branch})`);
 	console.log(`  state:   ${state}`);
 	const tools = (events(state).findLast((event) => event.kind === "host_start")?.tools ?? {}) as Record<
 		string,
@@ -375,7 +496,7 @@ function boxLine(tools: Record<string, string | null>): string {
 function diff(name: string, full: boolean): void {
 	const state = stateOf(name);
 	const project = join(state, "project");
-	const { base } = JSON.parse(readFileSync(join(state, "project.json"), "utf8")) as { base: string };
+	const { base } = readSettings<{ base: string }>(state);
 	console.log(git(project, "status", "--short", "--branch"));
 	const log = git(project, "log", "--oneline", `${base}..HEAD`);
 	console.log(log ? `\ncommits since the clone:\n${log}` : "\nno commits since the clone");
@@ -398,7 +519,7 @@ const quantile = (sorted: number[], q: number) =>
 async function report(name: string): Promise<void> {
 	const state = stateOf(name);
 	const list = events(state);
-	const settings = JSON.parse(readFileSync(join(state, "project.json"), "utf8")) as Settings;
+	const settings = readSettings<Settings>(state);
 	const steps = list.filter((event) => event.kind === "step");
 	// OpenRouter's records of what each answer cost, looked up now for any the host had not.
 	let bills = new Map<string, number>();
@@ -596,6 +717,12 @@ async function main(): Promise<void> {
 			route: { type: "string" },
 			cap: { type: "string" },
 			feature: { type: "string", multiple: true },
+			app: { type: "string", multiple: true },
+			sealed: { type: "boolean" },
+			reach: { type: "string", multiple: true },
+			"auto-turns": { type: "string" },
+			branch: { type: "string" },
+			instructions: { type: "string" },
 			task: { type: "string" },
 			script: { type: "string", multiple: true },
 			wait: { type: "boolean" },
@@ -605,8 +732,11 @@ async function main(): Promise<void> {
 		},
 	});
 	if (verb === "list") {
-		for (const entry of existsSync(SESSIONS) ? readdirSync(SESSIONS) : [])
+		// A session is a folder; what df keeps about it lies beside it, a file.
+		for (const entry of existsSync(SESSIONS) ? readdirSync(SESSIONS) : []) {
+			if (!statSync(join(SESSIONS, entry)).isDirectory()) continue;
 			console.log(`${running(entry) ? "up  " : "down"} ${statusLine(entry, status(join(SESSIONS, entry)))}`);
+		}
 		return;
 	}
 	if (!verb || !name) {
@@ -671,6 +801,7 @@ async function main(): Promise<void> {
 			docker(["stop", containerOf(name)]);
 		}
 		spawnSync("docker", ["rm", "-f", containerOf(name)], { stdio: "ignore" });
+		unseal(containerOf(name));
 		for (const line of readNew(state)) console.log(line);
 		console.log(statusLine(name, status(state)));
 		diff(name, false);

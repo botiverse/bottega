@@ -5,6 +5,9 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **`bottega --help` says the desktop runs from a checkout**, instead of
+  telling an npm install to start it with pnpm.
+
 ## 0.3.0 — 2026-11-28
 
 - **One way of carrying the screen, the measured one.** Every session, the

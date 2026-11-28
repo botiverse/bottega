@@ -10,9 +10,11 @@ name: release
 # release pull request's merge and ci.yml succeeded on it, and never reuses a
 # tag. Auth is npm trusted publishing (OIDC): the publish job asks for an
 # id-token and no npm token exists in this repository. The trusted-publisher
-# entry on npmjs.com names this file, so the publish step stays here. The job
-# that runs project code holds no write token; only the release job, which
-# runs none, pushes the tag.
+# entry on npmjs.com names this file, so the publish step stays here. A
+# version already on npm is not published again and the tag and the release
+# follow: the first, 0.3.0, was published by hand, since npm sets a trusted
+# publisher only on a package that exists. The job that runs project code
+# holds no write token; only the release job, which runs none, pushes the tag.
 on:
   workflow_dispatch:
     inputs:
@@ -104,9 +106,19 @@ jobs:
               process.exit(1);
             }
           '
+      # A lookup that fails for any other reason reads as "not there", and the publish then refuses to
+      # overwrite a version that is.
+      - name: whether npm has this version already
+        id: npm
+        run: |
+          if npm view "@botiverse/bottega@${TAG#v}" version >/dev/null 2>&1; then
+            echo "@botiverse/bottega@${TAG#v} is on npm already: not published again"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
       # Builds the bundle and runs it as a host gets it: dist/ under plain Node.
       - run: pnpm --filter @botiverse/bottega test
-      - run: npm publish --access public
+      - if: steps.npm.outputs.published != 'true'
+        run: npm publish --access public
         working-directory: headless
 
   # Runs no project code. Idempotent, so "Re-run failed jobs" finishes a

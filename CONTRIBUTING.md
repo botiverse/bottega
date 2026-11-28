@@ -55,7 +55,8 @@ release is two steps:
    GitHub release from the changelog section.
 
 No npm token is stored here: the package's trusted-publisher entry on
-npmjs.com names this repository and `release.yml`.
+npmjs.com names this repository and `release.yml`. A version npm has already
+is not published again, and the run only tags it and makes the release.
 
 ## License
 

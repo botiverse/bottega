@@ -264,7 +264,7 @@ async function open(
 ): Promise<Connection> {
 	// The working directory is the one root: a server that asks where it may work is told.
 	const reach = async (through: Transport): Promise<Client> => {
-		const made = new Client({ name: "bottega", version: "0.3.0" }, { capabilities: workdir ? { roots: {} } : {} });
+		const made = new Client({ name: "bottega", version: "0.3.1" }, { capabilities: workdir ? { roots: {} } : {} });
 		if (workdir) {
 			made.setRequestHandler(ListRootsRequestSchema, () => ({
 				roots: [{ uri: pathToFileURL(workdir).href, name: basename(workdir) }],

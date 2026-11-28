@@ -5,8 +5,13 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.1 — 2026-11-28
+
 - **`bottega --help` says the desktop runs from a checkout**, instead of
   telling an npm install to start it with pnpm.
+- **Published from this repository's release workflow**, through npm's trusted
+  publishing, so the package carries provenance that ties it to the commit it
+  was built from.
 
 ## 0.3.0 — 2026-11-28
 

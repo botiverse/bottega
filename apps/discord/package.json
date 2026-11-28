@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-discord",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"private": true,
 	"description": "The discord app: the channels app over the Discord API",
 	"license": "Apache-2.0",

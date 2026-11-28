@@ -1,0 +1,65 @@
+# @botiverse/bottega
+
+bottega without its window: the command line, and one session that another
+program drives. bottega is an agent harness whose context is a screen of app
+windows rather than a transcript; [the repository](https://github.com/botiverse/bottega)
+explains the idea and has the desktop app.
+
+```bash
+npm install @botiverse/bottega
+```
+
+Node 24 or later.
+
+## A session a host drives
+
+`bottega serve` runs one session over JSON lines on stdin and stdout. Each line
+in is a command, `{id, method, …}`, answered once by `{type: "response", id,
+result}` or `{…, error: {code, message}}`:
+
+- `open {cwd, provider?, model?, thinking?, baseUrl?, apps?, instructions?,
+  features?, maxSteps?}` makes a session for that directory; `resume
+  {sessionId, cwd, instructions?, maxSteps?}` takes one up again. Both answer
+  `{sessionId, root, provider, model, thinking, apps}`.
+- `prompt {text, inputId?, origin?}` starts a turn; `steer {…}` puts the same
+  into the turn that is running. An input whose `origin.kind` is not `user` is
+  an event: it wakes the session and leaves one line saying where to look.
+- `cancel` stops the turn; `dispose` ends the session, and under `bottega
+  serve` the process.
+
+Every other line out is something that happened: `ready`, then
+`turn_started`, `said`, `action`, `note`, `step` (what a model call cost),
+`input_dropped` and `turn_ended {outcome}`.
+
+`instructions` is appended to bottega's own prompt. A session whose host names
+no `features` runs on `SERVED_FEATURES`, the set bottega's hosted evaluations
+chose.
+
+## From a program
+
+```ts
+import { CLI, serve } from "@botiverse/bottega";
+
+// In a process of its own:
+spawn(process.execPath, [CLI, "serve"]);
+
+// Or in this one, over any two streams:
+await serve(input, output);
+```
+
+`VERSION` and `PROTOCOL` are what `ready` reports.
+
+## Models and keys
+
+Every provider and model pi offers; `bottega models` lists them, and
+`baseUrl` points one at another endpoint. Keys come from the provider's usual
+environment variable, or from `~/.bottega/.env`; `BOTTEGA_HOME` moves that
+directory.
+
+## Apps
+
+The standard set (chat, notes, tasks, files, terminal, editor, journal,
+board), the Raft, Slack, Discord and browser apps, and the manifests that
+ship: git, GitHub, Gmail, calendar, Jira, Linear and Notion. `bottega app add`
+installs CLI and MCP apps. A module app, written against `@bottega/core`, does
+not load in this package yet: it needs the source tree.

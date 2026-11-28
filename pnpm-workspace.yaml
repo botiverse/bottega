@@ -5,6 +5,7 @@ packages:
   - apps/*
   - bottega
   - hosts/*
+  - headless
   - bench
 
 allowBuilds:

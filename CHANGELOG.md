@@ -5,6 +5,10 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **`@botiverse/bottega`, bottega without its window, as one npm package.**
+  `headless/` bundles the command line and `bottega serve` to JavaScript for
+  Node 24; `import { serve, CLI } from "@botiverse/bottega"` runs a session
+  in-process or names the file to start one with.
 - **pi-ai 1.7, unpatched.** The screen's cache marks are put on the request
   pi-ai built, through its `onPayload` hook (`core/src/marks.ts`), instead of
   by a patch to its converters. Under long cache retention over the OpenAI

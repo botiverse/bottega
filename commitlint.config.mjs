@@ -16,7 +16,7 @@ export default {
 		"scope-enum": [
 			2,
 			"always",
-			["core", "framework", "apps", "bottega", "desktop", "hosts", "pi", "bench", "docs", "ci", "deps"],
+			["core", "framework", "apps", "bottega", "desktop", "headless", "hosts", "pi", "bench", "docs", "ci", "deps"],
 		],
 		// The description is a sentence, and a sentence is allowed its clauses.
 		"header-max-length": [2, "always", 100],

@@ -15,13 +15,14 @@ divided so that it stays that. Why it is designed this way is
 | `apps/*` | The apps that ship, and nothing else. One that is code is a package: `chat`, `files`, `editor`, `terminal`, `notes`, `tasks`, `journal`, `board`, `problem`, `browser`, `slack`, `discord`, `raft`. One that is a manifest is `apps/<name>/agent-app.json` and no other file: git, GitHub, Linear, Notion, Jira, Calendar, Gmail. `@bottega/apps` (`apps/standard`) is the standard set, where the shipped manifests are found, and the tests that need apps to render. |
 | `examples/*` | An app somebody else might have written, outside the workspace on purpose: `handoff`. The installer's tests fetch it into a directory elsewhere and run it. |
 | `bottega/` | The product, and the host with a loop of its own: the step that asks a model, the model wiring and its keys, the desktop that draws two screens, and the command line — what a person runs, and what a bench drives. |
+| `headless/` | `@botiverse/bottega` on npm: the command line and `bottega serve`, bundled to JavaScript from `bottega/` and what it imports, with no desktop and no React, for a program that runs agents. Its build fails if the bundle imports a package it does not depend on, or if its declarations name the source tree. |
 | `hosts/*` | A host that borrows another program's loop. `pi`: the same world inside pi's loop and terminal, as an extension, with the machine's apps and their settings and its sessions under pi's own directory. It is the check that the contract holds for a loop that is not bottega's, and the second host a bench measures. |
 | `bench/` | How hosts are measured: Terminal-Bench through Harbor, an earlier in-process A/B, and hand-written tasks with machine checks. |
 
 ## Dependencies run one way
 
 ```
-bench → bottega  ─┐
+bench → bottega  ─┐      headless → bottega (bundled)
         hosts/pi ─┴→ framework/host → apps → framework/{install, cli, mcp, channels, tracker} → core
         bottega, apps/*/view.tsx → ui
 ```

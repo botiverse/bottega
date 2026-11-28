@@ -136,6 +136,7 @@ window it learned it from.
 | [`framework/`](framework/) | What turns a declaration into an app and a package into an installed one: a CLI or MCP app from a manifest, `install`, and `host` — the home, the settings and the set of apps every host shares. |
 | [`apps/`](apps/) | The apps that ship: files, editor, terminal, chat, notes, tasks, journal, board, Slack as code; git, GitHub, Linear, Notion and more as one `agent-app.json` each. |
 | [`ui/`](ui/) | The components a window is drawn with for a person. |
+| [`headless/`](headless/) | The command line and `bottega serve` as one npm package, `@botiverse/bottega`, for a program that runs agents. |
 | [`hosts/`](hosts/) | The same world under somebody else's loop: [`pi`](hosts/pi/), as an extension. |
 | [`examples/`](examples/) | An app somebody else might have written: [`handoff`](examples/handoff). |
 | [`spec/`](spec/) | The [Agent App specification](spec/agent-app.md): what a package is, what `agent-app.json` holds, how one is published and installed — and [why](spec/rationale.md). |

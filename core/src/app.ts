@@ -30,6 +30,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type Static, type Tool, type TSchema, Type } from "@earendil-works/pi-ai";
 import { notify } from "./inbox.ts";
 import { setMaxContentSource, setMinContentSource, setPinnedSource } from "./layout.ts";
+import { isClosed } from "./operator.ts";
 import { lineCost } from "./render.ts";
 import { configVar, type Store } from "./store.ts";
 import { type Anchor, MIN_WINDOW_BUDGET, type WindowState, Workspace } from "./workspace.ts";
@@ -632,9 +633,11 @@ export function enabledApps(names: string[]): AnyApp[] {
 
 /* ── helpers an app draws on ─────────────────────────────────────────────── */
 
-/** A path as the agent wrote it, resolved against the working directory. */
+/** A path as the agent wrote it, resolved against the working directory. A closed place answers as the system would. */
 export function resolvePath(ctx: Pick<Ctx, "workdir">, path: string): string {
-	return isAbsolute(path) ? path : resolve(ctx.workdir, path);
+	const full = isAbsolute(path) ? path : resolve(ctx.workdir, path);
+	if (isClosed(full)) throw new Error(`permission denied: ${full}`);
+	return full;
 }
 
 /** Shorten an absolute path against the working directory, for a title or a listing. */
@@ -808,6 +811,7 @@ export function shared<T>(path: string, make: () => T): Shared<T> {
 
 export { childEnv, type Exec, ExecError, type ExecOptions, run, setExec } from "./exec.ts";
 export { hasFeature } from "./features.ts";
+export { type Account, accountOf, asAccount, isClosed, runAs, spawnAs } from "./operator.ts";
 export { lineCost, NO_ROOM, sliceUnder, takeWithin } from "./render.ts";
 export { configVar, keyVar, type Store } from "./store.ts";
 export { type Anchor, push, replaceBuffer, type WindowState, type Workspace } from "./workspace.ts";

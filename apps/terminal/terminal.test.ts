@@ -9,15 +9,15 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { applyAction, openWindow } from "@bottega/core/actions.ts";
-import { type JsonObject, registerApps } from "@bottega/core/app.ts";
+import { accountOf, type JsonObject, registerApps } from "@bottega/core/app.ts";
 import { envStore } from "@bottega/core/store.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
-import { terminal } from "./index.ts";
+import { childEnv, terminal } from "./index.ts";
 
 registerApps(terminal);
 
@@ -178,5 +178,49 @@ describe("sh", () => {
 		// A separate command, so it is not.
 		await sh(ws, "basename $PWD", 10);
 		assert.doesNotMatch(lastTerminal(ws)?.lines.join("\n") ?? "", /^sub$/m, "a `cd` carried past its own command");
+	});
+});
+
+describe("commands as another account", () => {
+	const root = mkdtempSync(join(tmpdir(), "viewport-sh-"));
+	roots.push(root);
+	const passwd = join(root, "passwd");
+	writeFileSync(passwd, "root:x:0:0:root:/root:/bin/bash\nwork:x:1000:1000::/home/work:/bin/bash\n");
+
+	test("the account is read from the machine's own list, and one that is not there is an error", () => {
+		assert.deepEqual(accountOf("work", passwd), { name: "work", uid: 1000, gid: 1000, home: "/home/work" });
+		assert.equal(accountOf(undefined, passwd), undefined);
+		assert.throws(() => accountOf("nobody-here", passwd), /no such account/);
+	});
+
+	test("its commands get its home and name, and nothing of the harness's own", () => {
+		const before = process.env.BOTTEGA_CLOSED;
+		process.env.BOTTEGA_CLOSED = "/var/lib/bottega";
+		try {
+			const env = childEnv(accountOf("work", passwd), {
+				PATH: "/usr/bin",
+				HOME: "/root",
+				OPENROUTER_API_KEY: "k",
+				BOTTEGA_HOME: "/var/lib/bottega/state/home",
+				BOTTEGA_RUN_AS: "work",
+				COREPACK_HOME: "/var/lib/bottega/state/corepack",
+				HTTP_PROXY: "http://gate:8888",
+			});
+			assert.deepEqual(env, {
+				PATH: "/usr/bin",
+				HOME: "/home/work",
+				USER: "work",
+				LOGNAME: "work",
+				HTTP_PROXY: "http://gate:8888",
+			});
+		} finally {
+			if (before === undefined) delete process.env.BOTTEGA_CLOSED;
+			else process.env.BOTTEGA_CLOSED = before;
+		}
+	});
+
+	test("with no account named, a command keeps the harness's environment but for the keys", () => {
+		const env = childEnv(undefined, { HOME: "/root", OPENROUTER_API_KEY: "k", BOTTEGA_HOME: "/h" });
+		assert.deepEqual(env, { HOME: "/root", BOTTEGA_HOME: "/h" });
 	});
 });

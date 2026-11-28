@@ -26,14 +26,28 @@
  */
 
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync, statSync } from "node:fs";
+import {
+	chownSync,
+	closeSync,
+	existsSync,
+	fstatSync,
+	mkdtempSync,
+	openSync,
+	readSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	type Account,
 	type AppDef,
+	asAccount,
 	empty,
 	NO_ROOM,
 	push,
+	runAs,
+	spawnAs,
 	stateNumber,
 	stateString,
 	Type,
@@ -100,11 +114,14 @@ const TITLE_WIDTH = 60;
  */
 const SECRET = /^BOTTEGA_KEY_|_API_KEY$/;
 
-/** The environment a command gets: this process's, without the keys. */
-function childEnv(): NodeJS.ProcessEnv {
+/**
+ * The environment a command gets: this process's, without the keys. Where the operator named an account for the
+ * agent's commands, the command runs as it and gets its environment (`asAccount`).
+ */
+export function childEnv(account?: Account, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {};
-	for (const [name, value] of Object.entries(process.env)) if (!SECRET.test(name)) env[name] = value;
-	return env;
+	for (const [name, value] of Object.entries(from)) if (!SECRET.test(name)) env[name] = value;
+	return asAccount(env, account);
 }
 
 /** What a command's window keeps. `command` and `code` are absent until one has run. */
@@ -115,7 +132,7 @@ type State = {
 };
 
 function tilde(path: string): string {
-	const home = process.env.HOME;
+	const home = runAs()?.home ?? process.env.HOME;
 	return home && path.startsWith(home) ? `~${path.slice(home.length)}` : path;
 }
 
@@ -132,15 +149,24 @@ function runBash(
 		// its whole timeout and then killed the server it had been asked to start.
 		// With a file the call ends when bash does, and whatever was started keeps
 		// writing somewhere the agent can read.
+		const account = runAs();
 		const dir = mkdtempSync(join(tmpdir(), "bottega-sh-"));
 		const log = join(dir, "output");
 		const fd = openSync(log, "w");
+		// What a lingering command goes on printing is the agent's to read: the file is its account's.
+		if (account) for (const path of [dir, log]) chownSync(path, account.uid, account.gid);
 		// Its own process group, so a command that has to be killed is killed along
 		// with what it started. stdin is /dev/null: nobody answers a prompt here, and
 		// a command that asks one should hear end-of-file rather than wait to be killed.
 		let child: ReturnType<typeof spawn>;
 		try {
-			child = spawn("bash", ["-c", script], { cwd, detached: true, env: childEnv(), stdio: ["ignore", fd, fd] });
+			child = spawn("bash", ["-c", script], {
+				cwd,
+				detached: true,
+				env: childEnv(account),
+				stdio: ["ignore", fd, fd],
+				...spawnAs(account),
+			});
 		} finally {
 			closeSync(fd);
 		}

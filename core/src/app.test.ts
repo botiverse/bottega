@@ -1,7 +1,7 @@
 /** Core with no apps in it, and with one it has never heard of. */
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -10,11 +10,13 @@ import {
 	type AppDef,
 	ctxOf,
 	getApp,
+	isClosed,
 	type JsonObject,
 	knownApps,
 	missingConfig,
 	registerApps,
 	resolveConfig,
+	resolvePath,
 	StringEnum,
 	shared,
 	Type,
@@ -475,5 +477,44 @@ describe("what an app keeps", () => {
 		);
 		writeFileSync(path, "{ half");
 		assert.deepEqual(one.read(), { items: [] });
+	});
+});
+
+describe("places the operator closed", () => {
+	const before = process.env.BOTTEGA_CLOSED;
+	// The system's own temporary folder is a link on some machines: the place is named as it really is.
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "closed-")));
+	roots.push(root);
+	const state = join(root, "state");
+	const project = join(root, "project");
+	mkdirSync(join(state, "home"), { recursive: true });
+	mkdirSync(project);
+	writeFileSync(join(state, "home", "frames.jsonl"), "{}\n");
+	symlinkSync(state, join(project, "shortcut"));
+	after(() => {
+		if (before === undefined) delete process.env.BOTTEGA_CLOSED;
+		else process.env.BOTTEGA_CLOSED = before;
+	});
+
+	test("with none named, every path resolves as it always did", () => {
+		delete process.env.BOTTEGA_CLOSED;
+		assert.equal(isClosed(join(state, "home")), false);
+		assert.equal(resolvePath({ workdir: project }, "../state/home/frames.jsonl"), join(state, "home", "frames.jsonl"));
+	});
+
+	test("a closed place does not open: by its own path, from below, or through a link", () => {
+		process.env.BOTTEGA_CLOSED = `${state}:/proc`;
+		for (const path of [state, join(state, "home", "frames.jsonl"), "../state/home", "shortcut/home/frames.jsonl"])
+			assert.throws(() => resolvePath({ workdir: project }, path), /permission denied/, path);
+		// A file that is not there yet is closed with the place it would be in.
+		assert.throws(() => resolvePath({ workdir: project }, join(state, "new", "file.txt")), /permission denied/);
+		assert.throws(() => resolvePath({ workdir: project }, "/proc/1/environ"), /permission denied/);
+	});
+
+	test("what lies beside a closed place stays open, a name that only begins like it too", () => {
+		process.env.BOTTEGA_CLOSED = state;
+		assert.equal(resolvePath({ workdir: project }, "notes.md"), join(project, "notes.md"));
+		assert.equal(isClosed(`${state}-backup`), false);
+		assert.equal(isClosed(root), false);
 	});
 });

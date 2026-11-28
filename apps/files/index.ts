@@ -19,6 +19,7 @@ import {
 	appState,
 	empty,
 	human,
+	isClosed,
 	relativeTo,
 	replaceBuffer,
 	resolvePath,
@@ -144,7 +145,8 @@ function walkFiles(path: string, onFile: (p: string) => boolean): string {
 		}
 		if (stat.isSymbolicLink()) return true;
 		if (stat.isDirectory()) {
-			if (SKIP.has(basename(p)) || NEVER_WALK.has(p)) return true;
+			// A place the operator closed is not searched, whatever the search started above.
+			if (SKIP.has(basename(p)) || NEVER_WALK.has(p) || isClosed(p)) return true;
 			let names: string[];
 			try {
 				names = readdirSync(p).sort();
@@ -325,7 +327,7 @@ export function globFiles(win: WindowState<State>, glob: string, path: string, r
 type Act = ActCtx<Record<string, unknown>, State>;
 
 /** Where a verb looks: the path it was given, or the working directory. */
-const whereOf = (ctx: Act, path: string | undefined) => (path ? resolvePath(ctx, path) : ctx.workdir);
+const whereOf = (ctx: { workdir: string }, path: string | undefined) => (path ? resolvePath(ctx, path) : ctx.workdir);
 
 // One window per question. The query itself is the identity — not the path,
 // and not the app — because two greps over the same directory are two
@@ -424,7 +426,7 @@ plus a read takes two. \`close\` a result when you are done with it.`,
 	verbs,
 
 	open(arg, win, ctx) {
-		showDir(win, arg?.trim() || ctx.workdir, ctx.workdir);
+		showDir(win, whereOf(ctx, arg?.trim() || undefined), ctx.workdir);
 	},
 
 	// No chrome: it printed the directory a second time under a title bar that

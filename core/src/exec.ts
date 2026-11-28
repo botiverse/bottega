@@ -10,6 +10,7 @@
  */
 
 import { spawn } from "node:child_process";
+import { asAccount, runAs, spawnAs } from "./operator.ts";
 
 export class ExecError extends Error {}
 
@@ -50,13 +51,16 @@ const GIT_LOCATING = new Set([
 	"GIT_PREFIX",
 ]);
 
-/** This process's environment, without the keys, and without anything that points git somewhere else. */
+/**
+ * This process's environment, without the keys, and without anything that points git somewhere else; as the
+ * account the operator named for the agent's commands, when one is (`operator.ts`).
+ */
 export function childEnv(): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {};
 	for (const [name, value] of Object.entries(process.env)) {
 		if (!SECRET.test(name) && !GIT_LOCATING.has(name)) env[name] = value;
 	}
-	return env;
+	return asAccount(env, runAs());
 }
 
 /** The first few places a program is looked for, so a missing one says where it is not. */
@@ -90,6 +94,7 @@ function spawnExec(argv: string[], { seconds, input, cwd, env, ok }: Required<Ex
 			cwd,
 			env: { ...childEnv(), ...env },
 			stdio: ["pipe", "pipe", "pipe"],
+			...spawnAs(runAs()),
 		});
 		// A program that exits without reading its input — `git` outside a
 		// repository — closes the pipe under the write, and an EPIPE nobody

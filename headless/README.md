@@ -1,11 +1,11 @@
 # @botiverse/bottega
 
 The bottega agent without its desktop: the command line, and one session
-that another program drives. bottega keeps an agent's work in apps — files,
-a terminal, chat, notes, a plan — and rebuilds what the model sees from them
-instead of summarizing a growing conversation, so it can run for as long as
-the work takes. [The repository](https://github.com/botiverse/bottega)
-explains how, and has the desktop app.
+that another program drives. bottega keeps an agent's state in apps — files,
+a terminal, chat, notes, a plan — not in its context: the context is a screen
+of their windows, rebuilt from them whenever that is best, so it never needs
+compressing. [The repository](https://github.com/botiverse/bottega) explains
+how, and has the desktop app.
 
 ```bash
 npm install -g @botiverse/bottega   # the bottega command

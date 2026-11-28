@@ -819,7 +819,7 @@ const GROUPS: [string, string[]][] = [
 ];
 
 function help(): void {
-	console.log("bottega — an AI agent that keeps its work in apps\n");
+	console.log("bottega — an AI agent whose state lives in apps, not in its context\n");
 	console.log("  pnpm --filter bottega start   the desktop: talk to an agent about a project");
 	console.log("  bottega <command>             the command line: one task at a time, and a look inside any session");
 	const width = Math.max(...Object.keys(COMMANDS).map((name) => name.length));

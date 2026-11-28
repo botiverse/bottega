@@ -1,7 +1,8 @@
 # Bottega
 
-**An AI agent that keeps its work in apps, so it can run for as long as the
-work takes without losing track or stopping to summarize.**
+**An AI agent whose state lives in apps, not in its context.** What the model
+sees is a screen of those apps' windows, which can be drawn again from them
+at any moment, so the context never has to be compressed.
 
 [![ci](https://github.com/botiverse/bottega/actions/workflows/ci.yml/badge.svg)](https://github.com/botiverse/bottega/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@botiverse/bottega.svg)](https://www.npmjs.com/package/@botiverse/bottega)
@@ -21,26 +22,31 @@ each app, with what each costs.
 
 ## Why it is different
 
-A model sees only what is sent to it on each call. Most agents send one
-conversation that grows with every step, and when it no longer fits they
-stop and ask the model to summarize it: a long call, after which whatever the
-summary left out is gone. An agent that runs for days does this again and
-again.
+A model sees only what is sent to it on each call: its context. Most agents
+make that context the agent's memory. Everything the agent did and saw piles
+up in one conversation, and when it no longer fits, a model compresses it: a
+long call, after which whatever the summary left out is gone. An agent that
+runs for days does this again and again.
 
-bottega keeps what the agent is working on in its apps — a file as it is
-now, a command's output, the chat, its notes — and keeps only a short record
-of what was done and said. When that record grows long, or would cost more
-to keep than to replace, it is swapped for a fresh view of the apps, drawn
-from their state in milliseconds. No model call is spent on it and nothing is
-paraphrased away. So:
+bottega keeps none of the agent's state in the context. State lives in apps:
+a file as it is now, a command's output, the chat, the agent's notes and
+plan. The context is a screen, each app's window drawn from that state, the
+way a desktop draws its windows. Since the screen can be drawn again from the
+apps at any moment, nothing ever needs compressing; bottega only chooses when
+to rebuild it, and the choice can follow different rules at different times.
+
+Today, between rebuilds, each step adds only the windows that changed and a
+one-line note of what was done, so the provider's cache reads the rest. The
+screen is rebuilt when that is cheaper than carrying on, when the context is
+nearly full, or when the provider's cache has gone cold anyway. Rebuilding
+takes milliseconds and no model call. So:
 
 - **It keeps the thread.** Its notes, plan and journal, and what you asked
-  it, are in every view, and it cannot close them.
+  it, are on every screen, and it cannot close them.
 - **It does not stall.** Over a week of team work on a small open model,
   pi spent 569 minutes summarizing; bottega spent none.
 - **It costs what it should.** No request passes the context you give it,
-  counted the way the provider bills, and requests are laid out so the
-  provider's cache reads all but what is new.
+  counted the way the provider bills.
 - **It speaks on purpose.** It talks by posting into a chat window; text it
   writes anywhere else goes nowhere, so it can also choose to say nothing.
 
@@ -122,13 +128,14 @@ GitHub, Linear, Notion and more).
               read / write / edit / sh / chat_post / tasks_add  ──────────┘
 ```
 
-A session keeps a record: the person's messages, the model's answers with
-their reasoning, and a one-line receipt for each call. The first request
-carries the screen, every window painted into one block of text against a
-token budget. Each step after adds only the windows that changed, behind
-everything sent before. The record gives way to the screen drawn whole when
-that is cheaper at the model's cache prices, when the request would pass 90%
-of the context, or when the provider's cache has gone cold anyway.
+Between rebuilds a session keeps a record: the person's messages, the
+model's answers with their reasoning, and a one-line receipt for each call.
+The first request carries the screen, every window painted into one block of
+text against a token budget; each step after appends the windows that
+changed, behind everything sent before. The screen is rebuilt and the record
+dropped when that costs less at the model's cache prices than carrying on,
+when the request would pass 90% of the context, or when the cache has
+expired.
 
 Under pressure a window shows less of itself, then stands down to one line
 naming what is behind it; the state stays in the app. The agent cannot close

@@ -10,7 +10,7 @@
 import { newSession, personActs } from "@bottega/core/actions.ts";
 import { type AppEvent, ctxOf, getApp, type Turn } from "@bottega/core/app.ts";
 import { hasFeature } from "@bottega/core/features.ts";
-import { type Arrival, listen, notify, waking } from "@bottega/core/inbox.ts";
+import { type Arrival, listen, noticed, notify, waking } from "@bottega/core/inbox.ts";
 import { TurnProgress } from "@bottega/core/progress.ts";
 import { renderWorkspace } from "@bottega/core/render.ts";
 import { conversationApp, isSpeaking, personSays, transcript } from "@bottega/core/roles.ts";
@@ -242,6 +242,11 @@ export class Session {
 	 */
 	notify(app: string, event: AppEvent): void {
 		notify(this.ws.root, app, event);
+	}
+
+	/** The words a host handed over with `app`'s event, for the app to keep what they name (`AppDef.noticed`). */
+	noticed(app: string, line: string): void {
+		noticed(this.ws, app, line);
 	}
 
 	/** The inbox rang. Whether it is worth a turn is the loop's to decide; a turn under way sees it at its next step. */

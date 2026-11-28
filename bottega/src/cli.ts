@@ -55,6 +55,7 @@ import { allModels, FAUX_PROVIDER, ModelError } from "./models.ts";
 import { routeThroughEnvProxy } from "./proxy.ts";
 import { replayTrace } from "./replay.ts";
 import { THINKING_LEVELS } from "./runtime.ts";
+import { bottegaVersion, serve } from "./serve.ts";
 import { readSettings } from "./settings.ts";
 import { renderTraceHtml } from "./trace.ts";
 
@@ -628,6 +629,16 @@ const COMMANDS: Record<string, Command> = {
 		},
 	},
 
+	serve: {
+		summary: "be driven by a host: one session, JSON lines on stdin and stdout",
+		usage: "bottega serve   (the lines are described at the top of bottega/src/serve.ts)",
+		async run() {
+			// Standard output is the host's from here on: nothing else may print there.
+			console.log = (...args: unknown[]) => console.error(...args);
+			await serve(process.stdin, process.stdout);
+		},
+	},
+
 	script: {
 		summary: "queue one scripted turn for the offline `faux` provider",
 		usage: "bottega script <workspace> '<think:/text:/action: lines>'",
@@ -797,7 +808,7 @@ const GROUPS: [string, string[]][] = [
 	["running it in batch", ["solve"]],
 	["looking inside", ["render", "windows", "budget", "wm", "set", "script"]],
 	["what a run left behind", ["trace", "replay"]],
-	["from outside", ["notify", "doorbell"]],
+	["from outside", ["notify", "doorbell", "serve"]],
 	["apps on this machine", ["app"]],
 ];
 
@@ -823,6 +834,10 @@ async function main(): Promise<void> {
 	const name = argv[0];
 	if (name === "--help" || name === "-h" || name === "help") {
 		help();
+		return;
+	}
+	if (name === "--version") {
+		console.log(bottegaVersion());
 		return;
 	}
 	// Bare `bottega` used to open a terminal conversation. The person's front end is

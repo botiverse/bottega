@@ -145,7 +145,10 @@ the person's acts are written by `personActs`. A push from outside has no
 command to run here, only an address to deliver to: `bottega doorbell` opens
 one for a session on a local port, and a request there becomes one event. It
 is the wake endpoint Raft's bridge calls for an external agent
-(`bottega/src/doorbell.ts`). Core settles the inbox at the
+(`bottega/src/doorbell.ts`). A program that runs the session itself holds
+it through `bottega serve`, JSON lines on stdin and stdout
+(`bottega/src/serve.ts`): what it sends as a person's is a line of the
+conversation, and what it sends as its own report is an event here. Core settles the inbox at the
 top of `beginStep` — each window an event names is drawn again by its app's
 `redraw`, which must not wait — and the turn window points at every event
 that asked to be said.

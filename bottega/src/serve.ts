@@ -1,0 +1,424 @@
+/** bottega as a process a host drives: one session, JSON lines on stdin and stdout.
+ *
+ *     bottega serve
+ *
+ * The loop is the desktop's own (`session.ts`); the host stands where the
+ * window stood. It is what a program that runs agents for other programs
+ * needs of one: open a session or take one up again, hand it input, stop it,
+ * and read what it did as it does it. OAR's bottega runtime is the first
+ * such host.
+ *
+ * A line in is a command, `{id, method, …}`; it is answered once, by
+ * `{type: "response", id, result}` or `{…, error: {code, message}}`:
+ *
+ * - `open {cwd, provider?, model?, thinking?, baseUrl?, apps?, context?,
+ *   instructions?, features?, maxSteps?}` makes a session for that directory,
+ *   on `SERVED_FEATURES` when `features` is not given;
+ *   `resume {sessionId, cwd, instructions?, maxSteps?}` takes one up. Both
+ *   answer `{sessionId, root, provider, model, thinking, apps}`.
+ * - `prompt {text, inputId?, origin?}` starts a turn; `busy` while one runs.
+ *   `steer {…}` puts the same into a running turn, which sees it at its next
+ *   step; `no_active_turn` when none runs.
+ * - `cancel` stops the turn; `dispose` ends the session and the process.
+ *
+ * Whose words an input is decides how it arrives, by `origin.kind`. A
+ * person's (`user`, or no origin) is a line in the conversation. Anything
+ * else is the host reporting an event, and an event here is a knock
+ * (`core/src/inbox.ts`): it wakes the session and leaves one line saying
+ * where to look, and what there is to read stays in the app that holds it.
+ * A knock starts a turn unless the person stopped the session; one that
+ * does not is given back as `input_dropped`. How often the world may wake
+ * it is the host's rule, not the session's: there is no bound on turns the
+ * world starts in a row here.
+ *
+ * Every other line out is something that happened: `ready` once at the
+ * start, then `turn_started`, `said` (a line of the conversation, the
+ * person's or the agent's), `action` (one thing the agent did), `note` (the
+ * harness's own aside), `step` (what a model call cost), `input_dropped`
+ * and `turn_ended {outcome: completed | aborted | failed | capped}`.
+ */
+
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
+import type { Turn } from "@bottega/core/app.ts";
+import type { Feature } from "@bottega/core/features.ts";
+import { Workspace, WorkspaceError } from "@bottega/core/workspace.ts";
+import { bottegaStore } from "@bottega/host/store.ts";
+import { ConfigError, createWorkspace, newWorkspaceConfig } from "./config.ts";
+import { ModelError } from "./models.ts";
+import { runtimeOf, THINKING_LEVELS, type Thinking } from "./runtime.ts";
+import { type Entry, type Presenter, Session } from "./session.ts";
+import { readSettings } from "./settings.ts";
+
+export const SERVE_PROTOCOL = 1;
+
+/** How long a knock is given to start its turn before it is given back, past the session's own gathering. */
+const KNOCK_GRACE_MS = 1000;
+/** A host has gathered its burst already: a knock is not held for a second one. */
+const GATHER_MS = 0;
+/**
+ * What a session a host opens without naming features runs on: the five switches the IM yardstick picked
+ * together (the record kept across turns, the screen as its compaction, handles that stay put, stale windows
+ * standing down, the history giving way where that is cheapest). Served on Raft through OAR with qwen3.8-27b,
+ * they scored 7.8 of 13 on reading the room over two stages, six runs each, against 7.8 for pi, 7.3 for
+ * Claude Code and 7.1 with none of them, and varied least. A host that names a list, an empty one included,
+ * gets exactly that list; the desktop and `solve` keep their own default.
+ */
+export const SERVED_FEATURES = [
+	"snapshot-increment",
+	"screen-compaction",
+	"stable-handles",
+	"stand-down-stale",
+	"compact-on-cost",
+] as const satisfies readonly Feature[];
+
+type Json = Record<string, unknown>;
+
+class Refusal extends Error {
+	readonly code: string;
+	constructor(code: string, message: string) {
+		super(message);
+		this.code = code;
+	}
+}
+
+interface Origin {
+	kind?: string;
+	source?: string;
+}
+
+const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
+const list = (value: unknown): string[] | undefined =>
+	Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
+
+export function bottegaVersion(): string {
+	const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+		version?: string;
+	};
+	return manifest.version ?? "0.0.0";
+}
+
+/** One session and what the host has been told of it so far. */
+class Hosted {
+	readonly session: Session;
+	readonly done: Promise<void>;
+	private readonly send: (message: Json) => void;
+	private working = false;
+	private cancelled = false;
+	private failure: string | undefined;
+	private capped: string | undefined;
+	/** The last reason the session gave for not letting the world start a turn. */
+	private kept: string | undefined;
+	/** Lines given as the person's, not yet in the conversation, oldest first. */
+	private readonly lines: (string | undefined)[] = [];
+	/** Knocks not yet on a screen a step was taken from. */
+	private readonly knocks: { inputId: string | undefined; timer: NodeJS.Timeout | undefined }[] = [];
+	/** Inputs the turn under way, or the next one, has taken in. */
+	private covered: string[] = [];
+	private framesAt = 0;
+
+	constructor(ws: Workspace, maxSteps: number, send: (message: Json) => void) {
+		this.send = send;
+		this.framesAt = existsSync(ws.framesPath) ? statSync(ws.framesPath).size : 0;
+		// Who wakes a served session is the host's to decide. The bound on turns the world starts in a row is for a
+		// session nobody else watches over (the desktop, the CLI); a host has its own rule for when to deliver, the
+		// same for every runtime it carries, and Raft's daemon says "notification" of a person's message too.
+		this.session = new Session(ws, this.view(), { maxSteps, gatherMs: GATHER_MS, autoTurns: Number.POSITIVE_INFINITY });
+		this.done = this.session.run();
+	}
+
+	get busy(): boolean {
+		return this.working || this.session.busy || this.lines.length > 0 || this.knocks.length > 0;
+	}
+
+	/** A person's line: into the conversation, and a turn if none is running. */
+	say(line: string, inputId: string | undefined): void {
+		this.lines.push(inputId);
+		// A host's text is text: one that opens with a slash is not the front end's verb.
+		this.session.submit(line.startsWith("/") ? ` ${line}` : line);
+	}
+
+	/** The host reporting an event: a knock, signed by where it came from. */
+	knock(line: string, inputId: string | undefined, origin: Origin): void {
+		const source = origin.source ?? "host";
+		const entry: (typeof this.knocks)[number] = { inputId, timer: undefined };
+		this.knocks.push(entry);
+		// A turn under way sees it at its next step. An idle session starts one,
+		// unless its own rules keep the world waiting: then nothing would ever
+		// say so, and the host is told instead.
+		if (!this.working) {
+			entry.timer = setTimeout(() => {
+				const at = this.knocks.indexOf(entry);
+				if (at < 0 || this.working) return;
+				this.knocks.splice(at, 1);
+				this.send({
+					type: "input_dropped",
+					...(inputId ? { inputId } : {}),
+					reason: this.kept ?? "the session started no turn for this event",
+				});
+			}, GATHER_MS + KNOCK_GRACE_MS);
+		}
+		// The knock's words are the host's whole account of what arrived: an app of the session that lists what
+		// waits keeps what they name before the event is told, since the turn window shows its rows in the
+		// knock's place, and its source may not count the thing yet at the instant it wakes the agent for it.
+		this.session.noticed(source, line);
+		this.session.notify(source, { subject: source, line, urgency: "wake" });
+	}
+
+	cancel(): boolean {
+		if (!this.session.interrupt()) return false;
+		this.cancelled = true;
+		return true;
+	}
+
+	/** What the model calls made since the last look cost, one line a step. */
+	private steps(): void {
+		const path = this.session.ws.framesPath;
+		if (!existsSync(path)) return;
+		const size = statSync(path).size;
+		if (size <= this.framesAt) return;
+		const fd = openSync(path, "r");
+		const buffer = Buffer.alloc(size - this.framesAt);
+		readSync(fd, buffer, 0, buffer.length, this.framesAt);
+		closeSync(fd);
+		const end = buffer.lastIndexOf(10);
+		if (end < 0) return;
+		this.framesAt += end + 1;
+		for (const line of buffer.subarray(0, end).toString("utf8").split("\n")) {
+			if (!line.trim()) continue;
+			const frame = JSON.parse(line) as Json;
+			const config = this.session.ws.data.config;
+			this.send({
+				type: "step",
+				step: frame.step,
+				provider: config.provider,
+				model: config.model,
+				usage: frame.usage ?? null,
+				promptTokens: frame.promptTokens ?? null,
+				contextBudget: config.contextBudget ?? null,
+				...(frame.responseId ? { responseId: frame.responseId } : {}),
+			});
+		}
+		// A step was taken from a screen that showed every knock so far.
+		this.taken();
+	}
+
+	private taken(): void {
+		for (const knock of this.knocks.splice(0)) {
+			clearTimeout(knock.timer);
+			if (knock.inputId) this.covered.push(knock.inputId);
+		}
+	}
+
+	private view(): Presenter {
+		return {
+			turn: (turn: Turn) => {
+				const inputId = turn.who === "user" ? this.lines.shift() : undefined;
+				if (inputId) this.covered.push(inputId);
+				this.send({
+					type: "said",
+					id: turn.id,
+					step: turn.step,
+					who: turn.who,
+					text: turn.text,
+					...(inputId ? { inputId } : {}),
+				});
+			},
+			action: (entry: Entry) => {
+				this.send({ type: "action", ...entry });
+			},
+			note: (note: string) => {
+				this.send({ type: "note", text: note });
+				if (/^\(the agent hit an error: /.test(note)) this.failure = note.slice(1, -1);
+				else if (/^\(stopped at \d+ steps/.test(note)) this.capped = note.slice(1, -1);
+				else if (/ — not waking the agent: /.test(note)) this.kept = note.slice(1, -1);
+			},
+			show: () => {},
+			reset: (ws: Workspace) => {
+				this.framesAt = existsSync(ws.framesPath) ? statSync(ws.framesPath).size : 0;
+			},
+			busy: (what) => {
+				this.steps();
+				if (what && !this.working) {
+					this.working = true;
+					this.cancelled = false;
+					this.failure = undefined;
+					this.capped = undefined;
+					this.kept = undefined;
+					// The turn's first screen shows every knock that rang before it.
+					this.taken();
+					this.send({
+						type: "turn_started",
+						step: this.session.ws.data.step,
+						...(this.covered[0] ? { inputId: this.covered[0] } : {}),
+					});
+				} else if (!what && this.working) {
+					this.working = false;
+					const outcome = this.cancelled ? "aborted" : this.failure ? "failed" : this.capped ? "capped" : "completed";
+					const reason = this.cancelled ? undefined : (this.failure ?? this.capped);
+					const inputIds = this.covered;
+					this.covered = [];
+					this.send({
+						type: "turn_ended",
+						step: this.session.ws.data.step,
+						outcome,
+						...(reason ? { reason } : {}),
+						inputIds,
+					});
+				}
+			},
+		};
+	}
+}
+
+async function make(fields: Json): Promise<Workspace> {
+	const cwd = text(fields.cwd);
+	if (!cwd) throw new Refusal("invalid_request", "open needs the directory the session is for, as cwd");
+	const thinking = text(fields.thinking);
+	if (thinking !== undefined && !(THINKING_LEVELS as readonly string[]).includes(thinking)) {
+		throw new Refusal(
+			"unsupported_thinking",
+			`no thinking level '${thinking}' — the levels are ${THINKING_LEVELS.join(", ")}`,
+		);
+	}
+	const context = fields.context === undefined ? undefined : Number(fields.context);
+	if (context !== undefined && !(context > 0)) throw new Refusal("invalid_request", "context is a number of tokens");
+	const config = newWorkspaceConfig(
+		{
+			provider: text(fields.provider),
+			model: text(fields.model),
+			baseUrl: text(fields.baseUrl),
+			thinking: thinking as Thinking | undefined,
+			workdir: cwd,
+			apps: list(fields.apps),
+			contextBudget: context,
+			instructions: text(fields.instructions),
+			features: list(fields.features) ?? [...SERVED_FEATURES],
+		},
+		readSettings(),
+		// The desktop's new chat: a 64k working desk, reasoning on.
+		{ contextBudget: 64_000, thinking: "medium" },
+	);
+	return createWorkspace(Workspace.newSessionId(), config);
+}
+
+function take(fields: Json): Workspace {
+	const sessionId = text(fields.sessionId);
+	const cwd = text(fields.cwd);
+	if (!sessionId || !cwd) throw new Refusal("invalid_request", "resume needs sessionId and cwd");
+	let ws: Workspace;
+	try {
+		ws = Workspace.open(bottegaStore(), sessionId, cwd);
+	} catch (error) {
+		if (error instanceof WorkspaceError) throw new Refusal("session_not_found", error.message);
+		throw error;
+	}
+	// The host's standing text is the host's to change between two lives of a session.
+	const instructions = text(fields.instructions);
+	if (instructions !== undefined && instructions !== ws.data.config.instructions) {
+		ws.data.config.instructions = instructions;
+		ws.save();
+	}
+	return ws;
+}
+
+/** Serve one session over a pair of streams until it is disposed or the input ends. */
+export async function serve(input: Readable, output: Writable): Promise<void> {
+	const send = (message: Json): void => {
+		output.write(`${JSON.stringify(message)}\n`);
+	};
+	let hosted: Hosted | undefined;
+	let disposed = false;
+
+	const opened = (ws: Workspace, fields: Json): Json => {
+		const maxSteps = fields.maxSteps === undefined ? 30 : Number(fields.maxSteps);
+		if (!(maxSteps > 0)) throw new Refusal("invalid_request", "maxSteps is a number of steps");
+		hosted = new Hosted(ws, maxSteps, send);
+		const config = ws.data.config;
+		return {
+			sessionId: ws.name,
+			root: ws.root,
+			provider: config.provider,
+			model: config.model,
+			thinking: runtimeOf(config).thinking ?? "off",
+			apps: config.apps,
+		};
+	};
+	const session = (): Hosted => {
+		if (!hosted) throw new Refusal("not_open", "no session is open — open or resume one first");
+		return hosted;
+	};
+	const given = (fields: Json, running: boolean): Json => {
+		const at = session();
+		const line = typeof fields.text === "string" ? fields.text : "";
+		if (!line) throw new Refusal("invalid_request", "an input needs its text");
+		if (running && !at.busy) throw new Refusal("no_active_turn", "no active turn");
+		if (!running && at.busy) throw new Refusal("busy", "busy");
+		const origin = (fields.origin ?? {}) as Origin;
+		const inputId = text(fields.inputId);
+		const knock = origin.kind !== undefined && origin.kind !== "user";
+		if (knock) at.knock(line, inputId, origin);
+		else at.say(line, inputId);
+		return { as: knock ? "event" : "line" };
+	};
+
+	const handle = async (fields: Json): Promise<Json> => {
+		switch (fields.method) {
+			case "open":
+				if (hosted) throw new Refusal("already_open", "this process already has its session");
+				return opened(await make(fields), fields);
+			case "resume":
+				if (hosted) throw new Refusal("already_open", "this process already has its session");
+				return opened(take(fields), fields);
+			case "prompt":
+				return given(fields, false);
+			case "steer":
+				return given(fields, true);
+			case "cancel":
+				if (!session().cancel()) throw new Refusal("no_active_turn", "no active turn");
+				return {};
+			case "dispose":
+				disposed = true;
+				hosted?.session.leave();
+				await hosted?.done;
+				return {};
+			default:
+				throw new Refusal("unknown_method", `no method '${String(fields.method)}'`);
+		}
+	};
+
+	send({ type: "ready", protocol: SERVE_PROTOCOL, version: bottegaVersion() });
+	for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY })) {
+		if (!line.trim()) continue;
+		let fields: Json;
+		try {
+			fields = JSON.parse(line) as Json;
+		} catch {
+			send({ type: "error", message: "a line that is not JSON was dropped" });
+			continue;
+		}
+		const id = fields.id;
+		try {
+			send({ type: "response", id, result: await handle(fields) });
+		} catch (error) {
+			const code =
+				error instanceof Refusal
+					? error.code
+					: error instanceof ConfigError || error instanceof ModelError
+						? "invalid_request"
+						: "error";
+			send({
+				type: "response",
+				id,
+				error: { code, message: error instanceof Error ? error.message : String(error) },
+			});
+		}
+		if (disposed) break;
+	}
+	// The host went away without saying so: the session ends with it.
+	if (!disposed) {
+		hosted?.session.leave();
+		await hosted?.done;
+	}
+}

@@ -1,0 +1,145 @@
+name: release
+
+# Publishes @botiverse/bottega to npm, then tags the commit and makes the
+# GitHub release. Dispatched by hand from main once the `chore: release
+# vX.Y.Z` pull request (from `node scripts/release.mts X.Y.Z`) has merged:
+#
+#   gh workflow run release.yml --repo botiverse/bottega -f version=X.Y.Z
+#
+# It releases only the head of main, only when that commit is the matching
+# release pull request's merge and ci.yml succeeded on it, and never reuses a
+# tag. Auth is npm trusted publishing (OIDC): the publish job asks for an
+# id-token and no npm token exists in this repository. The trusted-publisher
+# entry on npmjs.com names this file, so the publish step stays here. The job
+# that runs project code holds no write token; only the release job, which
+# runs none, pushes the tag.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the v"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  TAG: v${{ inputs.version }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read # reads ci.yml's run for the released commit
+      pull-requests: read # checks the commit is the release pull request's merge
+      id-token: write # npm trusted publishing
+    steps:
+      - name: gate on the release pull request and main's CI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "not a version: $TAG"; exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "dispatch from main only (got $GITHUB_REF)"; exit 1
+          fi
+          # Fail closed: an API error stops here instead of reading as "no tag".
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .ref")
+          if [ -n "$existing" ]; then
+            echo "$TAG already exists"; exit 1
+          fi
+          prs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100")
+          jq -e --arg commit "$GITHUB_SHA" --arg title "chore: release $TAG" \
+            '[ .[][] | select(.merged_at != null and .merge_commit_sha == $commit and .base.ref == "main" and .title == $title) ] | length == 1' \
+            <<< "$prs" >/dev/null || { echo "$GITHUB_SHA is not the merge of a pull request titled \"chore: release $TAG\""; exit 1; }
+          for attempt in $(seq 1 60); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA" \
+              --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | {status, conclusion}] | first // empty')
+            if [ -z "$run" ]; then
+              if [ "$attempt" -ge 10 ]; then echo "no ci.yml run for $GITHUB_SHA"; exit 1; fi
+              echo "no CI run for $GITHUB_SHA yet"
+            else
+              status=$(jq -r .status <<< "$run")
+              conclusion=$(jq -r .conclusion <<< "$run")
+              echo "CI for $GITHUB_SHA: $status $conclusion"
+              if [ "$status" = "completed" ]; then
+                [ "$conclusion" = "success" ] && exit 0
+                echo "CI did not succeed on $GITHUB_SHA"; exit 1
+              fi
+            fi
+            sleep 60
+          done
+          echo "CI on $GITHUB_SHA did not finish within an hour"; exit 1
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: "https://registry.npmjs.org"
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11
+      - run: pnpm install --frozen-lockfile
+      - name: the tag is every package's version
+        run: |
+          node -e '
+            const { readFileSync } = require("node:fs");
+            const bad = ["package.json", "headless/package.json"]
+              .map((file) => JSON.parse(readFileSync(file, "utf8")))
+              .filter((pkg) => `v${pkg.version}` !== process.env.TAG);
+            if (bad.length > 0) {
+              console.error(`${process.env.TAG} does not match ${bad.map((pkg) => `${pkg.name}@${pkg.version}`).join(", ")}`);
+              process.exit(1);
+            }
+          '
+      # Builds the bundle and runs it as a host gets it: dist/ under plain Node.
+      - run: pnpm --filter @botiverse/bottega test
+      - run: npm publish --access public
+        working-directory: headless
+
+  # Runs no project code. Idempotent, so "Re-run failed jobs" finishes a
+  # release whose publish succeeded.
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # pushes the tag and creates the GitHub release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: tag and create the GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          existing=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$TAG^{}" '$2 == ref {print $1}')
+          [ -n "$existing" ] || existing=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$TAG" '$2 == ref {print $1}')
+          if [ -z "$existing" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          elif [ "$existing" != "$GITHUB_SHA" ]; then
+            echo "$TAG points at $existing, not $GITHUB_SHA"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists"; exit 0
+          fi
+          # The notes are the changelog's section for this version.
+          awk -v head="## ${TAG#v} " 'index($0, head) == 1 {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          [ -n "$(tr -d '[:space:]' < notes.md)" ] || { echo "CHANGELOG.md has no section for ${TAG#v}"; exit 1; }
+          gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag

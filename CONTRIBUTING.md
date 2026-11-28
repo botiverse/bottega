@@ -39,6 +39,24 @@ The packages version together, as one repository, with a git tag `vX.Y.Z` on
 the commit and a `CHANGELOG.md` entry that says what changed for a person
 using it. Before 1.0 a minor bump may change any interface.
 
+## Releasing
+
+`@botiverse/bottega` (`headless/`) is the one package published to npm. A
+release is two steps:
+
+1. `node scripts/release.mts X.Y.Z` moves every package and the changelog's
+   Unreleased section to the version. It goes in as a pull request titled
+   `chore: release vX.Y.Z`.
+2. Once it has merged and CI passed on main,
+   `gh workflow run release.yml -f version=X.Y.Z` runs
+   [`release.yml`](.github/workflows/release.yml). It checks that the head of
+   main is that pull request's merge and that its CI succeeded, publishes
+   through npm trusted publishing, tags the commit `vX.Y.Z`, and makes the
+   GitHub release from the changelog section.
+
+No npm token is stored here: the package's trusted-publisher entry on
+npmjs.com names this repository and `release.yml`.
+
 ## License
 
 By contributing you agree that your contributions are licensed under the

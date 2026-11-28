@@ -51,7 +51,7 @@ import { refreshCatalog } from "./catalog.ts";
 import { ConfigError, createWorkspace, fitScreen, newWorkspaceConfig } from "./config.ts";
 import { doorbell } from "./doorbell.ts";
 import { runSession } from "./loop.ts";
-import { allModels, FAUX_PROVIDER, ModelError } from "./models.ts";
+import { allModels, FAUX_PROVIDER, listAvailable, ModelError } from "./models.ts";
 import { routeThroughEnvProxy } from "./proxy.ts";
 import { replayTrace } from "./replay.ts";
 import { THINKING_LEVELS } from "./runtime.ts";
@@ -729,8 +729,8 @@ const COMMANDS: Record<string, Command> = {
 	},
 	models: {
 		summary: "list the providers and models pi offers",
-		usage: "bottega models [provider] [--check] [--stale]",
-		options: { check: { type: "boolean" }, stale: { type: "boolean" } },
+		usage: "bottega models [provider] [--check] [--stale] [--json]",
+		options: { check: { type: "boolean" }, stale: { type: "boolean" }, json: { type: "boolean" } },
 		async run(values, positionals) {
 			const models = allModels();
 			// Asking what there is is the one moment worth a round trip: pi's catalog
@@ -745,6 +745,12 @@ const COMMANDS: Record<string, Command> = {
 				}
 			}
 			const providerId = positionals[0];
+			// For a host to offer: the models a session can open on now, one JSON object, on stdout alone.
+			if (flag(values, "json")) {
+				const listed = await listAvailable(models, readSettings().defaults, providerId);
+				console.log(JSON.stringify({ models: listed }));
+				return;
+			}
 			if (providerId === FAUX_PROVIDER) {
 				console.log(
 					`${FAUX_PROVIDER} (offline) — one model, '${FAUX_PROVIDER}'. Apps run for real; the model's turns are\n` +

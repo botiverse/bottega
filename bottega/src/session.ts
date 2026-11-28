@@ -7,8 +7,8 @@
  * copy of it.
  */
 
-import { newSession, personActs } from "@bottega/core/actions.ts";
-import { type AppEvent, ctxOf, getApp, type Turn } from "@bottega/core/app.ts";
+import { newSession, personActs, setApps } from "@bottega/core/actions.ts";
+import { type AppEvent, ctxOf, getApp, hasApp, missingConfig, type Turn } from "@bottega/core/app.ts";
 import { hasFeature } from "@bottega/core/features.ts";
 import { type Arrival, listen, noticed, notify, waking } from "@bottega/core/inbox.ts";
 import { TurnProgress } from "@bottega/core/progress.ts";
@@ -242,6 +242,19 @@ export class Session {
 	 */
 	notify(app: string, event: AppEvent): void {
 		notify(this.ws.root, app, event);
+	}
+
+	/**
+	 * The app an event comes from, turned on if this session lacks it: an event signed by an app is read and
+	 * answered through that app, and without it the line the event leaves points at nothing. Only an app bottega
+	 * has, and one that needs nothing the person has not given it. Says whether it came on.
+	 */
+	async bring(app: string): Promise<boolean> {
+		const apps = this.ws.data.config.apps;
+		if (apps.includes(app) || !hasApp(app) || missingConfig(this.ws.store, getApp(app)).length) return false;
+		await setApps(this.ws, [...apps, app]);
+		this.ws.save();
+		return true;
 	}
 
 	/** The words a host handed over with `app`'s event, for the app to keep what they name (`AppDef.noticed`). */

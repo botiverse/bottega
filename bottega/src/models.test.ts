@@ -1,4 +1,4 @@
-/** Which providers an OpenRouter request asks for: the precision floor unless a bench says otherwise.
+/** Which providers an OpenRouter request asks for, and what a host is offered.
  *
  *     node --test src/models.test.ts
  */
@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
 import type { WorkspaceConfig } from "@bottega/core/workspace.ts";
-import { resolveTarget, withoutPrecisionFloor } from "./models.ts";
+import { allModels, listAvailable, resolveTarget, withoutPrecisionFloor } from "./models.ts";
+import { THINKING_LEVELS, type Thinking } from "./runtime.ts";
 
 process.env.BOTTEGA_HOME = mkdtempSync(join(tmpdir(), "bottega-models-"));
 process.env.OPENROUTER_API_KEY = "sk-or-test";
@@ -64,5 +65,41 @@ describe("OpenRouter routing", () => {
 		assert.equal(routing("qwen/qwen3.8-27b"), undefined);
 		delete process.env.BOTTEGA_OPENROUTER_ROUTING;
 		assert.equal(routing("faux", "faux"), undefined);
+	});
+});
+
+describe("the models a host is offered", () => {
+	test("a provider with a key lists what a session can open on, with each model's reasoning menu and the default", async () => {
+		const models = allModels();
+		const listed = await listAvailable(models, { provider: "openrouter", model: "qwen/qwen3.8-27b" }, "openrouter");
+		const qwen = listed.find((model) => model.id === "qwen/qwen3.8-27b");
+		assert.ok(qwen, "the provider's models are listed by their id there");
+		assert.equal(qwen.provider, "openrouter");
+		assert.equal(qwen.providerName, "OpenRouter");
+		assert.equal(qwen.default, true, "the settings' default is marked");
+		assert.ok(qwen.contextWindow > 0);
+		assert.ok(
+			qwen.thinking.length > 1 && qwen.thinking.every((level) => THINKING_LEVELS.includes(level as Thinking)),
+			"a reasoning model's menu, in bottega's spelling",
+		);
+		assert.equal(listed.filter((model) => model.default).length, 1);
+		const plain = [...models.getModels("openrouter")].find((model) => !model.reasoning);
+		assert.ok(plain);
+		assert.deepEqual(
+			listed.find((model) => model.id === plain.id)?.thinking,
+			["off"],
+			"one without reasoning takes off alone",
+		);
+	});
+
+	test("a provider without a key lists nothing, and the offline one is never offered", async () => {
+		const keyed = process.env.MISTRAL_API_KEY;
+		delete process.env.MISTRAL_API_KEY;
+		try {
+			assert.deepEqual(await listAvailable(allModels(), {}, "mistral"), []);
+		} finally {
+			if (keyed !== undefined) process.env.MISTRAL_API_KEY = keyed;
+		}
+		assert.deepEqual(await listAvailable(allModels(), {}, "faux"), []);
 	});
 });

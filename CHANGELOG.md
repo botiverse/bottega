@@ -16,6 +16,13 @@ using bottega; the commit log says why.
   gave them five minutes ahead of pi-ai's one-hour mark on the last message,
   an order Anthropic refuses. The app contract's `StringEnum` is TypeBox's,
   as pi-ai's was before 1.7.
+- **`bottega models --json`**, the models a session can open on now, for a
+  host to offer: provider, id, context window, reasoning levels and the
+  settings' default.
+- **An event brings its app.** Under `bottega serve`, an event signed by an
+  app bottega has (`origin.source`, as Raft's daemon signs its wakes `raft`)
+  turns that app on in a session that lacks it, so a session a host opens
+  without naming apps reads Raft through the Raft app.
 
 ## 0.2.0 — 2026-09-23
 

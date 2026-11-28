@@ -160,9 +160,9 @@ describe("a session a host drives", () => {
 		assert.deepEqual(
 			(
 				await host.call("prompt", {
-					text: "Inbox update: 2 unread",
+					text: "build 812 failed",
 					inputId: "k1",
-					origin: { kind: "notification", source: "raft" },
+					origin: { kind: "notification", source: "ci" },
 				})
 			).result,
 			{ as: "event" },
@@ -171,7 +171,7 @@ describe("a session a host drives", () => {
 		assert.deepEqual(ended.inputIds, ["k1"]);
 		assert.ok(!host.types(from).includes("said"), "a knock is not said by anybody");
 		assert.ok(
-			host.lines.some((line) => line.type === "note" && line.text === "(woken by raft: Inbox update: 2 unread)"),
+			host.lines.some((line) => line.type === "note" && line.text === "(woken by ci: build 812 failed)"),
 			"the session says what woke it",
 		);
 		await host.call("dispose");
@@ -213,10 +213,60 @@ describe("a session a host drives", () => {
 		}
 	});
 
+	test("a knock signed by an app the session lacks turns that app on before it is told; one bottega has no app for does not", async () => {
+		setExec(async (argv) => {
+			if (argv.slice(1).join(" ") !== "inbox check") throw new Error(`not stood in: ${argv.join(" ")}`);
+			return "Inbox: nothing unread.\n";
+		});
+		try {
+			const host = new Host();
+			const cwd = project();
+			const opened = await host.call("open", { cwd, provider: "faux", model: "faux", apps: ["chat"] });
+			const sessionId = String(opened.result?.sessionId);
+			const apps = (): string[] => Workspace.open(bottegaStore(), sessionId, cwd).data.config.apps;
+			await host.call("prompt", {
+				text: "build 812 failed",
+				inputId: "k1",
+				origin: { kind: "notification", source: "ci" },
+			});
+			await host.next((line) => line.type === "turn_ended");
+			assert.deepEqual(apps(), ["chat"], "no app is named ci");
+
+			await host.call("prompt", {
+				text: "Inbox update: 1 unread",
+				inputId: "k2",
+				origin: { kind: "notification", source: "raft" },
+			});
+			const on = await host.next((line) => line.type === "note" && String(line.text).startsWith("(raft is on"));
+			const ended = await host.next((line) => line.type === "turn_ended");
+			assert.ok(host.lines.indexOf(on) < host.lines.indexOf(ended));
+			assert.deepEqual(apps(), ["chat", "raft"]);
+			const ws = Workspace.open(bottegaStore(), sessionId, cwd);
+			const frames = readFileSync(ws.framesPath, "utf8").trim().split("\n");
+			assert.match(frames.at(-1) as string, /raft/, "the turn the knock started is drawn with the app on");
+
+			await host.call("prompt", {
+				text: "Inbox update: 2 unread",
+				inputId: "k3",
+				origin: { kind: "notification", source: "raft" },
+			});
+			await host.next((line) => line.type === "turn_ended");
+			assert.equal(
+				host.lines.filter((line) => line.type === "note" && String(line.text).startsWith("(raft is on")).length,
+				1,
+				"once",
+			);
+			await host.call("dispose");
+			await host.done;
+		} finally {
+			setExec(null);
+		}
+	});
+
 	test("how often the world wakes a served session is the host's rule: knock after knock starts a turn", async () => {
 		const host = new Host();
 		await host.call("open", { cwd: project(), provider: "faux", model: "faux" });
-		const origin = { kind: "notification", source: "raft" };
+		const origin = { kind: "notification", source: "ci" };
 		// Past the desktop's bound of ten: Raft's daemon calls a person's message a notification too.
 		for (let index = 1; index <= 12; index += 1) {
 			await host.call("prompt", { text: `event ${index}`, inputId: `k${index}`, origin });

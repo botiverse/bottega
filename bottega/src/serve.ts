@@ -26,8 +26,11 @@
  * else is the host reporting an event, and an event here is a knock
  * (`core/src/inbox.ts`): it wakes the session and leaves one line saying
  * where to look, and what there is to read stays in the app that holds it.
- * A knock starts a turn unless the person stopped the session; one that
- * does not is given back as `input_dropped`. How often the world may wake
+ * A knock signed by an app bottega has (`origin.source`, Raft's `raft`)
+ * turns that app on in a session that lacks it, before the event is told:
+ * the event is read and answered there. A knock starts a turn unless the
+ * person stopped the session; one that does not is given back as
+ * `input_dropped`. How often the world may wake
  * it is the host's rule, not the session's: there is no bound on turns the
  * world starts in a row here.
  *
@@ -139,9 +142,11 @@ class Hosted {
 		this.session.submit(line.startsWith("/") ? ` ${line}` : line);
 	}
 
-	/** The host reporting an event: a knock, signed by where it came from. */
-	knock(line: string, inputId: string | undefined, origin: Origin): void {
+	/** The host reporting an event: a knock, signed by where it came from, which brings the app of that name. */
+	async knock(line: string, inputId: string | undefined, origin: Origin): Promise<void> {
 		const source = origin.source ?? "host";
+		if (await this.session.bring(source))
+			this.send({ type: "note", text: `(${source} is on: its events are read there)` });
 		const entry: (typeof this.knocks)[number] = { inputId, timer: undefined };
 		this.knocks.push(entry);
 		// A turn under way sees it at its next step. An idle session starts one,
@@ -349,7 +354,7 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 		if (!hosted) throw new Refusal("not_open", "no session is open — open or resume one first");
 		return hosted;
 	};
-	const given = (fields: Json, running: boolean): Json => {
+	const given = async (fields: Json, running: boolean): Promise<Json> => {
 		const at = session();
 		const line = typeof fields.text === "string" ? fields.text : "";
 		if (!line) throw new Refusal("invalid_request", "an input needs its text");
@@ -358,7 +363,7 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 		const origin = (fields.origin ?? {}) as Origin;
 		const inputId = text(fields.inputId);
 		const knock = origin.kind !== undefined && origin.kind !== "user";
-		if (knock) at.knock(line, inputId, origin);
+		if (knock) await at.knock(line, inputId, origin);
 		else at.say(line, inputId);
 		return { as: knock ? "event" : "line" };
 	};

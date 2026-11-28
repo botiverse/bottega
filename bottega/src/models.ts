@@ -22,6 +22,7 @@ import {
 	fauxText,
 	fauxThinking,
 	fauxToolCall,
+	getSupportedThinkingLevels,
 	type JsonObject,
 	type Model,
 	type Models,
@@ -67,6 +68,48 @@ export function allModels(): MutableModels {
 	// this reads what that left on disk.
 	withLiveCatalogs(models);
 	return models;
+}
+
+/** One model a session can run on now, as `bottega models --json` prints it for a host to offer. */
+export interface Listed {
+	provider: string;
+	/** The provider's name, where it has one besides its id. */
+	providerName?: string;
+	/** The model's id at its provider: a session opens on `provider` and this. */
+	id: string;
+	name?: string;
+	contextWindow: number;
+	/** The reasoning levels it takes, pi's menu in bottega's spelling; one without reasoning takes `off` alone. */
+	thinking: string[];
+	/** The settings' default, `defaults.provider` and `defaults.model`. */
+	default?: true;
+}
+
+/**
+ * The models a session can open on now: those of every provider that has a
+ * key or a login here (pi's `getAvailable`), or of the one named. The
+ * offline provider is not among them; it runs only what a script queued.
+ */
+export async function listAvailable(
+	models: Models,
+	saved: { provider?: string; model?: string },
+	providerId?: string,
+): Promise<Listed[]> {
+	const available = await models.getAvailable(providerId);
+	return available
+		.filter((model) => model.provider !== FAUX_PROVIDER)
+		.map((model) => {
+			const providerName = models.getProvider(model.provider)?.name;
+			return {
+				provider: model.provider,
+				...(providerName && providerName !== model.provider ? { providerName } : {}),
+				id: model.id,
+				...(model.name && model.name !== model.id ? { name: model.name } : {}),
+				contextWindow: model.contextWindow,
+				thinking: getSupportedThinkingLevels(model),
+				...(saved.provider === model.provider && saved.model === model.id ? { default: true as const } : {}),
+			};
+		});
 }
 
 /**

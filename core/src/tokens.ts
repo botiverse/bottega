@@ -30,7 +30,7 @@
 export interface TokenRatios {
 	/** The system prompt and the tool schemas. */
 	overhead: number;
-	/** Everything in the messages: the screen, or under an incremental context the transcript. */
+	/** Everything in the messages: the screen, or under a record the record and the screen or its changes. */
 	screen: number;
 }
 

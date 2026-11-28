@@ -105,7 +105,7 @@ const ws: Workspace = await bootstrapWorkspace("marathon", config, {
 	cwd: run.workdir,
 	budget: screenFor(config),
 });
-// Under snapshot-increment the windows have half the room, which is kept as sized.
+// The windows have half the room, which is kept as sized.
 sizeRoom(ws);
 // A person is attached: the conversation changes when they speak, and is painted accordingly.
 ws.data.interactive = true;

@@ -21,9 +21,10 @@ Two things, both in core:
   that changed, after the model's own answer and its tools' results, which
   are kept — until the person speaks or what is kept reaches the screen
   budget, when the screen goes whole again and the transcript is dropped.
-  Nothing is summarized. `incremental` is the default and `fresh` the
-  `fresh-screen` feature; the system prompt's context section says which it
-  is.
+  Nothing is summarized. `incremental` was the default and `fresh` the
+  `fresh-screen` feature when this was measured; both were later replaced as
+  the default by a record kept across turns with the screen as its compaction
+  (`core/src/context.ts`), and `incremental` is gone.
 
 ## The replay
 

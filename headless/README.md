@@ -34,9 +34,7 @@ Every other line out is something that happened: `ready`, then
 `turn_started`, `said`, `action`, `note`, `step` (what a model call cost),
 `input_dropped` and `turn_ended {outcome}`.
 
-`instructions` is appended to bottega's own prompt. A session whose host names
-no `features` runs on `SERVED_FEATURES`, the set bottega's hosted evaluations
-chose.
+`instructions` is appended to bottega's own prompt.
 
 ## From a program
 

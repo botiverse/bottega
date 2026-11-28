@@ -135,7 +135,7 @@ const ws: Workspace = await bootstrapWorkspace("stream", config, {
 	cwd: workdir,
 	budget: screenFor(config),
 });
-// Under snapshot-increment the windows have half the room, which is kept as sized.
+// The windows have half the room, which is kept as sized.
 sizeRoom(ws);
 ws.data.interactive = true;
 ws.save();

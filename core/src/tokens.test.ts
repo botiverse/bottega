@@ -167,7 +167,7 @@ describe("a step", () => {
 		// The chrome is learned from a screen sent as the one message.
 		ws.data.config.features = ["fresh-screen"];
 		ws.data.tokens = startCount("acme/model", ESTIMATED);
-		const overhead = overheadTokens([]);
+		const overhead = overheadTokens([], null, ["fresh-screen"]);
 		// Claude's way of reporting a prompt: the fixed part read from the cache,
 		// the screen written to it, almost nothing as plain input.
 		let written = 0;

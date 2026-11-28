@@ -397,11 +397,10 @@ export interface AppDefaults {
 	volatile?: boolean | "interactive";
 	/**
 	 * The window is the transcript: the agent's own steps, as the world kept
-	 * them. A context that carries the transcript (`incremental` in
-	 * `context.ts`) paints it only when the screen goes whole, where it stands
-	 * in for the transcript just dropped; in a delta it would say, at full
-	 * price, what the messages beside it already say. Measured in
-	 * bench/layout: the journal was 64% of what the deltas carried.
+	 * them. A context that keeps a record (`context.ts`) paints it only when
+	 * the screen goes whole; in a change it would say, at full price, what the
+	 * record beside it already says. Measured in bench/layout: the journal was
+	 * 64% of what the deltas carried.
 	 */
 	transcript?: boolean;
 	/**

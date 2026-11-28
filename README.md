@@ -11,13 +11,14 @@ apps that both of you can see and both of you can use.
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 The agent's world is the state of its apps: the files it has open, the
-commands it has run, the conversation, its notes, its plan, its journal. Each
-turn starts on one screen — a window onto each of those, rendered fresh
-against a token budget. Within the turn the model keeps its own answers and
-what they returned, and each step adds only the windows that changed; when
-the person speaks again, or what is kept would pass the budget, the screen is
-drawn whole and the rest dropped. There is no transcript to grow, truncate or
-compact.
+commands it has run, the conversation, its notes, its plan, its journal. A
+session starts on one screen — a window onto each of those, rendered against
+a token budget. From there the model keeps what was done and said: its
+answers, a line for each call's result, the person's messages. What it saw is
+not kept: each step adds only the windows that changed. When that history
+grows long, would cost more to keep than to replace, or the provider's cache
+has gone cold, it gives way to the screen drawn whole: the state, rendered
+from the apps, in place of a summary a model would have had to write.
 
 ![the bottega desktop: a conversation on the left, the agent's windows on the right, in the order they are painted into the prompt](docs/desktop.png)
 
@@ -51,7 +52,7 @@ Nothing is built and nothing is put on your `PATH`.
 
 ```sh
 git clone https://github.com/botiverse/bottega.git && cd bottega
-pnpm install                 # links the packages, applies patches/, installs the hooks
+pnpm install                 # links the packages, installs the hooks
 ```
 
 A key goes in `~/.bottega/.env` or the environment; the desktop's Settings
@@ -115,9 +116,10 @@ loop and terminal: `pi -e hosts/pi/bottega.ts`.
               read / write / edit / sh / chat_post / tasks_add  ──────────┘
 ```
 
-1. **Render.** Every window is painted into one text screen, least recently
-   changed first, so the part that did not change is the same bytes as last
-   turn and the provider's cache reuses it.
+1. **Render.** Every window is painted into one text screen. A step sends it
+   whole only when the history gives way; otherwise it sends the windows that
+   changed, the lines already shown folded, behind everything sent before, so
+   the provider's cache reads all but what is new.
 2. **Infer.** The model gets the system prompt, the screen and the tools.
 3. **Apply.** Each call is a verb of an app — `read` is the editor's, `sh`
    the terminal's, `chat_post` the chat's — and its result lands in the
@@ -145,7 +147,8 @@ window it learned it from.
 
 ## Status
 
-Experimental. On Terminal-Bench 2.1 with DeepSeek V4.1 Flash, on the 84 tasks
+Experimental. On Terminal-Bench 2.1 with DeepSeek V4.1 Flash, measured in
+September 2026 before the history worked as described above, on the 84 tasks
 every harness finished cleanly, bottega solves 46, Claude Code 53 and pi 60,
 and costs more than either: $13.8 against $9.7 and $3.4, at what OpenRouter
 bills for DeepSeek. pi reads 93% of its prompts from cache and runs at a

@@ -63,10 +63,8 @@ await installApps();
 const PROVIDER = "pi";
 
 /**
- * A fresh screen every step. Core's default, the screen kept as a transcript
- * within a turn, was measured in bottega's own loop and never under pi's,
- * whose loop owns the turn; until it is, this runtime keeps what it was
- * measured with.
+ * A fresh screen every step: pi's loop keeps the conversation itself, so the
+ * screen goes in whole each step and core keeps no record beside pi's.
  */
 const FEATURES: Feature[] = ["fresh-screen"];
 

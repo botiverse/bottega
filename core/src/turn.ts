@@ -115,7 +115,7 @@ function owedMessage(ws: Workspace): number | undefined {
 /**
  * The guard's line, when the step just taken tried to end the turn owing a
  * reply and was held open: said in the turn window, and kept in the record
- * under `snapshot-increment` (`context.ts`).
+ * (`context.ts`).
  */
 export function heldLine(ws: Workspace): string | undefined {
 	const talk = conversationApp(ws.data.config.apps)?.conversation;

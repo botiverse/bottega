@@ -12,12 +12,7 @@
 
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import {
-	bottegaVersion,
-	SERVE_PROTOCOL,
-	SERVED_FEATURES as served,
-	serve as serveLines,
-} from "../../bottega/src/serve.ts";
+import { bottegaVersion, SERVE_PROTOCOL, serve as serveLines } from "../../bottega/src/serve.ts";
 // By path, not by package: the package is these sources bundled, and a workspace dependency on them would be
 // published as a dependency on packages npm does not have.
 import { installApps } from "../../framework/host/apps.ts";
@@ -35,9 +30,6 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 
 /** The version of the lines, as `ready` reports it. */
 export const PROTOCOL: number = SERVE_PROTOCOL;
-
-/** What a session runs on when its host names no features. */
-export const SERVED_FEATURES: readonly string[] = served;
 
 /** This package's version. */
 export const VERSION: string = bottegaVersion();

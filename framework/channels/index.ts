@@ -36,7 +36,6 @@ import {
 	appState,
 	type Ctx,
 	empty,
-	hasFeature,
 	lineCost,
 	NO_ROOM,
 	noSuch,
@@ -92,7 +91,7 @@ export type State = {
 	root?: string;
 	/** The `ts` behind each `[n]` on screen, in order. */
 	ids?: string[];
-	/** Under `stable-handles`: each message on the page with the handle it was first shown with, and the last one given. */
+	/** Each message on the page with the handle it was first shown with, and the last one given (`handlesFor`). */
 	handles?: [string, number][];
 	last?: number;
 	/** Whether the window starts in the middle of the channel. */
@@ -306,19 +305,18 @@ function day(at?: number): string {
  * rather than the service's own id — which is a 17-character float that the
  * agent would have to copy exactly, once per message, at a cost of about a
  * hundred tokens a screen. The window keeps the mapping; the agent counts.
- * Under `stable-handles` the number is the one the window gave the message
- * when it first showed it (`handlesFor`).
+ * The number is the one the window gave the message when it first showed it
+ * (`handlesFor`).
  */
 function render(
 	win: WindowState,
 	messages: Message[],
 	who: Record<string, string>,
-	stable: boolean,
 	more = false,
 	pins: Message[] = [],
 ): void {
 	win.state.ids = messages.map((m) => m.ts);
-	const handles = handlesFor(win, messages, stable);
+	const handles = handlesFor(win, messages);
 	if (!messages.length) {
 		replaceBuffer(win, empty("nothing said here yet"));
 		return;
@@ -359,20 +357,15 @@ function render(
 }
 
 /**
- * Each message's handle: its place on the page, or under `stable-handles` the
- * number the window gave it when it first showed it, kept while it is on the
- * page. Counted from the top, a full page that takes one message more moves
- * every handle by one, so every line differs from the one shown before, and a
- * change that carries the lines not shown before carries the whole
- * conversation again: on screen-compaction's DeepSeek week at 256k, 577 of
- * the 1,233 estimated tokens a step's change carried.
+ * Each message's handle: the number the window gave it when it first showed
+ * it, kept while it is on the page. Counted from the top, a full page that
+ * takes one message more moved every handle by one, so every line differed
+ * from the one shown before, and a change that carries the lines not shown
+ * before carried the whole conversation again: on the record's DeepSeek week
+ * at 256k (2026-10-29), 577 of the 1,233 estimated tokens a step's change
+ * carried.
  */
-function handlesFor(win: WindowState, messages: Message[], stable: boolean): number[] {
-	if (!stable) {
-		delete win.state.handles;
-		delete win.state.last;
-		return messages.map((_, index) => index + 1);
-	}
+function handlesFor(win: WindowState, messages: Message[]): number[] {
 	const given = new Map(appState<[string, number][]>(win, "handles", () => [], Array.isArray));
 	let last = appState<number>(win, "last", () => 0, Number.isInteger);
 	const handles = messages.map((m) => {
@@ -384,11 +377,6 @@ function handlesFor(win: WindowState, messages: Message[], stable: boolean): num
 	win.state.handles = messages.map((m, index) => [m.ts, handles[index] as number]);
 	win.state.last = last;
 	return handles;
-}
-
-/** Whether this workspace numbers a message once (`stable-handles`). */
-function stableHandles(ctx: Ctx): boolean {
-	return hasFeature(ctx.ws.data.config.features, "stable-handles");
 }
 
 /**
@@ -415,7 +403,7 @@ export function redraw<K extends Schema | undefined>(
 	// name; a solo service's one window is named by its app alone.
 	win.title = "";
 	const shown = history.slice(-PAGE);
-	render(win, shown, names(win), stableHandles(ctx), history.length > shown.length, pins);
+	render(win, shown, names(win), history.length > shown.length, pins);
 	win.scroll = 0;
 }
 
@@ -521,7 +509,7 @@ async function project<K extends Schema | undefined>(
 	const messages = await fetchMessages(backend, ctx, home, stateString(win, "channel"), root || undefined);
 	// A thread's pins are its channel's, drawn in the channel's window.
 	const pins = root ? [] : await pinsOf(backend, ctx, stateString(win, "channel"));
-	render(win, messages, names(home), stableHandles(ctx), moreBehind(messages), pins);
+	render(win, messages, names(home), moreBehind(messages), pins);
 	win.scroll = 0;
 	return messages.length;
 }
@@ -612,7 +600,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 		// Filtering it in place would hide the last thing anyone said, which is
 		// usually the part being answered.
 		const win = await result(ctx, backend.name, label, `find:${channel.id}:${wanted}`);
-		render(win, hits, names(at), stableHandles(ctx));
+		render(win, hits, names(at));
 		if (!hits.length) replaceBuffer(win, `(nothing in the last ${deep.length} messages matches ${label})`);
 		win.scroll = 0;
 		ctx.focus(win);
@@ -684,14 +672,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				// Read first. Nothing is opened for a channel that refuses to be read.
 				const messages = await fetchMessages(backend, ctx, at, channel.id);
 				const win = await channelWindow(backend, ctx, channel);
-				render(
-					win,
-					messages,
-					names(at),
-					stableHandles(ctx),
-					moreBehind(messages),
-					await pinsOf(backend, ctx, channel.id),
-				);
+				render(win, messages, names(at), moreBehind(messages), await pinsOf(backend, ctx, channel.id));
 				win.scroll = 0;
 				renderList(backend, ctx, at);
 				ctx.focus(win);
@@ -740,7 +721,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				const ts = messageAt(shown(backend, ctx, channel), n);
 				const messages = await fetchMessages(backend, ctx, at, channel.id, ts);
 				const win = await threadWindow(backend, ctx, channel, ts);
-				render(win, messages, names(at), stableHandles(ctx), moreBehind(messages));
+				render(win, messages, names(at), moreBehind(messages));
 				win.scroll = 0;
 				ctx.focus(win);
 				return `#${channel.name} thread: ${messages.length} message(s) in ${win.id}`;

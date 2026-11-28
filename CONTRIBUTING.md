@@ -13,7 +13,7 @@ Node 24 or later, pnpm 11 (`corepack enable` picks the pinned version), and,
 for the benchmarks, Python 3.12+, Docker and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-pnpm install          # links the packages, applies patches/, installs the git hooks
+pnpm install          # links the packages, installs the git hooks
 pnpm -r check         # typecheck every package
 pnpm lint             # biome
 pnpm -r test          # offline; the faux provider stands in for a model

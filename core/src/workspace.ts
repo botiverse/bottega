@@ -26,7 +26,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
-import type { KeptContext, SnapshotRecord } from "./context.ts";
+import type { SnapshotRecord } from "./context.ts";
 import type { Feature } from "./features.ts";
 import type { InboxState } from "./inbox.ts";
 import { allocateBudgets } from "./layout.ts";
@@ -345,13 +345,11 @@ export interface WorkspaceData {
 	 * the budget went unspent — because a count cannot know what a window costs.
 	 */
 	/**
-	 * The windows' budget, and under `snapshot-increment` the room the context
-	 * leaves for messages, of which the windows have a share (`context.ts`).
-	 */
-	/**
-	 * `cache`: what the provider charges for a token of its prefix cache, read
-	 * and written, in dollars, when the host knows the model's prices
-	 * (`compact-on-cost`). Absent where it does not: a local model.
+	 * The windows' budget, and the room the context leaves for messages, of
+	 * which the windows have a share (`context.ts`); no room under a host's
+	 * fresh screen. `cache`: what the provider charges for a token of its
+	 * prefix cache, read and written, in dollars, when the host knows the
+	 * model's prices. Absent where it does not: a local model.
 	 */
 	viewport: { budget: number; room?: number; cache?: { read: number; write: number } };
 	focus: string | null;
@@ -411,15 +409,10 @@ export interface WorkspaceData {
 	 */
 	quiet?: { message: number };
 	/**
-	 * The transcript an incremental context carries between steps — the screen
-	 * as last painted whole, the model's answers since, its tools' results, the
-	 * changes shown. Absent under a fresh context. See `context.ts`.
-	 */
-	context?: KeptContext;
-	/**
-	 * Under `snapshot-increment`, the record kept across the person's
-	 * messages: theirs, the model's answers, the receipts, the guard's lines,
-	 * and the screen and its changes since it last went whole. See `context.ts`.
+	 * The record kept across the person's messages: theirs, the model's
+	 * answers, the receipts, the guard's lines, and the screen and its changes
+	 * since it last went whole. Absent under a host's fresh screen. See
+	 * `context.ts`.
 	 */
 	record?: SnapshotRecord;
 }

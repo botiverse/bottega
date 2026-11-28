@@ -44,7 +44,7 @@ window and `wait` were chosen.
 
 The paint order and the context strategy, replayed offline over every
 recorded session and then run live. Where the renderer's order stands
-against alternatives, and what the incremental context costs.
+against alternatives, and what the incremental context, since retired, cost.
 
 ## longrun
 

@@ -49,6 +49,38 @@ a deliberately tight screen — the setting most worth studying — paid the mos
 for a bound that was not binding. The reserve survives in one case: an unknown
 model, where there is no window to clamp against.
 
+### What is kept between steps
+
+The screen is the state; what the model did and was told is the history, and
+the two are kept apart (`core/src/context.ts`). A session keeps a record: the
+person's messages, the model's answers with their reasoning (through the
+provider's reasoning channel, never as screen text), a one-line receipt for
+each call, and the guard's line when a turn was held open. What the model saw
+is not in it. The first request shows the screen whole; each step after
+appends the windows that changed, each run of lines a window had shown before
+folded into one, so a request is the last one plus what is new, and a prefix
+cache reads all of it but that.
+
+The history gives way to the screen drawn whole, nothing kept after it but a
+line saying so, at three points: when reading it again costs more than
+replacing it, at the model's cache prices and with a rebuild taken to be worth
+two cents to avoid; when it would pass 90% of the room; and when the
+provider's cache has gone cold. The screen is then the compaction: the state
+rendered from the apps, current and complete, where a conventional loop asks a
+model for a summary. It costs no call, and what the agent must not lose it
+keeps in its notes and plan, which every screen carries. The windows get half
+the room and at most 16,000 tokens, a whole screen stands down any window
+still for 20 steps, and a conversation numbers each message once, so a new
+message is one more line rather than every handle moved by one.
+
+Until 2026-11-28 the screen was drawn whole at each of the person's messages
+and the transcript dropped there. Served on Raft through OAR with
+qwen3.8-27b, reading the room over two stages of six runs each, the record
+scored 7.8 of 13 against 7.1 for that, 7.8 for pi and 7.3 for Claude Code, and
+varied least. Replayed on a recorded DeepSeek week, appending rather than
+drawing the screen whole at each message took the input read from cache from
+61% to 78% at 32k and from 67% to 85% at 64k.
+
 ### The unit is tokens, not rows and columns
 
 The first version modelled a window as `rows × cols` and clipped lines at the
@@ -577,10 +609,10 @@ steps` line are the current answer.
   making information easier to reach.
 - **Can `acceptance` be worded so the bar comes from the task rather than from
   the agent?** See the fourth finding, above; the A/B has not been run.
-- **Cache reuse is at 73% and claude-code is at 96%.** The remaining gap is
-  structural: a transcript's prefix is immutable, a screen's merely tends not to
-  move. Whether the last quarter is reachable without pinning windows in place
-  is open.
+- **Cache reuse was at 73% where claude-code was at 96%**, when every step
+  sent a screen whose prefix merely tended not to move. The record makes each
+  request the last one plus what is new, as a transcript is; whether that
+  closes the gap on Terminal-Bench has not been measured.
 - **Nobody has tuned the budgets.** Defaults were picked by eye, and the third
   finding is what happens when a guess is wrong in the tight direction.
 - **Only one model has been measured properly.** kimi-k3 was tested on the older

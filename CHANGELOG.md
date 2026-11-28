@@ -5,6 +5,19 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **One way of carrying the screen, the measured one.** Every session, the
+  desktop's, `bottega solve`'s and a host's under `bottega serve`, keeps a
+  record of what was done and said, shows the screen whole at its start and
+  then only what changed, until the history gives way to the screen drawn
+  whole again: where that is cheaper at the model's cache prices, near the
+  context's limit, or after the provider's cache went cold. That was five
+  `--feature` switches (`snapshot-increment`, `screen-compaction`,
+  `stable-handles`, `stand-down-stale`, `compact-on-cost`). They are gone,
+  with what they replaced, the screen drawn whole at each of the person's
+  messages and the transcript dropped there, and the experiments that only
+  served it (`keep-answers-1`, `keep-answers-3`, `repaint-on-cost`). A saved
+  session that names them runs the record; `fresh-screen` stays, for a host
+  whose loop keeps the history.
 - **`@botiverse/bottega`, bottega without its window, as one npm package.**
   `headless/` bundles the command line and `bottega serve` to JavaScript for
   Node 24; `import { serve, CLI } from "@botiverse/bottega"` runs a session

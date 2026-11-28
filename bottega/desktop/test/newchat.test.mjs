@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { registerApps, Type } from "@bottega/core/app.ts";
+import { COMPACT_SCREEN } from "@bottega/core/context.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { counted } from "@bottega/core/tokens.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
@@ -53,11 +54,15 @@ describe("＋", () => {
 		assert.ok(plain.data.viewport.budget > 0, "a fresh workspace has no screen budget");
 		// A catalogued model needs nothing held back: what the reply costs is charged
 		// against the model's own window, not against the screen. What is left is
-		// the context in the model's own tokens, as its family was measured to count.
+		// the context in the model's own tokens, as its family was measured to count:
+		// the room the record and the windows share, of which the windows get half,
+		// and no more than a screen that is a compaction.
 		const tokens = plain.data.tokens;
 		assert.ok(tokens, "the new chat is not counting");
 		assert.equal(tokens.model, `${plain.data.config.provider}/${plain.data.config.model}`);
-		const request = counted(tokens.prior, overheadFor(plain.data.config), plain.data.viewport.budget);
+		const room = plain.data.viewport.room ?? 0;
+		assert.ok(plain.data.viewport.budget <= Math.min(room / 2, COMPACT_SCREEN), "the windows took the record's room");
+		const request = counted(tokens.prior, overheadFor(plain.data.config), room - (tokens.chrome ?? 0));
 		assert.ok(
 			request <= DEFAULT_CONTEXT && request > DEFAULT_CONTEXT - 3,
 			`a ${DEFAULT_CONTEXT / 1000}k default should buy a ${DEFAULT_CONTEXT}-token request, not ${request}`,

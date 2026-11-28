@@ -12,7 +12,7 @@ import { installStandardApps } from "@bottega/apps/index.ts";
 import { registerApps, setExec } from "@bottega/core/app.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
-import { SERVE_PROTOCOL, SERVED_FEATURES, serve } from "./serve.ts";
+import { SERVE_PROTOCOL, serve } from "./serve.ts";
 
 installStandardApps();
 registerApps(raft);
@@ -138,7 +138,7 @@ describe("a session a host drives", () => {
 		await host.done;
 	});
 
-	test("a session opened without features runs on the served default; a host's own list, even empty, is kept", async () => {
+	test("a session opened without features names none; a host's own list is kept", async () => {
 		const featuresOf = async (fields: Line): Promise<unknown> => {
 			const host = new Host();
 			const cwd = project();
@@ -148,7 +148,7 @@ describe("a session a host drives", () => {
 			await host.done;
 			return Workspace.open(bottegaStore(), sessionId, cwd).data.config.features;
 		};
-		assert.deepEqual(await featuresOf({}), [...SERVED_FEATURES]);
+		assert.equal(await featuresOf({}), undefined);
 		assert.deepEqual(await featuresOf({ features: ["fresh-screen"] }), ["fresh-screen"]);
 		assert.equal(await featuresOf({ features: [] }), undefined, "an empty list is no features");
 	});

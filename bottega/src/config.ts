@@ -22,7 +22,7 @@ import { DEFAULT_APPS } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { getApp, missingConfig } from "@bottega/core/app.ts";
 import { COMPACT_SCREEN, keepsRecord, snapshotScreen } from "@bottega/core/context.ts";
-import { FEATURES, hasFeature, isFeature } from "@bottega/core/features.ts";
+import { FEATURES, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { scaleOf, startCount, type TokenScale } from "@bottega/core/tokens.ts";
 import { type Order, steadyBudget, type Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
@@ -89,8 +89,9 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 	const base = named?.length ? named : (settings.defaults.apps ?? [...DEFAULT_APPS]);
 	const apps = [...new Set(choice.apps ?? base)];
 	const instructions = choice.instructions ?? null;
-	// Only ever chosen for the one session — `--feature`, a bench's arm — and
-	// never a setting: each is an experiment against a measured default.
+	// Only ever chosen for the one session — `--feature`, a host's `features`,
+	// a bench's arm — and never a setting: each is an experiment against the
+	// one procedure (`core/src/features.ts`).
 	const features = choice.features ?? [];
 	const unknown = features.filter((name) => !isFeature(name));
 	if (unknown.length) {
@@ -125,11 +126,10 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
  */
 export function screenFor(config: WorkspaceConfig, tokens?: TokenScale | null): number {
 	const screen = screenBudget(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
-	// Under `snapshot-increment` the windows take half the room and the record the rest.
+	// The windows take half the room and the record the rest, but under a host's fresh screen.
 	if (!keepsRecord(config.features)) return screen;
-	const half = snapshotScreen(screen, tokens?.chrome ?? 0);
-	// Under `compact-on-cost` a screen is a compaction, and small whatever the context.
-	return hasFeature(config.features, "compact-on-cost") ? Math.min(half, COMPACT_SCREEN) : half;
+	// A screen is a compaction, and small whatever the context.
+	return Math.min(snapshotScreen(screen, tokens?.chrome ?? 0), COMPACT_SCREEN);
 }
 
 /**
@@ -146,8 +146,8 @@ export function cachePricesOf(config: WorkspaceConfig): { read: number; write: n
 }
 
 /**
- * Under `snapshot-increment`, the room the context leaves for messages: the
- * whole screen the session would draw without it, its chrome included. Kept
+ * The room the context leaves for messages: the whole screen the session
+ * would draw every step under a fresh screen, its chrome included. Kept
  * as it is rather than read back from the windows' budget, which is held
  * steady around its target and moves with the chrome: on H2's DeepSeek week
  * at 32k the room was 6% over what the budget gave back.
@@ -163,7 +163,7 @@ function setRoom(ws: Workspace, config: WorkspaceConfig, tokens?: TokenScale | n
 	const room = roomFor(config, tokens);
 	if (room === undefined) delete ws.data.viewport.room;
 	else ws.data.viewport.room = room;
-	const prices = hasFeature(config.features, "compact-on-cost") ? cachePricesOf(config) : undefined;
+	const prices = keepsRecord(config.features) ? cachePricesOf(config) : undefined;
 	if (prices === undefined) delete ws.data.viewport.cache;
 	else ws.data.viewport.cache = prices;
 }
@@ -242,6 +242,9 @@ export async function createWorkspace(
 		cwd: config.workdir,
 		bare: options.bare,
 	});
-	if (countTokens(ws)) ws.save();
+	countTokens(ws);
+	// The room and the cache's prices from the start, as `refitScreen` keeps them after each step.
+	setRoom(ws, config, ws.data.tokens && scaleOf(ws.data.tokens));
+	ws.save();
 	return ws;
 }

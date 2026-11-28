@@ -221,8 +221,8 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 		});
 	}
 	// What of a screen sent whole no window was budgeted for: the next screen is
-	// handed that much less. Under an incremental context the messages are not
-	// one screen, and the last whole one stands.
+	// handed that much less. Under a record the messages are not one screen, and
+	// the last whole one stands.
 	if (ws.data.tokens && contextOf(ws).mode === "fresh") {
 		const windows = frame.windows.reduce((sum, win) => sum + (win.onScreen ? win.tokens : 0), 0);
 		ws.data.tokens = { ...ws.data.tokens, chrome: Math.max(0, begun.total - windows) };
@@ -244,7 +244,6 @@ export async function finishStep(ws: Workspace, begun: BegunStep, outcome: StepO
 			mode: contextOf(ws).mode,
 			sent: estimateTokens(prompt),
 			painted: begun.painted,
-			...(begun.kept ? { kept: begun.kept } : {}),
 		},
 		...(usage
 			? {

@@ -90,7 +90,6 @@ describe("the module", () => {
 		const api = await import(join(here, "dist/index.js"));
 		assert.equal(api.VERSION, version);
 		assert.equal(api.CLI, cli);
-		assert.ok(api.SERVED_FEATURES.includes("snapshot-increment"));
 		const input = new PassThrough();
 		const output = new PassThrough();
 		const done = api.serve(input, output) as Promise<void>;

@@ -12,8 +12,7 @@
  * `{type: "response", id, result}` or `{…, error: {code, message}}`:
  *
  * - `open {cwd, provider?, model?, thinking?, baseUrl?, apps?, context?,
- *   instructions?, features?, maxSteps?}` makes a session for that directory,
- *   on `SERVED_FEATURES` when `features` is not given;
+ *   instructions?, features?, maxSteps?}` makes a session for that directory;
  *   `resume {sessionId, cwd, thinking?, instructions?, maxSteps?}` takes one
  *   up. A `thinking` the model cannot run is refused, `unsupported_thinking`.
  *   Both answer `{sessionId, root, provider, model, thinking, apps}`.
@@ -46,7 +45,6 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { Turn } from "@bottega/core/app.ts";
-import type { Feature } from "@bottega/core/features.ts";
 import { Workspace, type WorkspaceConfig, WorkspaceError } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
@@ -62,22 +60,6 @@ export const SERVE_PROTOCOL = 1;
 const KNOCK_GRACE_MS = 1000;
 /** A host has gathered its burst already: a knock is not held for a second one. */
 const GATHER_MS = 0;
-/**
- * What a session a host opens without naming features runs on: the five switches the IM yardstick picked
- * together (the record kept across turns, the screen as its compaction, handles that stay put, stale windows
- * standing down, the history giving way where that is cheapest). Served on Raft through OAR with qwen3.8-27b,
- * they scored 7.8 of 13 on reading the room over two stages, six runs each, against 7.8 for pi, 7.3 for
- * Claude Code and 7.1 with none of them, and varied least. A host that names a list, an empty one included,
- * gets exactly that list; the desktop and `solve` keep their own default.
- */
-export const SERVED_FEATURES = [
-	"snapshot-increment",
-	"screen-compaction",
-	"stable-handles",
-	"stand-down-stale",
-	"compact-on-cost",
-] as const satisfies readonly Feature[];
-
 type Json = Record<string, unknown>;
 
 class Refusal extends Error {
@@ -326,7 +308,7 @@ async function make(fields: Json): Promise<Workspace> {
 			apps: list(fields.apps),
 			contextBudget: context,
 			instructions: text(fields.instructions),
-			features: list(fields.features) ?? [...SERVED_FEATURES],
+			features: list(fields.features),
 		},
 		readSettings(),
 		// The desktop's new chat: a 64k working desk, reasoning on.

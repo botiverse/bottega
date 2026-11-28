@@ -8,13 +8,14 @@ by an **app** — the apps live in [`../apps/`](../apps/); this package defines
 what one is and ships none — and holds a view of something the app does not
 own: a file on disk, a command's output, a channel on a chat service.
 
-Each turn the **render** paints the visible windows into one screen of text.
-The budget is shared out among them by need, a window that cannot be shown
+The **render** paints the visible windows into one screen of text. The
+budget is shared out among them by need, a window that cannot be shown
 usefully stands down to one line, and the windows are painted least recently
-changed first, so as much of the screen as possible is the same bytes as last
-turn. The **context strategy** decides how that screen reaches the model:
-whole, as one message, every turn; or once, followed by only what changed,
-with the model's own answers kept in between.
+changed first. The **context strategy** decides how that screen reaches the
+model: a record of what was done and said, the screen whole at its start and
+then only what changed, until the history gives way to the screen drawn whole
+again; or, for a host whose own loop keeps the history, the screen alone,
+whole, every step.
 
 What the model can do is every **verb** of every app, plus the window
 controls. An app declares its verbs with typed parameters and one `act`;

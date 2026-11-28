@@ -8,7 +8,7 @@
 
 import { toolsFor } from "./actions.ts";
 import { enabledApps } from "./app.ts";
-import { answersKept, hasFeature } from "./features.ts";
+import { hasFeature } from "./features.ts";
 import { estimateTokens } from "./render.ts";
 import { conversationApp } from "./roles.ts";
 
@@ -141,12 +141,13 @@ ${yourTurn(talk ? speak : null, features)}`;
 }
 
 /**
- * How the screen reaches the model, in the model's own terms. Under an
- * incremental context (`context.ts`) the transcript stays, so the screen is
- * described as what it then is: painted once, then patched.
+ * How the screen reaches the model, in the model's own terms (`context.ts`):
+ * a record of what was done and said, with the windows shown whole and then
+ * as their changes; or, for a host that keeps the history itself, the screen
+ * alone every step.
  */
 function contextSection(features: readonly string[] | undefined): string {
-	if (!hasFeature(features, "fresh-screen") && hasFeature(features, "screen-compaction")) {
+	if (!hasFeature(features, "fresh-screen")) {
 		return `Your conversation keeps what you did — your messages, your reasoning and your
 tool calls, each call's result as one line — and what the user said, but not what
 you saw: that is in the windows. After each step you are shown only the windows
@@ -154,26 +155,6 @@ that changed, each run of lines shown before folded into one, with the rest
 standing as last shown. When the conversation grows long, or after a long pause,
 it is replaced by your windows shown whole. What survives for certain is whatever
 the windows hold.`;
-	}
-	// Under `snapshot-increment` the conversation is kept and the screen is the state: H2's words on pi.
-	if (!hasFeature(features, "fresh-screen") && hasFeature(features, "snapshot-increment")) {
-		return `Your conversation keeps what you did — your messages, your reasoning and your
-tool calls, each call's result as one line — but not what you saw: that is in
-the windows. Your windows are shown whole when the user says or does something
-and when the conversation is cut; on each step after that you are shown only the
-windows that changed, with the rest standing as last shown. When the
-conversation grows long its oldest turns are dropped and the windows are shown
-whole again. What survives for certain is whatever the windows hold.`;
-	}
-	if (!hasFeature(features, "fresh-screen")) {
-		const kept = answersKept(features);
-		const gone = kept
-			? `then all but your last ${kept === 1 ? "answer" : `${kept} answers`} and ${kept === 1 ? "its" : "their"} results are gone`
-			: "then they are gone";
-		return `You are shown your windows whole, then on each step only the windows that
-changed since, with the rest standing as last shown; your earlier messages and
-tool results stay in your context until the screen is shown whole again, and
-${gone}. What survives for certain is whatever the windows hold.`;
 	}
 	return `You have no conversation history. Every turn you are shown one fresh snapshot of
 your windows, and that snapshot is the entire context you get. Your previous

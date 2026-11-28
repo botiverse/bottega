@@ -36,35 +36,23 @@ async function sized(features: Feature[], contextBudget = 32_000) {
 	return ws;
 }
 
-test("under snapshot-increment the room is the screen the session would draw, and the windows get half of it", async () => {
-	const plain = await sized([]);
-	assert.equal(plain.data.viewport.room, undefined, "a session without the switch has no room of its own");
-	const snapshot = await sized(["snapshot-increment"]);
-	const room = snapshot.data.viewport.room ?? 0;
+test("the room is the screen the session would draw whole every step, and the windows get half of it", async () => {
+	const fresh = await sized(["fresh-screen"]);
+	assert.equal(fresh.data.viewport.room, undefined, "a host's fresh screen has no room of its own");
+	const record = await sized([]);
+	const room = record.data.viewport.room ?? 0;
 	// Its own system prompt says how the context works in more words, so its screen is a little smaller.
-	const whole = screenFor(plain.data.config, null);
+	const whole = screenFor(fresh.data.config, null);
 	assert.ok(room <= whole && room > whole * 0.99, `the room ${room} is not the ${whole} the session would draw`);
-	assert.equal(snapshot.data.viewport.budget, Math.floor(room / 2), "the windows do not get half the room");
+	assert.equal(record.data.viewport.budget, Math.floor(room / 2), "the windows do not get half the room");
 });
 
-test("screen-compaction keeps a room and gives the windows half of it, as snapshot-increment does", async () => {
-	const compacting = await sized(["screen-compaction"]);
-	const room = compacting.data.viewport.room ?? 0;
-	assert.ok(room > 0, "screen-compaction has no room of its own");
-	assert.equal(compacting.data.viewport.budget, Math.floor(room / 2));
-});
-
-test("under compact-on-cost the windows get a small screen whatever the context, and the room stays the context's", async () => {
-	const wide = await sized(["screen-compaction"], 256_000);
-	const capped = await sized(["screen-compaction", "compact-on-cost"], 256_000);
-	assert.ok(wide.data.viewport.budget > 100_000, "half of a 256k room");
-	assert.equal(capped.data.viewport.budget, COMPACT_SCREEN);
-	assert.ok(
-		Math.abs((capped.data.viewport.room ?? 0) - (wide.data.viewport.room ?? 0)) < 2_000,
-		"the history has the rest",
-	);
+test("the windows get a small screen whatever the context, and the room stays the context's", async () => {
+	const wide = await sized([], 256_000);
+	assert.equal(wide.data.viewport.budget, COMPACT_SCREEN);
+	assert.ok((wide.data.viewport.room ?? 0) > 4 * COMPACT_SCREEN, "the history has the rest");
 	// A context whose half is under the cap keeps its half.
-	const narrow = await sized(["screen-compaction", "compact-on-cost"], 24_000);
+	const narrow = await sized([], 24_000);
 	assert.equal(narrow.data.viewport.budget, Math.floor((narrow.data.viewport.room ?? 0) / 2));
 	assert.ok(narrow.data.viewport.budget < COMPACT_SCREEN);
 });
@@ -90,6 +78,6 @@ test("the cache's prices are the catalog's, a token: its read price, and its wri
 		);
 	}
 	assert.equal(cachePricesOf(plain), undefined, "the offline model has no prices");
-	// Kept on the viewport only under the feature, where the context strategy reads them.
-	assert.equal((await sized(["screen-compaction", "compact-on-cost"])).data.viewport.cache, undefined);
+	// Kept on the viewport, where the context strategy reads them: none for the offline model.
+	assert.equal((await sized([])).data.viewport.cache, undefined);
 });

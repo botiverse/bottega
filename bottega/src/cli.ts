@@ -17,6 +17,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { type ParseArgsConfig, parseArgs } from "node:util";
+import { keepList } from "@bottega/app-raft/api.ts";
 import { applyAction, openWindow, toolsFor } from "@bottega/core/actions.ts";
 import { ctxOf, type JsonObject, type Urgency } from "@bottega/core/app.ts";
 import { notify } from "@bottega/core/inbox.ts";
@@ -48,6 +49,7 @@ import {
 } from "@bottega/install/index.ts";
 import { refreshCatalog } from "./catalog.ts";
 import { ConfigError, createWorkspace, fitScreen, newWorkspaceConfig } from "./config.ts";
+import { doorbell } from "./doorbell.ts";
 import { runSession } from "./loop.ts";
 import { allModels, FAUX_PROVIDER, ModelError } from "./models.ts";
 import { routeThroughEnvProxy } from "./proxy.ts";
@@ -598,6 +600,34 @@ const COMMANDS: Record<string, Command> = {
 		},
 	},
 
+	doorbell: {
+		summary: "open a session's doorbell on a local port, so a push from outside rings its inbox",
+		usage:
+			"bottega doorbell <session> [--port n] [--raft <raft command>]   (BOTTEGA_DOORBELL_TOKEN: a secret every ring must carry)",
+		options: { port: { type: "string" }, raft: { type: "string" } },
+		async run(values, positionals) {
+			const ws = requireWorkspace(positionals);
+			const port = str(values, "port");
+			if (port !== undefined && !/^\d+$/.test(port)) throw new UsageError("--port is a number");
+			const raftCommand = str(values, "raft");
+			const bell = await doorbell({
+				root: ws.root,
+				session: ws.name,
+				...(port ? { port: Number(port) } : {}),
+				...(process.env.BOTTEGA_DOORBELL_TOKEN ? { token: process.env.BOTTEGA_DOORBELL_TOKEN } : {}),
+				// With the session's raft app: Raft's list is asked for as its wake arrives, and kept where the app reads it.
+				...(raftCommand ? { beforeRaftWake: () => keepList(join(ws.root, "apps", "raft"), raftCommand) } : {}),
+			});
+			console.log(`${ws.name} · doorbell at ${bell.url}`);
+			console.log(`  anything: POST ${bell.url}/notify {"line": "…"}`);
+			console.log(
+				`  Raft: raft agent bridge --wake-adapter wake-channel --wake-channel-endpoint ${bell.url}/raft/wake`,
+			);
+			// Up until it is stopped: the listener holds the process.
+			await new Promise(() => {});
+		},
+	},
+
 	script: {
 		summary: "queue one scripted turn for the offline `faux` provider",
 		usage: "bottega script <workspace> '<think:/text:/action: lines>'",
@@ -767,7 +797,7 @@ const GROUPS: [string, string[]][] = [
 	["running it in batch", ["solve"]],
 	["looking inside", ["render", "windows", "budget", "wm", "set", "script"]],
 	["what a run left behind", ["trace", "replay"]],
-	["from outside", ["notify"]],
+	["from outside", ["notify", "doorbell"]],
 	["apps on this machine", ["app"]],
 ];
 

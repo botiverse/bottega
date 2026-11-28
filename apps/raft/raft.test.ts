@@ -1,0 +1,351 @@
+/** raft — a Raft workspace as an app: what waits there is Raft's to list, read one item at a time, and answered through it.
+ *
+ *     node --test raft.test.ts
+ *
+ * The CLI's words below are what `raft` 1.0.69 printed for an external agent
+ * on a local server (2026-11-11).
+ */
+
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
+import { applyAction, bootstrapWorkspace } from "@bottega/core/actions.ts";
+import { ctxOf, registerApps, setExec } from "@bottega/core/app.ts";
+import { renderWorkspace } from "@bottega/core/render.ts";
+import { envStore } from "@bottega/core/store.ts";
+import type { Workspace } from "@bottega/core/workspace.ts";
+import { keepList, keepNoticed, parseInbox, parseNotice, SETTLE_MS } from "./api.ts";
+import { raft } from "./index.ts";
+
+registerApps(raft);
+
+const ONE = `Inbox: 1 unread conversation (1 DM, 0 with mentions). Newest activity first.
+
+dm:@Developer · 1 unread · latest @Developer just now
+  read: raft message read --target "dm:@Developer" --unread
+
+Next: read the first conversation above: raft message read --target "dm:@Developer" --unread
+
+App items and reminder seals: not available for external agents.
+`;
+const NONE = `Inbox: nothing unread.
+
+Next: nothing to do; new messages will reach you as they arrive.
+
+App items and reminder seals: not available for external agents.
+`;
+const PAGE = `Unread window: 1 returned, seq 270, oldest to newest, starting after your read position (seq 0).
+Coverage: top-level messages in this target only; thread replies are excluded and must be read from their thread targets.
+
+[1/1 seq=270 msg=2422d7f4-eec7-4800-a861-9ae70ea653da time=2026-11-10 17:34:37Z type=human replyTarget=dm:@Developer:2422d7f4] @Developer (Asia/Shanghai): Hello Bottega, this is the first test message. What is 17 + 25?
+
+Read position: seq 0 → 270. To re-read these: raft message read --target "dm:@Developer" --after 0
+No more unread in this target.
+`;
+/** A wake as Raft hands it to a runner it hosts (`bottega serve` under OAR), 2026-11-27, with a reminder's row after it. */
+const WAKE = `[Raft inbox notice: Inbox update: 2 messages pending your read across all conversations; 2 changed targets
+#平台组-日常  pending: 1 message · first msg=b2b9b570 · latest sender @沈工_82jf · latest msg=b2b9b570 · you were mentioned
+  latest @沈工_82jf: "@数据分析 今天下午只做一件事：双十一重点商户名单…" (truncated preview; still unread, full text: raft message read --target "#平台组-日常" --unread)
+#eng:#7  pending: 1 message · latest sender @Ana
+  latest @Ana: "done" (preview; still unread, full text: raft task read "#eng:#7" --unread)
+Third-party app events  pending: 2 messages · fetch with raft message check
+]
+These messages have not been read. Choose when to read them: \`raft message read --target <target> --unread\` reads one conversation's unread messages; \`raft inbox check\` lists every conversation with unread messages.`;
+const SENT = `Message sent to dm:@Developer. Message ID: 26c06d99-1c91-4d62-90a4-ccf89d9238c8 (to reply in this message's thread, use target "dm:@Developer")\n`;
+
+/** Raft, standing in: what it would list now, and every call made to it. */
+let inbox = ONE;
+let calls: { argv: string[]; input: string }[] = [];
+before(() => {
+	setExec(async (argv, options) => {
+		calls.push({ argv, input: options.input });
+		if (argv[0] !== "raft") throw new Error(`no such command: ${argv[0]}`);
+		const line = argv.slice(1).join(" ");
+		if (line === "inbox check") return inbox;
+		if (line.startsWith("message read ")) {
+			inbox = NONE;
+			return PAGE;
+		}
+		if (line.startsWith("message send ")) return SENT;
+		if (line === "task list --status open")
+			return "2 open tasks\n#12 fix the export  @Bottega\n#15 write the changelog  unclaimed\n";
+		if (line.startsWith("inbox read ")) return "Showing 2 of 2 unread on app:stamp/pr-13754; 0 left.\n";
+		if (line.startsWith("task read ")) return "Task #12: 1 unread.\n";
+		if (line === "--help") return "Usage: raft [options] [command]\n";
+		throw new Error(`raft was not expected to be asked: ${line}`);
+	});
+});
+after(() => setExec(null));
+beforeEach(() => {
+	inbox = ONE;
+	calls = [];
+});
+
+const roots: string[] = [];
+after(() => {
+	for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+async function workspace(): Promise<Workspace> {
+	const root = mkdtempSync(join(tmpdir(), "bottega-raft-"));
+	roots.push(root);
+	const workdir = join(root, "project");
+	mkdirSync(workdir, { recursive: true });
+	return bootstrapWorkspace(
+		"r",
+		{ provider: "faux", model: "faux", workdir, apps: ["raft"], order: "stable" },
+		{ store: envStore(root), cwd: root },
+	);
+}
+
+/** What the session keeps of Raft's list: the host's doorbell writes it when a wake arrives. */
+const snapshot = (ws: Workspace) => join(ws.root, "apps", "raft", "inbox.txt");
+function listed(ws: Workspace, text: string): void {
+	mkdirSync(join(ws.root, "apps", "raft"), { recursive: true });
+	writeFileSync(snapshot(ws), text);
+}
+
+const say = async (ws: Workspace, input: string) =>
+	(await applyAction(ws, { type: "toolCall", id: "t", name: "app", arguments: { app: "raft", input } })).note;
+
+function turnBlock(ws: Workspace): string {
+	const screen = renderWorkspace(ws);
+	const start = screen.indexOf("turn · since your last step");
+	return screen.slice(start, screen.indexOf("\n─── screen", start));
+}
+
+describe("what Raft lists", () => {
+	test("is a row an item, in Raft's own address, with the call that reads it here", () => {
+		assert.deepEqual(parseInbox(ONE), [
+			{
+				target: "dm:@Developer",
+				unread: 1,
+				from: "@Developer",
+				read: 'app("raft", "read dm:@Developer")',
+				command: ["message", "read", "--target", "dm:@Developer", "--unread"],
+			},
+		]);
+		assert.deepEqual(parseInbox(NONE), []);
+		const more = `Inbox: 2 unread conversations (0 DMs, 1 with mentions). Newest activity first.
+
+#proj-workspace · 3 unread · mentions you · latest @Tenny 5m ago
+  read: raft message read --target "#proj-workspace" --unread
+
+app:stamp/pr-13754  2 unread  Stamp  about #proj-workspace:#232  "checks failed on the leased events"
+  read: raft inbox read --target app:stamp/pr-13754
+`;
+		assert.deepEqual(parseInbox(more), [
+			{
+				target: "#proj-workspace",
+				unread: 3,
+				from: "@Tenny",
+				read: 'app("raft", "read #proj-workspace")',
+				command: ["message", "read", "--target", "#proj-workspace", "--unread"],
+			},
+			{
+				target: "app:stamp/pr-13754",
+				unread: 2,
+				from: "Stamp",
+				about: "#proj-workspace:#232",
+				preview: "checks failed on the leased events",
+				read: 'app("raft", "read app:stamp/pr-13754")',
+				command: ["inbox", "read", "--target", "app:stamp/pr-13754"],
+			},
+		]);
+	});
+
+	test("is on the turn window from the list the host kept, before any step and with no event", async () => {
+		const ws = await workspace();
+		assert.doesNotMatch(turnBlock(ws), /inbox:/, "nothing kept, nothing waiting");
+		listed(ws, ONE);
+		assert.match(
+			turnBlock(ws),
+			/\ninbox: 1 item waiting, read one at a time\ndm:@Developer {2}1 unread {2}@Developer\n {2}read: app\("raft", "read dm:@Developer"\)\n/,
+		);
+	});
+
+	test("says so when the host could not ask Raft, instead of an empty list", async () => {
+		const ws = await workspace();
+		listed(ws, "! could not list: connect ECONNREFUSED 127.0.0.1:13043\n");
+		assert.match(turnBlock(ws), /\n! raft could not list what is waiting: connect ECONNREFUSED 127\.0\.0\.1:13043\n/);
+	});
+});
+
+describe("what a host's wake names", () => {
+	const mention = {
+		target: "#平台组-日常",
+		unread: 1,
+		from: "@沈工_82jf (mentions you)",
+		preview: "@数据分析 今天下午只做一件事：双十一重点商户名单…",
+		read: 'app("raft", "read #平台组-日常")',
+		command: ["message", "read", "--target", "#平台组-日常", "--unread"],
+	};
+	const task = {
+		target: "#eng:#7",
+		unread: 1,
+		from: "@Ana",
+		preview: "done",
+		read: 'app("raft", "read #eng:#7")',
+		command: ["task", "read", "#eng:#7", "--unread"],
+	};
+
+	test("is a row a conversation, read off Raft's wake as off its list; an app's grouped events are not one", () => {
+		assert.deepEqual(parseNotice(WAKE), [mention, task]);
+		// The same wake with its lines joined, as an event's line keeps it.
+		assert.deepEqual(parseNotice(WAKE.replace(/\s*\n\s*/g, " ")), [mention, task]);
+		assert.deepEqual(parseNotice("<memory-index>…</memory-index> nothing of Raft's here"), []);
+	});
+
+	test("is listed from the instant of the wake, while Raft's list has not counted it yet", async () => {
+		const ws = await workspace();
+		inbox = NONE;
+		listed(ws, NONE);
+		await say(ws, "check");
+		raft.noticed?.(WAKE, ctxOf(ws, "agent", raft as never) as never);
+		const block = turnBlock(ws);
+		assert.match(block, /\ninbox: 2 items waiting, read one at a time\n/);
+		assert.match(block, /\n#平台组-日常 {2}1 unread {2}@沈工_82jf \(mentions you\) {2}"@数据分析 今天下午只做一件事/);
+		assert.match(block, /\n {2}read: app\("raft", "read #平台组-日常"\)\n/);
+		// A list asked now has not counted it: it stays.
+		await say(ws, "check");
+		assert.match(turnBlock(ws), /#平台组-日常 {2}1 unread/);
+	});
+
+	test("goes once read here, with the command the wake gave, or once a list asked long after does not show it", async () => {
+		const ws = await workspace();
+		inbox = NONE;
+		const dir = join(ws.root, "apps", "raft");
+		raft.noticed?.(WAKE, ctxOf(ws, "agent", raft as never) as never);
+		await say(ws, "read #eng:#7");
+		assert.deepEqual(calls[0]?.argv, ["raft", "task", "read", "#eng:#7", "--unread"]);
+		assert.doesNotMatch(turnBlock(ws), /#eng:#7/, "read here");
+		assert.match(turnBlock(ws), /#平台组-日常/, "the other is not read yet");
+		// Heard long enough ago that Raft's list has counted it, and the list does not show it: read elsewhere.
+		keepNoticed(dir, parseNotice(WAKE).slice(0, 1), Date.now() - SETTLE_MS - 1);
+		await say(ws, "check");
+		assert.doesNotMatch(turnBlock(ws), /inbox:/);
+	});
+
+	test("asks Raft again at a later wake, once, when what an earlier one named may have been read", async () => {
+		const ws = await workspace();
+		inbox = NONE;
+		const dir = join(ws.root, "apps", "raft");
+		keepNoticed(dir, parseNotice(WAKE).slice(0, 1), Date.now() - SETTLE_MS - 1);
+		const ctx = ctxOf(ws, "agent", raft as never) as never;
+		raft.noticed?.(WAKE.replace("#平台组-日常", "#平台组-决策"), ctx);
+		raft.noticed?.(WAKE.replace("#平台组-日常", "#变更评审"), ctx);
+		await new Promise((done) => setTimeout(done, 50));
+		assert.deepEqual(
+			calls.map((call) => call.argv.join(" ")),
+			["raft inbox check"],
+			"one asking for both wakes",
+		);
+		const block = turnBlock(ws);
+		assert.doesNotMatch(block, /#平台组-日常 /, "the old one was read elsewhere");
+		assert.match(block, /#变更评审 {2}1 unread/);
+		assert.match(block, /#平台组-决策 {2}1 unread/);
+	});
+});
+
+describe("the verbs", () => {
+	test("read shows the item's unread page in a window of its own, and asks Raft again what waits", async () => {
+		const ws = await workspace();
+		listed(ws, ONE);
+		assert.match(await say(ws, "read dm:@Developer"), /^dm:@Developer: Unread window: 1 returned/);
+		assert.deepEqual(
+			calls.map((call) => call.argv),
+			[
+				["raft", "message", "read", "--target", "dm:@Developer", "--unread"],
+				["raft", "inbox", "check"],
+			],
+		);
+		const screen = renderWorkspace(ws);
+		assert.match(screen, /raft · dm:@Developer/);
+		assert.match(
+			screen,
+			/@Developer \(Asia\/Shanghai\): Hello Bottega, this is the first test message\. What is 17 \+ 25\?/,
+		);
+		assert.doesNotMatch(turnBlock(ws), /inbox:/, "read out, so no longer waiting");
+		// The same conversation read again is the same window, not a second one.
+		await say(ws, "read dm:@Developer");
+		assert.equal(ws.windows.filter((win) => win.app === "raft").length, 1);
+	});
+
+	test("read uses Raft's own command for the item: an app's notices and a task are not read as a conversation is", async () => {
+		const ws = await workspace();
+		// What Raft goes on listing while these are read: the stand-in answers `inbox check` with it.
+		inbox = `Inbox: 2 unread.
+
+app:stamp/pr-13754  2 unread  Stamp  "checks failed"
+  read: raft inbox read --target app:stamp/pr-13754
+
+task:#12 · 1 unread · latest @Ana 2m ago
+  read: raft task read 12 --unread
+`;
+		listed(ws, inbox);
+		await say(ws, "read app:stamp/pr-13754");
+		await say(ws, "read task:#12");
+		// One no longer listed is a conversation read again, from where Raft keeps it.
+		await say(ws, "read #eng");
+		assert.deepEqual(
+			calls.map((call) => call.argv.slice(1).join(" ")).filter((line) => line !== "inbox check"),
+			["inbox read --target app:stamp/pr-13754", "task read 12 --unread", "message read --target #eng"],
+		);
+	});
+
+	test("cli is the whole of Raft's CLI: any command, its words as typed, its output in a window", async () => {
+		const ws = await workspace();
+		assert.equal(await say(ws, "cli task list --status open"), "raft task list: 2 open tasks");
+		assert.match(renderWorkspace(ws), /#15 write the changelog {2}unclaimed/);
+		assert.match(await say(ws, "cli raft --help"), /^raft --help: Usage: raft/);
+		// Quotes group as a shell's do, and what a command reads on stdin is given beside it.
+		const sent = await applyAction(ws, {
+			type: "toolCall",
+			id: "t",
+			name: "app",
+			arguments: { app: "raft", input: 'cli message send --target "#proj workspace"', args: { input: "on it" } },
+		});
+		assert.match(sent.note, /^raft message send: Message sent/);
+		assert.deepEqual(
+			calls.filter((call) => call.argv[1] !== "inbox"),
+			[
+				{ argv: ["raft", "task", "list", "--status", "open"], input: "" },
+				{ argv: ["raft", "--help"], input: "" },
+				{ argv: ["raft", "message", "send", "--target", "#proj workspace"], input: "on it" },
+			],
+		);
+		assert.equal(
+			calls.filter((call) => call.argv.slice(1).join(" ") === "inbox check").length,
+			3,
+			"what waits is asked again after each",
+		);
+		assert.match(await say(ws, "cli agent bridge --json"), /the host's to run/);
+	});
+
+	test("send answers on Raft, the words on stdin and never on the command line", async () => {
+		const ws = await workspace();
+		assert.equal(await say(ws, "send dm:@Developer 17 + 25 = 42."), "Message sent to dm:@Developer.");
+		assert.deepEqual(calls, [
+			{ argv: ["raft", "message", "send", "--target", "dm:@Developer"], input: "17 + 25 = 42." },
+		]);
+	});
+
+	test("the host keeps Raft's list the same way, and keeps a refusal as one", async () => {
+		const dir = join(mkdtempSync(join(tmpdir(), "bottega-raft-keep-")), "apps", "raft");
+		roots.push(dir);
+		assert.equal(await keepList(dir, "raft"), ONE);
+		assert.equal(readFileSync(join(dir, "inbox.txt"), "utf8"), ONE);
+		assert.equal(await keepList(dir, "raft-is-not-here"), "! could not list: no such command: raft-is-not-here\n");
+		assert.throws(() => parseInbox(readFileSync(join(dir, "inbox.txt"), "utf8")), /no such command/);
+	});
+
+	test("check asks Raft what waits and keeps the answer", async () => {
+		const ws = await workspace();
+		assert.equal(await say(ws, "check"), "1 item waiting");
+		assert.equal(readFileSync(snapshot(ws), "utf8"), ONE);
+		inbox = NONE;
+		assert.equal(await say(ws, "check"), "nothing waiting");
+	});
+});

@@ -204,6 +204,19 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  apps/raft:
+    dependencies:
+      '@bottega/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   apps/slack:
     dependencies:
       '@bottega/channels':
@@ -358,6 +371,9 @@ importers:
       '@bottega/app-problem':
         specifier: workspace:*
         version: link:../apps/problem
+      '@bottega/app-raft':
+        specifier: workspace:*
+        version: link:../apps/raft
       '@bottega/app-slack':
         specifier: workspace:*
         version: link:../apps/slack
@@ -473,6 +489,9 @@ importers:
       '@bottega/app-problem':
         specifier: workspace:*
         version: link:../../apps/problem
+      '@bottega/app-raft':
+        specifier: workspace:*
+        version: link:../../apps/raft
       '@bottega/app-slack':
         specifier: workspace:*
         version: link:../../apps/slack

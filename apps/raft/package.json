@@ -1,0 +1,31 @@
+{
+	"name": "@bottega/app-raft",
+	"version": "0.2.0",
+	"private": true,
+	"description": "The raft app: a Raft workspace through its CLI",
+	"license": "Apache-2.0",
+	"author": "Richard Chien <stdrc@outlook.com>",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/botiverse/bottega.git",
+		"directory": "apps/raft"
+	},
+	"type": "module",
+	"exports": {
+		"./*": "./*"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"check": "tsc --noEmit",
+		"test": "node --test '*.test.ts'"
+	},
+	"dependencies": {
+		"@bottega/core": "workspace:*"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.5",
+		"typescript": "^7.0.2"
+	}
+}

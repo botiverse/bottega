@@ -12,6 +12,7 @@
 import { browser } from "@bottega/app-browser/index.ts";
 import { discord } from "@bottega/app-discord/index.ts";
 import { problem } from "@bottega/app-problem/index.ts";
+import { raft } from "@bottega/app-raft/index.ts";
 import { slack } from "@bottega/app-slack/index.ts";
 import { installStandardApps, SHIPPED } from "@bottega/apps/index.ts";
 import { type AppDef, getApp, hasApp, registerApps, resolveConfig } from "@bottega/core/app.ts";
@@ -44,7 +45,7 @@ function isRemote(manifest: Manifest): manifest is McpSpec & { mcp: { url: strin
 export async function installApps(): Promise<void> {
 	installStandardApps();
 	// The ones over a service that are code; the rest of what ships is a manifest each, under `SHIPPED`.
-	registerApps(...([slack, discord, browser, problem] as AppDef[]));
+	registerApps(...([slack, discord, raft, browser, problem] as AppDef[]));
 	for (const dir of [SHIPPED, appsDir()]) {
 		for (const { name, error } of await registerPackages(dir)) {
 			if (error) console.error(`skipping app ${name}: ${error}`);

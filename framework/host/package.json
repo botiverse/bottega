@@ -25,6 +25,7 @@
 		"@bottega/app-browser": "workspace:*",
 		"@bottega/app-discord": "workspace:*",
 		"@bottega/app-problem": "workspace:*",
+		"@bottega/app-raft": "workspace:*",
 		"@bottega/app-slack": "workspace:*",
 		"@bottega/apps": "workspace:*",
 		"@bottega/core": "workspace:*",

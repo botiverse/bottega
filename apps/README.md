@@ -101,6 +101,17 @@ A Discord server's text channels, as the channels app over Discord's API:
 the same windows and verbs as Slack, a reply referencing the message it
 answers. Needs a bot token and the server id, set in Settings › Apps.
 
+## raft
+
+A Raft workspace, as Raft gives it to an agent: its inbox of conversations
+and app notices, read through the `raft` command line. The turn window lists
+what waits (`raft inbox check`) at every step until Raft says it is read;
+`read <target>` gives out one item's unread page, `send <target> <text>` is
+the only way to be heard there, and `cli <command>` passes anything else the
+`raft` CLI can do straight through. A wake reaches the session through
+`bottega doorbell --raft` or a host that runs it under `bottega serve`.
+Needs the `raft` CLI signed in as the agent.
+
 ## problem
 
 For a run with nobody to talk to — a benchmark task. One locked window holds

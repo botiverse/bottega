@@ -8,7 +8,7 @@
  */
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,4 +106,58 @@ test("notify reaches a session from outside it, and the session's screen points 
 	assert.match(told.stdout, /← ci: run 4812 failed .* \(wake\)/);
 	assert.match(cli("render", session).stdout, /\nci: run 4812 failed — `sh gh run view 4812`\nyou/);
 	assert.equal(cli("notify", session, "x", "--urgency", "loud").status, 2, "an urgency it does not know is refused");
+});
+
+test("doorbell opens a session's door on a local port, and a Raft wake through it is on the session's screen", async () => {
+	const home = mkdtempSync(join(tmpdir(), "bottega-home-"));
+	const workdir = realpathSync(mkdtempSync(join(tmpdir(), "bottega-work-")));
+	const env = { ...process.env, BOTTEGA_HOME: home, BOTTEGA_DOORBELL_TOKEN: "s3cret" };
+	const script = join(import.meta.dirname, "cli.ts");
+	const cli = (...args: string[]) =>
+		spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env, cwd: workdir });
+	assert.equal(
+		cli("solve", "--provider", "faux", "--model", "faux", "--steps", "1", "--workdir", workdir, "--", "x").status,
+		0,
+	);
+	const project = readdirSync(join(home, "projects")).map((slug) => join(home, "projects", slug))[0] as string;
+	const session = readdirSync(project).find((entry) => existsSync(join(project, entry, "workspace.json")));
+	assert.ok(session, "solve left no session");
+
+	const door = spawn(process.execPath, [script, "doorbell", session], { env, cwd: workdir });
+	try {
+		const url = await new Promise<string>((found, failed) => {
+			let said = "";
+			door.stdout.on("data", (chunk: Buffer) => {
+				said += chunk.toString("utf8");
+				const at = /doorbell at (http:\/\/127\.0\.0\.1:\d+)/.exec(said);
+				if (at?.[1]) found(at[1]);
+			});
+			door.once("exit", (code) => failed(new Error(`doorbell left with ${code}: ${said}`)));
+		});
+		const wake = {
+			schema: "raft-channel-wake.v1",
+			attemptId: "a1",
+			eventId: "e1",
+			messageId: "m1",
+			agentId: "agent-1",
+			profile: "bottega",
+			coreSessionId: "c1",
+			adapterInstance: "default",
+			occurredAt: "2026-11-11T01:00:00.000Z",
+		};
+		const post = (token: string) =>
+			fetch(`${url}/raft/wake`, {
+				method: "POST",
+				headers: { "content-type": "application/json", "x-raft-bridge-token": token },
+				body: JSON.stringify(wake),
+			});
+		assert.equal((await post("guess")).status, 401, "the token comes from the environment");
+		assert.deepEqual(await (await post("s3cret")).json(), { ok: true, runtimeSession: session });
+		assert.match(
+			cli("render", session).stdout,
+			/\nraft: something new waits in your Raft inbox — `raft inbox check` lists it\nyou/,
+		);
+	} finally {
+		door.kill();
+	}
 });

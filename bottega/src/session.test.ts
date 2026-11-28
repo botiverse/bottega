@@ -20,7 +20,7 @@ import { transcript } from "@bottega/core/roles.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
-import { step } from "./loop.ts";
+import { setRetryDelays, step } from "./loop.ts";
 import type { Runtime } from "./runtime.ts";
 import { COMMANDS, type Doc, type Doing, type Entry, type Presenter, Session } from "./session.ts";
 
@@ -30,7 +30,11 @@ const roots: string[] = [];
 process.env.BOTTEGA_HOME = mkdtempSync(join(tmpdir(), "bottega-home-"));
 roots.push(process.env.BOTTEGA_HOME);
 
+// A step the provider fails is asked again after waits of up to ninety seconds: here, after none.
+setRetryDelays([0, 0, 0, 0]);
+
 after(() => {
+	setRetryDelays(null);
 	for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
@@ -534,5 +538,120 @@ describe("the world starting a turn", () => {
 			view.notes.join(" | "),
 		);
 		assert.equal(ws.data.step, 1);
+	});
+});
+
+describe("a step the provider fails, with a person in the session", () => {
+	// What ended two long-running sessions on 2026-11-12, each on the first one.
+	const timedOut = "stop: error Request timed out.";
+
+	/** A session whose every scripted failure is one failed step: pi's own retries are off. */
+	async function failing(turns: string[]): Promise<{ ws: Workspace; view: Recorder }> {
+		const { ws, view } = await fixture(turns);
+		ws.data.config.runtime = { baseUrl: null, thinking: null, retries: 0 } satisfies Runtime;
+		return { ws, view };
+	}
+
+	const retries = (view: Recorder) => view.notes.filter((note) => note.includes("trying again"));
+	const errors = (view: Recorder) => view.notes.filter((note) => note.includes("hit an error"));
+
+	test("is asked again and the turn goes on: each retry is said, and no error is", async () => {
+		const { ws, view } = await failing([timedOut, timedOut, 'action: chat_post {"text": "here, on the third try"}']);
+		const session = new Session(ws, view, { maxSteps: 4 });
+		session.submit("are you there?");
+		view.onIdle = () => session.leave();
+		await session.run();
+
+		assert.deepEqual(retries(view), [
+			"(inference error: Request timed out. — trying again now, retry 1 of 4)",
+			"(inference error: Request timed out. — trying again now, retry 2 of 4)",
+		]);
+		assert.deepEqual(errors(view), []);
+		assert.equal(view.turns.at(-1)?.text, "here, on the third try");
+		// The try that stood was not the request that failed: its screen says what happened to the last two.
+		assert.match(
+			screenAt(ws, 1),
+			/\n! the provider failed the last 2 request\(s\): inference error: Request timed out\. — this step is a retry/,
+		);
+		// And a step that stands puts the failures behind it.
+		assert.doesNotMatch(screenAt(ws, 2), /the provider failed/);
+		assert.equal(ws.data.inferenceFailures, undefined);
+	});
+
+	test("more times than it is asked again ends the turn on the error, as one failure used to", async () => {
+		const { ws, view } = await failing([
+			...Array.from({ length: 5 }, () => timedOut),
+			'action: chat_post {"text": "never asked for"}',
+		]);
+		const session = new Session(ws, view, { maxSteps: 4 });
+		session.submit("are you there?");
+		view.onIdle = () => session.leave();
+		await session.run();
+
+		assert.equal(retries(view).length, 4);
+		assert.match(retries(view).at(-1) ?? "", /retry 4 of 4\)$/);
+		// From there, what a failed step has always left: the error, the silence, and no step taken.
+		assert.deepEqual(view.notes.slice(4), [
+			"(the agent hit an error: inference error: Request timed out.)",
+			"(the agent stopped without saying anything)",
+		]);
+		assert.equal(ws.data.step, 0);
+		assert.equal(ws.shiftScript(), 'action: chat_post {"text": "never asked for"}');
+	});
+
+	test("is not asked again once the person stops the agent, and the wait ends with the stop", async () => {
+		const { ws, view } = await failing([timedOut, 'action: chat_post {"text": "never asked for"}']);
+		// Long enough that nothing but the stop can end this wait, and that whoever
+		// breaks it waits twenty seconds for the red, not ninety.
+		setRetryDelays([20_000]);
+		try {
+			const session = new Session(ws, view, { maxSteps: 4 });
+			session.submit("are you there?");
+			const running = session.run();
+			await until(() => retries(view).length > 0);
+			assert.deepEqual(retries(view), ["(inference error: Request timed out. — trying again in 20s, retry 1 of 4)"]);
+
+			const started = Date.now();
+			assert.ok(session.interrupt(), "a turn waiting to try again can be stopped like any other");
+			await until(() => view.busyStates.at(-1) === null);
+			const waited = Date.now() - started;
+			session.leave();
+			await running;
+
+			assert.ok(waited < 2000, `the stop waited ${waited}ms on a retry nobody wanted`);
+			assert.equal(retries(view).length, 1);
+			// A stop the person asked for is not an error to report back to them.
+			assert.deepEqual(errors(view), []);
+			assert.equal(ws.data.step, 0);
+			assert.equal(ws.shiftScript(), 'action: chat_post {"text": "never asked for"}');
+		} finally {
+			setRetryDelays([0, 0, 0, 0]);
+		}
+	});
+
+	test("is not a step the person stopped mid-call: that one is neither asked again nor kept as a failure", async () => {
+		// A provider that never answers, so there is a call in flight to stop.
+		const server = createServer(() => {});
+		await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+		const port = (server.address() as { port: number }).port;
+		const { ws, view } = await fixture();
+		ws.data.config.provider = "anthropic";
+		ws.data.config.model = "claude-opus-5";
+		ws.data.config.runtime = { baseUrl: `http://127.0.0.1:${port}`, thinking: null, retries: 0 } satisfies Runtime;
+		process.env.ANTHROPIC_API_KEY ??= "not-a-real-key";
+		const session = new Session(ws, view, { maxSteps: 1 });
+		session.submit("hello");
+		const running = session.run();
+
+		await until(() => view.busyStates.some((state) => state?.startsWith("thinking")));
+		assert.ok(session.interrupt());
+		await until(() => view.busyStates.at(-1) === null);
+		session.leave();
+		await running;
+		server.close();
+
+		assert.deepEqual(retries(view), []);
+		assert.deepEqual(errors(view), []);
+		assert.equal(ws.data.inferenceFailures, undefined);
 	});
 });

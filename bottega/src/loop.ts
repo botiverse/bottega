@@ -54,7 +54,14 @@ const MAX_OUTPUT_TOKENS = 32_000;
 
 /** How many times one step is asked again after the provider fails it, and the waits between. */
 const INFERENCE_RETRIES = 4;
-const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 90_000];
+const RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 45_000, 90_000];
+
+let retryDelays = RETRY_DELAYS_MS;
+
+/** Stand in for the waits between one step's tries, or `null` for the real ones: a test does not wait ninety seconds. */
+export function setRetryDelays(ms: readonly number[] | null): void {
+	retryDelays = ms ?? RETRY_DELAYS_MS;
+}
 
 /**
  * How many times a step whose every answer was cut is tried again, with the
@@ -82,11 +89,74 @@ export async function runSession(
 ): Promise<SessionResult> {
 	let steps = 0;
 	let outcome = "steps_exhausted";
+	// A try the provider failed spends one of the run's steps, as it did when
+	// the retry was this loop going round, and a run with none left is not
+	// asked again: its ending is the budget's, not the failure's.
+	const spent = new AbortController();
 	for (let i = 0; i < options.limit; i += 1) {
 		let report: StepReport;
 		try {
-			report = await step(ws);
+			report = await stepWithRetries(ws, spent.signal, undefined, () => {
+				i += 1;
+				if (i >= options.limit) spent.abort();
+			});
 		} catch (error) {
+			if (!spent.signal.aborted) outcome = `inference_error: ${error instanceof Error ? error.message : String(error)}`;
+			break;
+		}
+		steps = report.step;
+		options.onStep?.(report);
+		const ended = runEnded(report);
+		if (ended) {
+			outcome = ended;
+			break;
+		}
+	}
+	return { steps, outcome };
+}
+
+/**
+ * Wait `ms`, or until `signal` fires: a person who stops the agent is not
+ * kept for the rest of a wait that can be ninety seconds.
+ */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+	return new Promise((done) => {
+		if (signal?.aborted) return done();
+		const over = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", over);
+			done();
+		};
+		const timer = setTimeout(over, ms);
+		signal?.addEventListener("abort", over, { once: true });
+	});
+}
+
+/**
+ * One step, asked again when the provider fails it: what a run and a session
+ * with a person in it both take their steps through.
+ *
+ * It was the headless run's alone, and a session's turn ended on the first
+ * failure: on 2026-11-12 two of seven long-running sessions were lost to one
+ * "Request timed out." that a run would have carried through.
+ *
+ * `onRetry` hears each retry before its wait, in a sentence for whoever is
+ * watching. A stop — `signal` — ends the wait at once and the step is not
+ * asked again; that, and a step out of tries, throw what `step` threw.
+ */
+export async function stepWithRetries(
+	ws: Workspace,
+	signal?: AbortSignal,
+	onProgress?: (progress: Progress) => void,
+	onRetry?: (said: string) => void,
+): Promise<StepReport> {
+	for (;;) {
+		let report: StepReport;
+		try {
+			report = await step(ws, signal, onProgress);
+		} catch (error) {
+			// A step that was stopped did not fail, and nobody is waiting for it.
+			if (signal?.aborted) throw error;
 			const message = error instanceof Error ? error.message : String(error);
 			// A provider that refused or dropped one request has not ended the
 			// work: the workspace is untouched, so the step is asked again, with
@@ -100,10 +170,8 @@ export async function runSession(
 			// failure of it after that is held to the cut's allowance.
 			const cuts = ws.data.cutAnswers?.step === ws.data.step + 1 ? ws.data.cutAnswers.count : 0;
 			const cutShort = error instanceof CutShortError || cuts > 0;
-			if (failures > (cutShort ? CUT_RETRIES : INFERENCE_RETRIES) || cuts >= MAX_CUT_ANSWERS) {
-				outcome = `inference_error: ${message}`;
-				break;
-			}
+			const allowance = cutShort ? CUT_RETRIES : INFERENCE_RETRIES;
+			if (failures > allowance || cuts >= MAX_CUT_ANSWERS) throw error;
 			// A screen the provider would not take is retried smaller: the request
 			// drops by a third and the windows stand down to fit, which is what a
 			// person does when told "too long". With the model's tokens counted,
@@ -126,29 +194,28 @@ export async function runSession(
 			ws.data.inferenceFailures = { count: failures, last: message, step: ws.data.step };
 			ws.save();
 			// A provider is given time to come back; a step cut short is not waiting on anyone.
-			const delay = cutShort ? 0 : (RETRY_DELAYS_MS[failures - 1] ?? 60_000);
+			const delay = cutShort ? 0 : (retryDelays[failures - 1] ?? 60_000);
 			// Out loud, into the run's log: a retry that leaves no trace looks like
 			// an agent that stopped thinking (2026-09-18, a run that lost its last
 			// minutes this way and was killed at the cap).
 			console.error(
 				`! inference failed (${message.slice(0, 600)}) — retry ${failures} of ${INFERENCE_RETRIES} in ${delay / 1000}s`,
 			);
-			await new Promise((done) => setTimeout(done, delay));
+			// What failed, without the advice `step` adds after its dash for when
+			// the failure is the last word: "say anything to try the step again"
+			// is not what to tell someone while it is being tried again.
+			const what = (message.split(" — ")[0] ?? message).slice(0, 200);
+			onRetry?.(`${what} — trying again ${delay ? `in ${delay / 1000}s` : "now"}, retry ${failures} of ${allowance}`);
+			await pause(delay, signal);
+			if (signal?.aborted) throw error;
 			continue;
 		}
 		if (ws.data.inferenceFailures) {
 			delete ws.data.inferenceFailures;
 			ws.save();
 		}
-		steps = report.step;
-		options.onStep?.(report);
-		const ended = runEnded(report);
-		if (ended) {
-			outcome = ended;
-			break;
-		}
+		return report;
 	}
-	return { steps, outcome };
 }
 
 /**

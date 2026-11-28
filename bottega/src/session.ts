@@ -16,7 +16,7 @@ import { renderWorkspace } from "@bottega/core/render.ts";
 import { conversationApp, isSpeaking, personSays, transcript } from "@bottega/core/roles.ts";
 import type { Workspace } from "@bottega/core/workspace.ts";
 import type { ToolCall } from "@earendil-works/pi-ai";
-import { type Progress, step } from "./loop.ts";
+import { type Progress, stepWithRetries } from "./loop.ts";
 
 /** One line of the journal, as the app records it. */
 export interface Entry {
@@ -490,7 +490,12 @@ export class Session {
 				// how long it has been.
 				this.view.busy?.({ text: `thinking · step ${this.ws.data.step + 1}` });
 				this.stopping = new AbortController();
-				const report = await step(this.ws, this.stopping.signal, (progress) => this.progressing(progress));
+				const report = await stepWithRetries(
+					this.ws,
+					this.stopping.signal,
+					(progress) => this.progressing(progress),
+					(said) => this.view.note(`(${said})`),
+				);
 				this.drain();
 				turnUp?.observe(this.ws, taken + 1);
 				this.view.busy?.({ text: this.doing() });

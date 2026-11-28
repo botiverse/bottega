@@ -13,14 +13,15 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
-import { REFUSED, STALL_STOP } from "@bottega/core/render.ts";
+import { REFUSED, renderFrame, STALL_STOP } from "@bottega/core/render.ts";
 import { personSays, transcript } from "@bottega/core/roles.ts";
+import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
-import { runSession, step } from "./loop.ts";
+import { runSession, setRetryDelays, step } from "./loop.ts";
 
 installStandardApps();
 
@@ -224,6 +225,66 @@ describe("an answer cut at the output limit", () => {
 		const workdir = ws.data.config.workdir;
 		assert.equal(existsSync(join(workdir, "cut.txt")), false);
 		assert.equal(readFileSync(join(workdir, "whole.txt"), "utf8"), "the whole file");
+	});
+});
+
+describe("a step the provider fails", () => {
+	const timedOut = "stop: error Request timed out.";
+	const look = 'action: ls {"path": "."}';
+
+	/** A run whose every scripted failure is one failed step: pi's own retries are off. */
+	async function failing(turns: string[]): Promise<Workspace> {
+		const ws = await session(turns);
+		ws.data.config.runtime = { ...ws.data.config.runtime, retries: 0 };
+		return ws;
+	}
+
+	before(() => setRetryDelays([0, 0, 0, 0]));
+	after(() => setRetryDelays(null));
+
+	test("is asked again with the failure on its screen, out loud, and a step that stands clears it", async () => {
+		const ws = await failing([timedOut, timedOut, 'action: chat_post {"text": "back"}', "text: (stops)"]);
+		const said: string[] = [];
+		const error = console.error;
+		console.error = (...args: unknown[]) => said.push(args.join(" "));
+		let run: Awaited<ReturnType<typeof runSession>>;
+		try {
+			run = await runSession(ws, { limit: 10 });
+		} finally {
+			console.error = error;
+		}
+		assert.deepEqual(run, { steps: 2, outcome: "done" });
+		// The line a bench's log is read for.
+		assert.deepEqual(said, [
+			"! inference failed (inference error: Request timed out.) — retry 1 of 4 in 0s",
+			"! inference failed (inference error: Request timed out.) — retry 2 of 4 in 0s",
+		]);
+		const [first, second] = ws.frames<Frame>().map(renderFrame);
+		assert.match(
+			first ?? "",
+			/\n! the provider failed the last 2 request\(s\): inference error: Request timed out\. — this step is a retry/,
+		);
+		assert.doesNotMatch(second ?? "", /the provider failed/);
+		assert.equal(ws.data.inferenceFailures, undefined);
+	});
+
+	test("four times over ends the run as an inference error, on the fifth failure", async () => {
+		const ws = await failing([...Array.from({ length: 5 }, () => timedOut), look]);
+		const { steps, outcome } = await runSession(ws, { limit: 10 });
+		assert.equal(outcome, "inference_error: inference error: Request timed out.");
+		assert.equal(steps, 0);
+		assert.equal(ws.data.inferenceFailures?.count, 4);
+		assert.equal(ws.shiftScript(), look);
+	});
+
+	test("spends one of the run's steps on each try, and a run with none left is not asked again", async () => {
+		const two = await failing([timedOut, look, look, look]);
+		assert.deepEqual(await runSession(two, { limit: 2 }), { steps: 1, outcome: "steps_exhausted" });
+		const one = await failing([timedOut, look]);
+		assert.deepEqual(await runSession(one, { limit: 1 }), { steps: 0, outcome: "steps_exhausted" });
+		assert.equal(one.shiftScript(), look);
+		// The failure stays on the workspace for whoever runs it next.
+		assert.equal(one.data.inferenceFailures?.count, 1);
 	});
 });
 

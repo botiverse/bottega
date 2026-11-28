@@ -21,14 +21,14 @@ import { resolve } from "node:path";
 import { DEFAULT_APPS } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { getApp, missingConfig } from "@bottega/core/app.ts";
-import { keepsRecord, snapshotScreen } from "@bottega/core/context.ts";
-import { FEATURES, isFeature } from "@bottega/core/features.ts";
+import { COMPACT_SCREEN, keepsRecord, snapshotScreen } from "@bottega/core/context.ts";
+import { FEATURES, hasFeature, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { scaleOf, startCount, type TokenScale } from "@bottega/core/tokens.ts";
 import { type Order, steadyBudget, type Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { rememberTokens, tokenPrior } from "@bottega/host/tokens.ts";
-import { FAUX_PROVIDER, screenBudget, tokenModel } from "./models.ts";
+import { FAUX_PROVIDER, knownModel, screenBudget, tokenModel } from "./models.ts";
 import type { Runtime, Thinking } from "./runtime.ts";
 import { type Settings, settingsFile } from "./settings.ts";
 
@@ -126,7 +126,23 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 export function screenFor(config: WorkspaceConfig, tokens?: TokenScale | null): number {
 	const screen = screenBudget(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
 	// Under `snapshot-increment` the windows take half the room and the record the rest.
-	return keepsRecord(config.features) ? snapshotScreen(screen, tokens?.chrome ?? 0) : screen;
+	if (!keepsRecord(config.features)) return screen;
+	const half = snapshotScreen(screen, tokens?.chrome ?? 0);
+	// Under `compact-on-cost` a screen is a compaction, and small whatever the context.
+	return hasFeature(config.features, "compact-on-cost") ? Math.min(half, COMPACT_SCREEN) : half;
+}
+
+/**
+ * What the model's provider charges for a token of its prefix cache, in
+ * dollars, from the catalog's prices: read back, and written, where a provider
+ * with no charge of its own for writing is paid its input price. None where
+ * the model or its prices are not known: a local model.
+ */
+export function cachePricesOf(config: WorkspaceConfig): { read: number; write: number } | undefined {
+	const cost = (knownModel(config) as { cost?: { input: number; cacheRead: number; cacheWrite: number } } | null)?.cost;
+	if (!cost) return undefined;
+	const write = cost.cacheWrite > 0 ? cost.cacheWrite : cost.input;
+	return write > 0 ? { read: Math.max(0, cost.cacheRead) / 1e6, write: write / 1e6 } : undefined;
 }
 
 /**
@@ -147,6 +163,9 @@ function setRoom(ws: Workspace, config: WorkspaceConfig, tokens?: TokenScale | n
 	const room = roomFor(config, tokens);
 	if (room === undefined) delete ws.data.viewport.room;
 	else ws.data.viewport.room = room;
+	const prices = hasFeature(config.features, "compact-on-cost") ? cachePricesOf(config) : undefined;
+	if (prices === undefined) delete ws.data.viewport.cache;
+	else ws.data.viewport.cache = prices;
 }
 
 /**

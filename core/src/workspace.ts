@@ -348,7 +348,12 @@ export interface WorkspaceData {
 	 * The windows' budget, and under `snapshot-increment` the room the context
 	 * leaves for messages, of which the windows have a share (`context.ts`).
 	 */
-	viewport: { budget: number; room?: number };
+	/**
+	 * `cache`: what the provider charges for a token of its prefix cache, read
+	 * and written, in dollars, when the host knows the model's prices
+	 * (`compact-on-cost`). Absent where it does not: a local model.
+	 */
+	viewport: { budget: number; room?: number; cache?: { read: number; write: number } };
 	focus: string | null;
 	step: number;
 	/**

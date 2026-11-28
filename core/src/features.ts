@@ -123,6 +123,22 @@ export const FEATURES = {
 			"grows from less. Not measured live. Replayed with `stable-handles` on the same week: $0.624 against " +
 			"$0.667 at 256k, 7 whole screens against 8; $0.239 against $0.242 on 45 tasks at 64k.",
 	},
+	"compact-on-cost": {
+		title: "The screen gives way where that is cheapest",
+		description:
+			"Under `screen-compaction`. A whole screen asks no model, so when it comes is a matter of price, and of " +
+			"what a rebuild is worth avoiding: two cents, for the reasoning and whatever no app holds that it drops. " +
+			"The windows are given 16,000 tokens at most, whatever the context: a screen that is a compaction is " +
+			"small, and what does not fit stands down to its handle. While the provider's cache is warm, the history " +
+			"gives way once reading it again costs more than that: when the steps since the last whole screen, " +
+			"times the tokens added since, reach twice the price of writing the screen plus the worth, over the " +
+			"price of reading a token. On Opus (read $0.20, write $5 a million) that is at about 40,000 tokens; on " +
+			"DeepSeek flash (read $0.0007) at about 200,000, since a history that costs next to nothing to read is " +
+			"kept. When the cache went cold, the screen comes only if writing the history again would cost more " +
+			"than the worth: past about 20,000 tokens on Opus, and not below 600,000 on DeepSeek. Where the model's " +
+			"prices are not known, as on a local model, the 90% rule and the cold cache decide as before. Not " +
+			"measured: neither the worth nor what the more frequent rebuilds lose.",
+	},
 	"turn-procedure": {
 		title: "Turn procedure",
 		description:

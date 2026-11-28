@@ -12,6 +12,7 @@ import { describe, test } from "node:test";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import {
 	CACHE_TTL_MS,
+	cheaperWhole,
 	keepsRecord,
 	placeMarks,
 	planCompaction,
@@ -880,6 +881,36 @@ describe("the context under screen-compaction", () => {
 			cut: true,
 			over: false,
 		});
+	});
+
+	test("under compact-on-cost a whole screen is due where it is the cheaper side, a rebuild being worth two cents to avoid", () => {
+		const screen = { kind: "screen" as const, tokens: 16_000 };
+		// A step: the windows that changed, the answer, a receipt. 600 tokens in all.
+		const step = [
+			{ kind: "change" as const, tokens: 400 },
+			{ kind: "answer" as const, tokens: 180 },
+			{ kind: "receipt" as const, tokens: 20 },
+		];
+		const after = (steps: number) => [screen, ...Array.from({ length: steps }, () => step).flat()];
+		const opus = { read: 0.2 / 1e6, write: 5 / 1e6 };
+		const flash = { read: 0.000684 / 1e6, write: 0.0342 / 1e6 };
+		// Warm, on Opus: 2 × (16,000 × $5/M + $0.02) / ($0.20/M) = 1,000,000 = 41 steps × 24,600 added. About 40k in all.
+		assert.equal(cheaperWhole(after(40), opus), false);
+		assert.equal(cheaperWhole(after(41), opus), true);
+		// On DeepSeek flash a history costs next to nothing to read, and is kept: to about 200k.
+		assert.equal(cheaperWhole(after(300), flash), false);
+		assert.equal(cheaperWhole(after(320), flash), true);
+		// Cold, the history is written again anyway: on Opus a screen wins past 4,000 tokens of it, on flash not below 585,000.
+		assert.equal(cheaperWhole(after(6), opus, true), false);
+		assert.equal(cheaperWhole(after(7), opus, true), true);
+		assert.equal(cheaperWhole(after(900), flash, true), false);
+		assert.equal(cheaperWhole(after(1000), flash, true), true);
+		// Counted from the last whole screen: what came before it is gone already.
+		assert.equal(cheaperWhole([...after(60), ...after(10)], opus), false);
+		// No prices: nothing here decides. A cache free to read is never left for its cost while warm.
+		assert.equal(cheaperWhole(after(500), undefined), false);
+		assert.equal(cheaperWhole(after(500), { read: 0, write: 5 / 1e6 }), false);
+		assert.equal(cheaperWhole(after(500).slice(1), opus), false, "no whole screen yet");
 	});
 
 	test("the system prompt says the conversation is replaced by the windows, not cut", () => {

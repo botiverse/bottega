@@ -19,6 +19,9 @@ using bottega; the commit log says why.
 - **`bottega models --json`**, the models a session can open on now, for a
   host to offer: provider, id, context window, reasoning levels and the
   settings' default.
+- **A served session runs the thinking level it says.** `bottega serve`
+  refuses a level the model cannot run (`unsupported_thinking`) instead of
+  pi running another in its place, and `resume` takes a new `thinking`.
 - **An event brings its app.** Under `bottega serve`, an event signed by an
   app bottega has (`origin.source`, as Raft's daemon signs its wakes `raft`)
   turns that app on in a session that lacks it, so a session a host opens

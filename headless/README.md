@@ -19,8 +19,9 @@ result}` or `{…, error: {code, message}}`:
 
 - `open {cwd, provider?, model?, thinking?, baseUrl?, apps?, instructions?,
   features?, maxSteps?}` makes a session for that directory; `resume
-  {sessionId, cwd, instructions?, maxSteps?}` takes one up again. Both answer
-  `{sessionId, root, provider, model, thinking, apps}`.
+  {sessionId, cwd, thinking?, instructions?, maxSteps?}` takes one up again.
+  A `thinking` the model cannot run is refused. Both answer `{sessionId,
+  root, provider, model, thinking, apps}`.
 - `prompt {text, inputId?, origin?}` starts a turn; `steer {…}` puts the same
   into the turn that is running. An input whose `origin.kind` is not `user` is
   an event: it wakes the session and leaves one line saying where to look.

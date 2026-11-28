@@ -14,8 +14,9 @@
  * - `open {cwd, provider?, model?, thinking?, baseUrl?, apps?, context?,
  *   instructions?, features?, maxSteps?}` makes a session for that directory,
  *   on `SERVED_FEATURES` when `features` is not given;
- *   `resume {sessionId, cwd, instructions?, maxSteps?}` takes one up. Both
- *   answer `{sessionId, root, provider, model, thinking, apps}`.
+ *   `resume {sessionId, cwd, thinking?, instructions?, maxSteps?}` takes one
+ *   up. A `thinking` the model cannot run is refused, `unsupported_thinking`.
+ *   Both answer `{sessionId, root, provider, model, thinking, apps}`.
  * - `prompt {text, inputId?, origin?}` starts a turn; `busy` while one runs.
  *   `steer {…}` puts the same into a running turn, which sees it at its next
  *   step; `no_active_turn` when none runs.
@@ -46,10 +47,11 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { Turn } from "@bottega/core/app.ts";
 import type { Feature } from "@bottega/core/features.ts";
-import { Workspace, WorkspaceError } from "@bottega/core/workspace.ts";
+import { Workspace, type WorkspaceConfig, WorkspaceError } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
+import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { ConfigError, createWorkspace, newWorkspaceConfig } from "./config.ts";
-import { ModelError } from "./models.ts";
+import { ModelError, resolveTarget } from "./models.ts";
 import { runtimeOf, THINKING_LEVELS, type Thinking } from "./runtime.ts";
 import { type Entry, type Presenter, Session } from "./session.ts";
 import { readSettings } from "./settings.ts";
@@ -277,9 +279,8 @@ class Hosted {
 	}
 }
 
-async function make(fields: Json): Promise<Workspace> {
-	const cwd = text(fields.cwd);
-	if (!cwd) throw new Refusal("invalid_request", "open needs the directory the session is for, as cwd");
+/** The thinking level a host asked for, in bottega's spelling, or none. */
+function askedThinking(fields: Json): Thinking | undefined {
 	const thinking = text(fields.thinking);
 	if (thinking !== undefined && !(THINKING_LEVELS as readonly string[]).includes(thinking)) {
 		throw new Refusal(
@@ -287,6 +288,32 @@ async function make(fields: Json): Promise<Workspace> {
 			`no thinking level '${thinking}' — the levels are ${THINKING_LEVELS.join(", ")}`,
 		);
 	}
+	return thinking as Thinking | undefined;
+}
+
+/**
+ * The level a session runs at, set on its config: the host's, which the model
+ * must take (pi would otherwise run another level in its place, unsaid), or,
+ * when the host named none, the config's own brought within the model's menu.
+ */
+function fitThinking(config: WorkspaceConfig, asked: Thinking | undefined): void {
+	const { model } = resolveTarget(config);
+	const menu = getSupportedThinkingLevels(model);
+	const runtime = runtimeOf(config);
+	if (asked !== undefined && !menu.includes(asked)) {
+		throw new Refusal(
+			"unsupported_thinking",
+			`${config.provider}/${config.model ?? ""} takes no thinking level '${asked}' — it takes ${menu.join(", ")}`,
+		);
+	}
+	const level = asked ?? clampThinkingLevel(model, runtime.thinking ?? "off");
+	config.runtime = { ...runtime, thinking: level === "off" ? null : level };
+}
+
+async function make(fields: Json): Promise<Workspace> {
+	const cwd = text(fields.cwd);
+	if (!cwd) throw new Refusal("invalid_request", "open needs the directory the session is for, as cwd");
+	const thinking = askedThinking(fields);
 	const context = fields.context === undefined ? undefined : Number(fields.context);
 	if (context !== undefined && !(context > 0)) throw new Refusal("invalid_request", "context is a number of tokens");
 	const config = newWorkspaceConfig(
@@ -305,6 +332,7 @@ async function make(fields: Json): Promise<Workspace> {
 		// The desktop's new chat: a 64k working desk, reasoning on.
 		{ contextBudget: 64_000, thinking: "medium" },
 	);
+	fitThinking(config, thinking);
 	return createWorkspace(Workspace.newSessionId(), config);
 }
 
@@ -319,10 +347,17 @@ function take(fields: Json): Workspace {
 		if (error instanceof WorkspaceError) throw new Refusal("session_not_found", error.message);
 		throw error;
 	}
-	// The host's standing text is the host's to change between two lives of a session.
+	// The host's standing text, and how hard the model thinks, are the host's to change between two lives of a
+	// session; its model is not: the session's record was written for that one.
 	const instructions = text(fields.instructions);
-	if (instructions !== undefined && instructions !== ws.data.config.instructions) {
-		ws.data.config.instructions = instructions;
+	const thinking = askedThinking(fields);
+	const config = ws.data.config;
+	if (thinking !== undefined && thinking !== (runtimeOf(config).thinking ?? "off")) {
+		fitThinking(config, thinking);
+		ws.save();
+	}
+	if (instructions !== undefined && instructions !== config.instructions) {
+		config.instructions = instructions;
 		ws.save();
 	}
 	return ws;

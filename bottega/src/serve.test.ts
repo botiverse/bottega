@@ -372,6 +372,41 @@ describe("a session a host drives", () => {
 		await second.done;
 	});
 
+	test("a thinking level the model cannot run is refused, at the open and when the session is taken up again", async () => {
+		const cwd = project();
+		const first = new Host();
+		// pi's scripted model reasons, with no level past high mapped.
+		assert.equal(
+			(await first.call("open", { cwd, provider: "faux", model: "faux", thinking: "max" })).error?.code,
+			"unsupported_thinking",
+		);
+		assert.equal(
+			(await first.call("open", { cwd, provider: "faux", model: "faux", thinking: "loud" })).error?.code,
+			"unsupported_thinking",
+		);
+		const opened = await first.call("open", { cwd, provider: "faux", model: "faux", thinking: "low" });
+		const sessionId = String(opened.result?.sessionId);
+		await first.call("dispose");
+		await first.done;
+
+		const refused = new Host();
+		assert.equal(
+			(await refused.call("resume", { sessionId, cwd, thinking: "max" })).error?.code,
+			"unsupported_thinking",
+		);
+		await refused.call("dispose");
+		await refused.done;
+		const second = new Host();
+		const resumed = await second.call("resume", { sessionId, cwd, thinking: "high" });
+		assert.equal(resumed.result?.thinking, "high", "the host's level for this life");
+		await second.call("dispose");
+		await second.done;
+		const third = new Host();
+		assert.equal((await third.call("resume", { sessionId, cwd })).result?.thinking, "high", "and kept for the next");
+		await third.call("dispose");
+		await third.done;
+	});
+
 	test("the input ending is the host leaving: the session ends with it", async () => {
 		const host = new Host();
 		await host.call("open", { cwd: project(), provider: "faux", model: "faux" });

@@ -16,11 +16,18 @@
  * agent has seen, meaning a step was taken from a screen that showed it. The
  * person's own acts arrive here too, so the turn window reads one record of
  * everything that happened since the agent's last step.
+ *
+ * What is waiting to be read is another matter, and is not read off this
+ * file. It is asked of the apps each time (`waitingItems`), as Raft derives
+ * an inbox from what a receiver is tied to and how far it has read: a list
+ * that is worked out again cannot be lost with an event, a compaction or a
+ * restart, and seeing it is not reading it. One formatter (`formatInbox`)
+ * writes the list wherever it is shown: the turn window, and a host's wake.
  */
 
 import { appendFileSync, closeSync, existsSync, type FSWatcher, openSync, readSync, statSync, watch } from "node:fs";
 import { join } from "node:path";
-import { type AppEvent, ctxOf, getApp } from "./app.ts";
+import { type AppEvent, ctxOf, getApp, type InboxItem } from "./app.ts";
 import type { Workspace } from "./workspace.ts";
 
 const FILE = "inbox.jsonl";
@@ -47,6 +54,11 @@ export interface InboxState {
 	/** Ids of events already seen, newest last. */
 	ids?: string[];
 }
+
+/** Rows the list shows; the rest are counted. */
+const INBOX_ROWS = 5;
+/** A preview's width, as Raft bounds one. */
+const PREVIEW_WIDTH = 120;
 
 /** In-process listeners, by session directory: a notification wakes a session here without waiting on the file system. */
 const listeners = new Map<string, Set<() => void>>();
@@ -229,4 +241,76 @@ export function unseen(ws: Workspace): Arrival[] {
  */
 export function waking(ws: Workspace): Arrival[] {
 	return unseen(ws).filter((event) => event.urgency === "wake" && event.from !== "user");
+}
+
+/** Whether an app lists what is waiting itself, so that its events are doorbells and the rows are its word. */
+export function listsItems(app: string): boolean {
+	try {
+		return typeof getApp(app).items === "function";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * What is waiting to be read, asked of every app of the session now. An app
+ * that cannot answer is named rather than passed over: a list that is silently
+ * short reads as nothing waiting.
+ */
+export function waitingItems(ws: Workspace): { items: InboxItem[]; failed: string[] } {
+	const items: InboxItem[] = [];
+	const failed: string[] = [];
+	for (const name of ws.data.config.apps) {
+		if (!listsItems(name)) continue;
+		const app = getApp(name);
+		try {
+			items.push(...(app.items?.(ctxOf(ws, "agent", app)) ?? []).filter((item) => item.unread > 0));
+		} catch (error) {
+			failed.push(
+				`! ${name} could not list what is waiting: ${cut(error instanceof Error ? error.message : String(error))}`,
+			);
+		}
+	}
+	return { items, failed };
+}
+
+/**
+ * Give an app of the session the words a host handed over with its event,
+ * before the event is told (`AppDef.noticed`): the rows that stand in the
+ * event's place then name what it rang for. An app that does not list, or is
+ * not on the session, is passed over, and the event is told whatever the app
+ * made of them.
+ */
+export function noticed(ws: Workspace, name: string, line: string): void {
+	if (!ws.data.config.apps.includes(name) || !listsItems(name)) return;
+	const app = getApp(name);
+	try {
+		app.noticed?.(line, ctxOf(ws, "agent", app));
+	} catch {
+		// What the app could not keep, its next list says; the event is told regardless.
+	}
+}
+
+/**
+ * The list as it is written everywhere it is shown: a count, then two lines
+ * an item — what it is and how to read it. Never a body: a preview is one cut
+ * line. Nothing when nothing waits.
+ */
+export function formatInbox(items: InboxItem[]): string[] {
+	if (!items.length) return [];
+	const out = [`inbox: ${items.length} item${items.length === 1 ? "" : "s"} waiting, read one at a time`];
+	for (const item of items.slice(0, INBOX_ROWS)) {
+		const preview = item.preview?.replace(/\s+/g, " ").trim();
+		const row = [
+			item.target,
+			`${item.unread} unread`,
+			...(item.from ? [item.from] : []),
+			...(item.about ? [`about ${item.about}`] : []),
+			...(preview ? [`"${preview.length > PREVIEW_WIDTH ? `${preview.slice(0, PREVIEW_WIDTH - 1)}…` : preview}"`] : []),
+		];
+		out.push(row.join("  "), `  read: ${item.read}`);
+	}
+	const more = items.length - INBOX_ROWS;
+	if (more > 0) out.push(`… and ${more} more item${more === 1 ? "" : "s"} waiting`);
+	return out;
 }

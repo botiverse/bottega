@@ -113,6 +113,31 @@ export interface AppEvent {
 	id?: string;
 }
 
+/**
+ * One thing waiting to be read: the unit the agent lists and reads. A
+ * conversation is one item, and an app's notices about one object are one
+ * item (Raft's agent inbox has the same unit).
+ *
+ * What is waiting is asked of the apps whenever the screen is drawn
+ * (`AppDef.items`), never kept from the events that announced it: an event
+ * is a doorbell, and may be lost. An item stays listed until the app says it
+ * has been read out, however often the list was seen.
+ */
+export interface InboxItem {
+	/** Its address: a conversation's own (`#eng`, `dm:@ana`), or `app:<app>/<object>` for an app's notices. */
+	target: string;
+	/** How much of it has not been given out yet. */
+	unread: number;
+	/** Who it is from: the latest sender, or the app. */
+	from?: string;
+	/** The conversation it is about, when it is an app's notice about one. */
+	about?: string;
+	/** One line of it, never the thing itself. */
+	preview?: string;
+	/** How to read it: the call that gives out its next page. */
+	read: string;
+}
+
 /** The slice of a window's buffer the model was shown this turn, for a snapshot to mark. */
 export interface View {
 	from: number;
@@ -491,6 +516,23 @@ export interface AppDef<
 	 * producer did before it said so, and left where this can reach it at once.
 	 */
 	redraw?(win: WindowState<S>, events: AppEvent[], ctx: Ctx<Settings<K>>): void;
+	/**
+	 * What of this app's is waiting to be read now. Asked whenever the screen
+	 * is drawn, so it answers from what the app holds: whatever is slow, such
+	 * as asking a server, was done when the doorbell rang. An app that lists
+	 * items has no pointer lines of its own in the turn window; the rows say it.
+	 */
+	items?(ctx: Ctx<Settings<K>>): InboxItem[];
+	/**
+	 * The words a host handed over with this app's event, when it takes the
+	 * event in itself (`bottega serve`) instead of through a doorbell that
+	 * asked already. An app that lists what waits keeps what they name, for
+	 * `items` to list until it is read: the rows stand in the event's place,
+	 * and the source may not count a thing yet at the instant it wakes the
+	 * agent for it. Called before the event is told, so it does at once only
+	 * what is quick; anything slow it starts and leaves.
+	 */
+	noticed?(line: string, ctx: Ctx<Settings<K>>): void;
 	/**
 	 * A picture the window holds, for a model that can look at one: the image
 	 * file open in an editor. Sent beside the screen, after the text, with the

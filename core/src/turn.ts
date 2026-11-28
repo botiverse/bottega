@@ -12,6 +12,8 @@
  * script — comes from the same place the person's acts do, the session's
  * inbox (`inbox.ts`), as one pointer line per app and subject after the
  * user's lines. The window it points at holds the news; this only says where.
+ * What is waiting to be read follows, asked of the apps each time
+ * (`waitingItems`): rows that stay until the thing is read, not until seen.
  *
  * Built in rather than registered: a session cannot be without it, as it
  * cannot be without a screen. Locked, painted last, and never collapsed.
@@ -44,7 +46,7 @@
  */
 
 import { type AppDef, registerApps, Type, type WindowState } from "./app.ts";
-import { type Arrival, unseen } from "./inbox.ts";
+import { type Arrival, formatInbox, listsItems, unseen, waitingItems } from "./inbox.ts";
 import { conversationApp } from "./roles.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -184,10 +186,12 @@ export function holdSilentEnd(ws: Workspace): boolean {
  * the thing — the window it names holds that — and a few of them, since a
  * busy channel must not crowd the facts the window exists to state.
  */
-function pointers(news: Arrival[]): string[] {
+function pointers(news: Arrival[], listing: Set<string>): string[] {
 	const said = new Map<string, { app: string; line: string; times: number }>();
 	for (const event of news) {
 		if (event.from === "user" || event.urgency === "ambient") continue;
+		// An app of this session that lists what is waiting has rung a doorbell: the row is its word.
+		if (listing.has(event.app)) continue;
 		const key = `${event.app}\n${event.subject}`;
 		const before = said.get(key);
 		// Deleted and set again, so the map's order is the order of the latest word.
@@ -222,7 +226,10 @@ function lines(ws: Workspace): string[] {
 			out.push("user: not here — the assignment on the screen is the whole request, and no message will come");
 		else out.push(input.anySaid ? "user: nothing new" : "user: nothing yet — no message, nothing on the board");
 	}
-	out.push(...pointers(news));
+	out.push(...pointers(news, new Set(ws.data.config.apps.filter(listsItems))));
+	// What is waiting to be read, worked out now: it stays until it is read, however often it was seen.
+	const waiting = waitingItems(ws);
+	out.push(...formatInbox(waiting.items), ...waiting.failed);
 
 	// you: what happened since, and when you last spoke
 	const mine = input.step >= 0 ? ws.data.recent.filter((entry) => entry.step > input.step) : ws.data.recent;

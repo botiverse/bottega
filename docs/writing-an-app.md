@@ -251,6 +251,12 @@ Why each of these is so is in [`spec/rationale.md`](../spec/rationale.md).
   named before the next step, without waiting. `urgency` is how much it
   asks: drawn again only, a line in the turn window, or an idle session
   woken. An MCP app does this for a resource its server says changed.
+- **Saying what waits to be read.** `items(ctx)` answers which of the
+  app's conversations or notices are unread now: an address, a count, who,
+  one line of preview, and the call that reads the next page. The turn
+  window lists them at every step until the app says they are read out, so
+  an event the app emits is then only a doorbell. Answer from what the app
+  holds; ask a server when the doorbell rings, not here.
 - **Tests without the world.** `setExec` stands in for every program an
   app runs, and the assertion is the rendered screen; an MCP app is tested
   against a small server of its own on stdio.

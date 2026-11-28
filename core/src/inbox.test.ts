@@ -11,8 +11,8 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { bootstrapWorkspace, personActs } from "./actions.ts";
-import { type AppDef, type AppEvent, registerApps, replaceBuffer } from "./app.ts";
-import { listen, notify, waking } from "./inbox.ts";
+import { type AppDef, type AppEvent, type InboxItem, registerApps, replaceBuffer } from "./app.ts";
+import { formatInbox, listen, notify, waking } from "./inbox.ts";
 import { renderWorkspace } from "./render.ts";
 import { beginStep, finishStep } from "./step.ts";
 import { envStore } from "./store.ts";
@@ -39,12 +39,22 @@ const board: AppDef = {
 };
 registerApps(board);
 
-async function workspace(): Promise<Workspace> {
+/** What waits in a mailbox, outside any window: asked of the app each time the screen is drawn. */
+let waiting: InboxItem[] = [];
+const mail: AppDef = {
+	name: "mail",
+	summary: "a mailbox with things waiting",
+	verbs: [{ name: "read", description: "Read one item.", run: () => "read" }],
+	items: () => waiting,
+};
+registerApps(mail);
+
+async function workspace(apps = ["board"]): Promise<Workspace> {
 	const root = mkdtempSync(join(tmpdir(), "bottega-inbox-"));
 	roots.push(root);
 	const workdir = join(root, "project");
 	mkdirSync(workdir, { recursive: true });
-	const config = { provider: "faux", model: "faux", workdir, apps: ["board"], order: "stable" as const };
+	const config = { provider: "faux", model: "faux", workdir, apps, order: "stable" as const };
 	return bootstrapWorkspace("inbox", config, { store: envStore(root), cwd: root });
 }
 
@@ -123,6 +133,88 @@ describe("what arrived", () => {
 		await step(ws);
 		notify(ws.root, "ci", ci("run 4812 failed", { id: "e1" }));
 		assert.doesNotMatch(turnBlock(ws), /ci:/);
+	});
+});
+
+describe("what is waiting", () => {
+	const eng: InboxItem = {
+		target: "#eng",
+		unread: 3,
+		from: "Ana",
+		preview: "the build is red again",
+		read: 'app("mail", "read #eng")',
+	};
+
+	test("is asked of the apps each time: no event says it, and a step that saw the list does not clear it", async () => {
+		const ws = await workspace(["board", "mail"]);
+		waiting = [eng];
+		const listed =
+			/\ninbox: 1 item waiting, read one at a time\n#eng {2}3 unread {2}Ana {2}"the build is red again"\n {2}read: app\("mail", "read #eng"\)\nyou: nothing yet\n/;
+		assert.match(turnBlock(ws), listed);
+		await step(ws);
+		assert.match(turnBlock(ws), /\n#eng {2}3 unread /, "seen is not read");
+		// Read a page of it, and the row says what is left; read it out, and it is gone.
+		waiting = [{ ...eng, unread: 1 }];
+		assert.match(turnBlock(ws), /\n#eng {2}1 unread /);
+		waiting = [];
+		assert.doesNotMatch(turnBlock(ws), /inbox:|#eng/);
+	});
+
+	test("an app that lists items is not said twice: its event rings, and the row is the word", async () => {
+		const ws = await workspace(["board", "mail"]);
+		waiting = [eng];
+		notify(ws.root, "mail", { subject: "#eng", line: "3 new in #eng", urgency: "wake" });
+		assert.equal(waking(ws).length, 1, "the doorbell still wakes an idle session");
+		const block = turnBlock(ws);
+		assert.doesNotMatch(block, /mail: 3 new/);
+		assert.match(block, /\n#eng {2}3 unread /);
+		waiting = [];
+	});
+
+	test("an event signed by an app the session does not have keeps its pointer: nothing here lists for it", async () => {
+		const ws = await workspace(["board"]);
+		notify(ws.root, "mail", { subject: "#eng", line: "3 new in #eng", urgency: "wake" });
+		assert.match(turnBlock(ws), /\nmail: 3 new in #eng\n/);
+	});
+
+	test("is a few rows, with the rest counted, and an app that cannot list says so", async () => {
+		const ws = await workspace(["board", "mail"]);
+		waiting = Array.from({ length: 8 }, (_, n) => ({
+			target: `#c${n + 1}`,
+			unread: 1,
+			read: `app("mail", "read #c${n + 1}")`,
+		}));
+		const block = turnBlock(ws);
+		assert.match(block, /\ninbox: 8 items waiting, read one at a time\n/);
+		assert.equal(block.match(/^#c\d {2}1 unread$/gm)?.length, 5);
+		assert.match(block, /\n… and 3 more items waiting\n/);
+		mail.items = () => {
+			throw new Error("the server is away");
+		};
+		assert.match(turnBlock(ws), /\n! mail could not list what is waiting: the server is away\n/);
+		mail.items = () => waiting;
+		waiting = [];
+	});
+
+	test("a row is one line of what it is, never the thing: a preview is cut and kept on its line", () => {
+		assert.deepEqual(
+			formatInbox([
+				{
+					target: "app:ci/pr-42",
+					unread: 2,
+					from: "CI",
+					about: "#proj-web:#12",
+					preview: `checks failed on\n${"x".repeat(200)}`,
+					read: "raft inbox read --target app:ci/pr-42",
+				},
+			]),
+			[
+				"inbox: 1 item waiting, read one at a time",
+				`app:ci/pr-42  2 unread  CI  about #proj-web:#12  "checks failed on ${"x".repeat(102)}…"`,
+				"  read: raft inbox read --target app:ci/pr-42",
+			],
+		);
+		assert.deepEqual(formatInbox([]), []);
 	});
 });
 

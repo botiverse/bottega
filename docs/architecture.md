@@ -145,6 +145,15 @@ the person's acts are written by `personActs`. Core settles the inbox at the
 top of `beginStep` — each window an event names is drawn again by its app's
 `redraw`, which must not wait — and the turn window points at every event
 that asked to be said.
+
+What is waiting to be read is not read off those events. Core asks every app
+that has an `items` hook each time the screen is drawn (`waitingItems`), and
+`formatInbox` writes the rows wherever they are shown, the turn window first.
+Raft's inbox works the same way: a list derived from what a
+receiver is tied to and how far it has read, with a wake that may be lost. A
+list worked out again cannot go missing with an event, a compaction or a
+restart, and seeing it is not reading it.
+
 Starting a turn for an event is the host's: bottega's `Session` does, core
 never does, and the pi extension does not. Why an event may change when the
 agent looks and never what it sees is in [`design.md`](design.md#an-event-changes-when-the-agent-looks-never-what-it-sees).

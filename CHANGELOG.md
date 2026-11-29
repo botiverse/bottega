@@ -11,6 +11,12 @@ using bottega; the commit log says why.
   `prompt` was refused as `busy`, and Raft reported the agent as failing to
   start. The session now waits for the host's first input, and the turn that
   input starts shows the old event too.
+- **`bottega serve` says what the agent saw.** After each step's `step` line
+  comes a `screen` line: the windows the model read for that step, each with
+  its app, its title, whether it changed since the step before, and the lines
+  under its title bar as the model read them. A session taken up again sends
+  the screen its last step was taken from, so a host can show it before the
+  next step.
 
 ## 0.3.2 — 2026-11-29
 

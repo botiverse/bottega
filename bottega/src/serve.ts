@@ -39,7 +39,8 @@
  * person's or the agent's), `action` (one thing the agent did), `note` (the
  * harness's own aside), `step` (what a model call cost), `screen` (what
  * the agent saw when it took the step: each window and the block under its
- * title bar as the model read it), `input_dropped` and
+ * title bar as the model read it; a session taken up again sends its last
+ * one after the answer), `input_dropped` and
  * `turn_ended {outcome: completed | aborted | failed | capped}`.
  */
 
@@ -109,6 +110,33 @@ function screenOf(frame: Frame): Json {
 	};
 }
 
+/** The last whole frame in the first `end` bytes of a frames file; none when it has none or it does not read. */
+function lastFrame(path: string, end: number): Frame | undefined {
+	if (end <= 0 || !existsSync(path)) return undefined;
+	const fd = openSync(path, "r");
+	try {
+		let tail = Buffer.alloc(0);
+		for (let start = end; start > 0; ) {
+			const size = Math.min(1 << 20, start);
+			start -= size;
+			const chunk = Buffer.alloc(size);
+			readSync(fd, chunk, 0, size, start);
+			tail = Buffer.concat([chunk, tail]);
+			// Whole lines only: a frame half written when its process ended is not one.
+			const whole = tail.subarray(0, tail.lastIndexOf(10) + 1);
+			const from = whole.subarray(0, -1).lastIndexOf(10);
+			if (whole.length > 0 && (from >= 0 || start === 0)) {
+				return JSON.parse(whole.subarray(from + 1).toString("utf8")) as Frame;
+			}
+		}
+		return undefined;
+	} catch {
+		return undefined;
+	} finally {
+		closeSync(fd);
+	}
+}
+
 export function bottegaVersion(): string {
 	const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
 		version?: string;
@@ -160,6 +188,12 @@ class Hosted {
 	 */
 	private start(): void {
 		this.loop ??= this.session.run();
+	}
+
+	/** A session taken up again shows the screen its last step was taken from, before it takes another. */
+	showLast(): void {
+		const frame = lastFrame(this.session.ws.framesPath, this.framesAt);
+		if (frame) this.send(screenOf(frame));
 	}
 
 	get busy(): boolean {
@@ -476,6 +510,7 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 		const id = fields.id;
 		try {
 			send({ type: "response", id, result: await handle(fields) });
+			if (fields.method === "resume") hosted?.showLast();
 		} catch (error) {
 			const code =
 				error instanceof Refusal

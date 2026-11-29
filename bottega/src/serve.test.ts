@@ -176,6 +176,26 @@ describe("a session a host drives", () => {
 		await host.done;
 	});
 
+	test("a session taken up again shows the screen its last step was taken from, after the answer", async () => {
+		const cwd = project();
+		const first = new Host();
+		const sessionId = String((await first.call("open", { cwd, provider: "faux", model: "faux" })).result?.sessionId);
+		await first.call("prompt", { text: "hello" });
+		await first.next((line) => line.type === "turn_ended");
+		const last = [...first.lines].reverse().find((line) => line.type === "screen");
+		await first.call("dispose");
+		await first.done;
+
+		const host = new Host();
+		await host.call("resume", { sessionId, cwd });
+		const answer = host.lines.findIndex((line) => line.type === "response");
+		const screen = await host.next((line) => line.type === "screen");
+		assert.ok(host.lines.indexOf(screen) > answer);
+		assert.deepEqual(screen, last);
+		await host.call("dispose");
+		await host.done;
+	});
+
 	test("a session opened without features names none; a host's own list is kept", async () => {
 		const featuresOf = async (fields: Line): Promise<unknown> => {
 			const host = new Host();

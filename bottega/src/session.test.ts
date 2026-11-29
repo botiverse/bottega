@@ -66,7 +66,10 @@ class Recorder implements Presenter {
 	}
 }
 
-async function fixture(turns: string[] = []): Promise<{ ws: Workspace; view: Recorder }> {
+async function fixture(
+	turns: string[] = [],
+	apps = ["chat", "files", "editor", "terminal", "notes", "tasks", "journal"],
+): Promise<{ ws: Workspace; view: Recorder }> {
 	const root = mkdtempSync(join(tmpdir(), "bottega-session-"));
 	roots.push(root);
 	const workdir = join(root, "project");
@@ -76,7 +79,7 @@ async function fixture(turns: string[] = []): Promise<{ ws: Workspace; view: Rec
 		provider: "faux",
 		model: "faux",
 		workdir,
-		apps: ["chat", "files", "editor", "terminal", "notes", "tasks", "journal"],
+		apps,
 		order: "stable",
 	};
 	const ws = await bootstrapWorkspace(Workspace.newSessionId(), config, {
@@ -310,6 +313,26 @@ describe("session", () => {
 				'(stopped at 2 steps, the most one message gives it, before it finished its turn, and hasn\'t said anything — say "continue" and it goes on from where it is)',
 			],
 		);
+	});
+
+	// Raft, 2026-11-29: a session with no conversation posts its answer in Raft, and the turn it was in was
+	// reported as one that "hasn't said anything", to be given a "continue" it has no line for.
+	test("a session with no conversation is told nothing of speaking: not at the cap, not at its own end", async () => {
+		const world = ["files", "editor", "terminal", "notes"];
+		const run = async (turns: string[]): Promise<string[]> => {
+			const { ws, view } = await fixture(turns, world);
+			const session = new Session(ws, view, { maxSteps: 2, gatherMs: 20, conversationOnDemand: true });
+			const running = session.run();
+			session.notify("ci", { subject: "run 7", line: "run 7 failed", urgency: "wake" });
+			view.onIdle = () => session.leave();
+			await running;
+			return view.notes.filter((note) => !note.startsWith("(woken"));
+		};
+		assert.deepEqual(await run(['action: read {"path": "data.py"}', 'action: sh {"command": "true"}']), [
+			"(stopped at 2 steps, the most one message gives it, before it finished its turn)",
+		]);
+		// `wait` is the conversation's: a step that calls nothing ends the turn here.
+		assert.deepEqual(await run(['action: read {"path": "data.py"}', "it adds where it should multiply"]), []);
 	});
 
 	test("a run that ends its own turn on its last step is not stopped at the cap", async () => {

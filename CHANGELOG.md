@@ -17,6 +17,13 @@ using bottega; the commit log says why.
   under its title bar as the model read them. A session taken up again sends
   the screen its last step was taken from, so a host can show it before the
   next step.
+- **A host's session gets its conversation when the person first speaks.**
+  Under `bottega serve`, a session opened without a list of apps starts
+  without `chat`, and the person's first line turns it on. A host that only
+  reports events, as Raft does, never has one, and each step is about 600
+  tokens lighter for it. A host that names its apps gets what it named.
+  Without one, a turn that answered elsewhere is no longer reported as one
+  that "hasn't said anything", or told to say "continue".
 
 ## 0.3.2 — 2026-11-29
 

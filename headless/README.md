@@ -29,7 +29,9 @@ result}` or `{…, error: {code, message}}`:
   into the turn that is running. An input whose `origin.kind` is not `user` is
   an event: it wakes the session and leaves one line saying where to look.
   Its `origin.source`, when bottega has an app by that name (Raft's `raft`),
-  turns that app on in a session without it.
+  turns that app on in a session without it. Any other input is the person's
+  line, and a session opened without `apps` takes its conversation (`chat`)
+  with the first one: a host that only reports events never has one.
 - `cancel` stops the turn; `dispose` ends the session, and under `bottega
   serve` the process.
 

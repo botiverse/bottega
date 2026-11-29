@@ -22,7 +22,10 @@
  * - `cancel` stops the turn; `dispose` ends the session and the process.
  *
  * Whose words an input is decides how it arrives, by `origin.kind`. A
- * person's (`user`, or no origin) is a line in the conversation. Anything
+ * person's (`user`, or no origin) is a line in the conversation. A session
+ * opened without a list of apps has no conversation until the person first
+ * speaks: then the one the defaults hold (`chat`) comes on. A host that only
+ * ever reports events, as Raft's daemon does, never has one. Anything
  * else is the host reporting an event, and an event here is a knock
  * (`core/src/inbox.ts`): it wakes the session and leaves one line saying
  * where to look, and what there is to read stays in the app that holds it.
@@ -47,7 +50,9 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
-import type { Turn } from "@bottega/core/app.ts";
+import { DEFAULT_APPS } from "@bottega/apps/index.ts";
+import { getApp, type Turn } from "@bottega/core/app.ts";
+import { conversationApp } from "@bottega/core/roles.ts";
 import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig, WorkspaceError } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
@@ -170,7 +175,12 @@ class Hosted {
 		// Who wakes a served session is the host's to decide. The bound on turns the world starts in a row is for a
 		// session nobody else watches over (the desktop, the CLI); a host has its own rule for when to deliver, the
 		// same for every runtime it carries, and Raft's daemon says "notification" of a person's message too.
-		this.session = new Session(ws, this.view(), { maxSteps, gatherMs: GATHER_MS, autoTurns: Number.POSITIVE_INFINITY });
+		this.session = new Session(ws, this.view(), {
+			maxSteps,
+			gatherMs: GATHER_MS,
+			autoTurns: Number.POSITIVE_INFINITY,
+			conversationOnDemand: true,
+		});
 	}
 
 	/** The session's loop, ended once it is left; nothing to wait for when no input ever started it. */
@@ -200,9 +210,11 @@ class Hosted {
 		return this.working || this.session.busy || this.lines.length > 0 || this.knocks.length > 0;
 	}
 
-	/** A person's line: into the conversation, and a turn if none is running. */
-	say(line: string, inputId: string | undefined): void {
+	/** A person's line: into the conversation, which comes on with the first one, and a turn if none is running. */
+	async say(line: string, inputId: string | undefined): Promise<void> {
 		this.lines.push(inputId);
+		const app = conversationApp(readSettings().defaults.apps ?? DEFAULT_APPS)?.name;
+		if (app) await this.session.hear(app);
 		// A host's text is text: one that opens with a slash is not the front end's verb.
 		this.session.submit(line.startsWith("/") ? ` ${line}` : line);
 		this.start();
@@ -402,6 +414,10 @@ async function make(fields: Json): Promise<Workspace> {
 		{ contextBudget: 64_000, thinking: "medium" },
 	);
 	fitThinking(config, thinking);
+	// The conversation comes with the person's first line (`Hosted.say`), not before: a session only the world
+	// wakes, as Raft's agents are, would carry an empty one and the verbs to speak into it on every step. A host
+	// that names its apps gets what it named.
+	if (!list(fields.apps)) config.apps = config.apps.filter((app) => !getApp(app).conversation);
 	return createWorkspace(Workspace.newSessionId(), config);
 }
 
@@ -468,7 +484,7 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 		const inputId = text(fields.inputId);
 		const knock = origin.kind !== undefined && origin.kind !== "user";
 		if (knock) await at.knock(line, inputId, origin);
-		else at.say(line, inputId);
+		else await at.say(line, inputId);
 		return { as: knock ? "event" : "line" };
 	};
 

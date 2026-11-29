@@ -236,6 +236,44 @@ describe("a session a host drives", () => {
 		await host.done;
 	});
 
+	test("a session only the world wakes has no conversation on its screen; the person's first line brings one", async () => {
+		const host = new Host();
+		const cwd = project();
+		const opened = await host.call("open", { cwd, provider: "faux", model: "faux" });
+		const sessionId = String(opened.result?.sessionId);
+		const apps = (): string[] => Workspace.open(bottegaStore(), sessionId, cwd).data.config.apps;
+		const listed = (opened.result?.apps ?? []) as string[];
+		assert.ok(listed.length > 0 && !listed.includes("chat"), JSON.stringify(listed));
+		// The screens its steps were taken from, as the session recorded them.
+		type Screen = { windows: { app: string; lines: string[] }[] };
+		const screens = (): Screen[] =>
+			readFileSync(Workspace.open(bottegaStore(), sessionId, cwd).framesPath, "utf8")
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line) as Screen);
+
+		await host.call("prompt", { text: "build 812 failed", origin: { kind: "notification", source: "ci" } });
+		await host.next((line) => line.type === "turn_ended");
+		assert.ok(screens().length > 0);
+		assert.ok(!screens().some((screen) => screen.windows.some((win) => win.app === "chat")), "no conversation to show");
+		assert.ok(!apps().includes("chat"));
+
+		const from = screens().length;
+		await host.call("prompt", { text: "hello", inputId: "p1" });
+		await host.next((line) => line.type === "turn_ended");
+		assert.ok(apps().includes("chat"));
+		const said = host.lines.find((line) => line.type === "said");
+		assert.deepEqual({ who: said?.who, text: said?.text }, { who: "user", text: "hello" });
+		assert.ok(
+			screens()
+				.slice(from)[0]
+				?.windows.some((win) => win.app === "chat" && win.lines.some((line) => line.includes("hello"))),
+			"the turn the line starts reads it in the conversation",
+		);
+		await host.call("dispose");
+		await host.done;
+	});
+
 	test("a knock from an app that lists what waits gives the app its words: the screen it wakes lists what it named", async () => {
 		// Raft, standing in, as it answers at the instant of a wake: its list has not counted the message yet.
 		const calls: string[] = [];

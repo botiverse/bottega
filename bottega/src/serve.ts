@@ -37,14 +37,17 @@
  * Every other line out is something that happened: `ready` once at the
  * start, then `turn_started`, `said` (a line of the conversation, the
  * person's or the agent's), `action` (one thing the agent did), `note` (the
- * harness's own aside), `step` (what a model call cost), `input_dropped`
- * and `turn_ended {outcome: completed | aborted | failed | capped}`.
+ * harness's own aside), `step` (what a model call cost), `screen` (what
+ * the agent saw when it took the step: each window and the block under its
+ * title bar as the model read it), `input_dropped` and
+ * `turn_ended {outcome: completed | aborted | failed | capped}`.
  */
 
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { Turn } from "@bottega/core/app.ts";
+import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig, WorkspaceError } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
@@ -78,6 +81,33 @@ interface Origin {
 const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
 const list = (value: unknown): string[] | undefined =>
 	Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
+
+/**
+ * The screen a step was taken from, as the model read it: each window in the
+ * order the windows opened, with the block under its title bar (empty for a
+ * window off the screen). The frame is the record `bottega trace` replays; a
+ * host shows the latest one, so a person sees what the agent last looked at.
+ */
+function screenOf(frame: Frame): Json {
+	return {
+		type: "screen",
+		step: frame.step,
+		budget: frame.viewport.budget,
+		promptTokens: frame.promptTokens,
+		windows: frame.windows.map((win) => ({
+			id: win.id,
+			app: win.app,
+			title: win.title,
+			holding: win.holding,
+			onScreen: win.onScreen,
+			focused: win.focused,
+			...(win.collapsed ? { collapsed: true } : {}),
+			changedAt: win.changedAt,
+			tokens: win.tokens,
+			lines: win.lines,
+		})),
+	};
+}
 
 export function bottegaVersion(): string {
 	const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
@@ -193,9 +223,11 @@ class Hosted {
 		const end = buffer.lastIndexOf(10);
 		if (end < 0) return;
 		this.framesAt += end + 1;
+		let last: Frame | undefined;
 		for (const line of buffer.subarray(0, end).toString("utf8").split("\n")) {
 			if (!line.trim()) continue;
-			const frame = JSON.parse(line) as Json;
+			const frame = JSON.parse(line) as Frame;
+			last = frame;
 			const config = this.session.ws.data.config;
 			this.send({
 				type: "step",
@@ -208,6 +240,8 @@ class Hosted {
 				...(frame.responseId ? { responseId: frame.responseId } : {}),
 			});
 		}
+		// Only the newest screen: a host shows the one the agent last looked at.
+		if (last) this.send(screenOf(last));
 		// A step was taken from a screen that showed every knock so far.
 		this.taken();
 	}

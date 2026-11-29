@@ -134,6 +134,15 @@ describe("a session a host drives", () => {
 		// pi's scripted provider counts the prompt as written to its cache since pi-ai 1.7, not as input.
 		const prompt = (step.usage?.input ?? 0) + (step.usage?.cacheRead ?? 0) + (step.usage?.cacheWrite ?? 0);
 		assert.ok(prompt > 0, "a step says what the model call cost");
+		// After the step, the screen it was taken from: the person's line is on it, as the model read it.
+		type Screen = { step?: number; windows?: { app: string; onScreen: boolean; lines: string[] }[] };
+		const screen = host.lines.find((line) => line.type === "screen") as Screen;
+		assert.ok(host.lines.indexOf(screen) > host.lines.indexOf(step));
+		assert.equal(screen.step, (step as { step?: number }).step);
+		assert.ok(
+			screen.windows?.some((win) => win.onScreen && win.lines.some((line) => line.includes("hello"))),
+			JSON.stringify(screen.windows),
+		);
 
 		assert.deepEqual((await host.call("dispose")).result, {});
 		await host.done;

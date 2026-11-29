@@ -35,7 +35,8 @@ result}` or `{…, error: {code, message}}`:
 
 Every other line out is something that happened: `ready`, then
 `turn_started`, `said`, `action`, `note`, `step` (what a model call cost),
-`input_dropped` and `turn_ended {outcome}`.
+`screen` (the windows the agent saw when it took the step, as the model read
+them), `input_dropped` and `turn_ended {outcome}`.
 
 `instructions` is appended to bottega's own prompt.
 

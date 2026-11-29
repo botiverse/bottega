@@ -1,0 +1,19 @@
+# Names pinned in the agent's container, apart from grader-cache.yaml because a task whose main
+# service joins another container's network (`network_mode: service:…`, as nextjs-performance and
+# ctr-optimization do in Terminal-Bench 4.1) cannot have its own host entries: Docker refuses
+# "custom host-to-IP mapping and the network mode" and the trial never starts. bench.py leaves
+# this file out for those tasks, in a pass of their own.
+#
+#     harbor run --extra-docker-compose grader-cache.yaml --extra-docker-compose host-pins.yaml …
+
+services:
+  main:
+    # The one host an agent could fetch a benchmark's own tests or solutions from in a single
+    # line, pinned to nowhere: it shares addresses with objects.githubusercontent.com, which the
+    # graders need, so a firewall cannot tell them apart and the name has to lie instead.
+    extra_hosts:
+      - "raw.githubusercontent.com:127.0.0.1"
+      # The host, for a run whose Claude Code goes through a messages proxy there
+      # (`ops/messages-proxy.sh`); traffic to the host is not forwarded, so the
+      # network chain never sees it.
+      - "host.docker.internal:host-gateway"

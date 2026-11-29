@@ -29,15 +29,6 @@
 
 services:
   main:
-    # The one host an agent could fetch a benchmark's own tests or solutions from in a single
-    # line, pinned to nowhere: it shares addresses with objects.githubusercontent.com, which the
-    # graders need, so a firewall cannot tell them apart and the name has to lie instead.
-    extra_hosts:
-      - "raw.githubusercontent.com:127.0.0.1"
-      # The host, for a run whose Claude Code goes through a messages proxy there
-      # (`ops/messages-proxy.sh`); traffic to the host is not forwarded, so the
-      # network chain never sees it.
-      - "host.docker.internal:host-gateway"
     environment:
       # Long enough to survive a slow mirror on a first, cold fetch. uv names
       # this variable itself in the error it prints when it gives up.

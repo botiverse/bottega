@@ -84,7 +84,11 @@ async def install_pi_bundle(agent: BaseInstalledAgent, environment: BaseEnvironm
             "tar -xzf /opt/pi-dist/node-pi.tar.gz -C /opt --strip-components=0; "
             "ln -sf /opt/node/bin/node /usr/local/bin/node; "
             "ln -sf /opt/node/bin/npm /usr/local/bin/npm; "
-            "ln -sf /opt/node/bin/pi /usr/local/bin/pi; "
+            # Not a link: pi's entry starts `#!/usr/bin/env node`, and an image with its own
+            # node earlier on PATH runs pi on that one. freecad-platform-drawing's conda node
+            # 22.6 has no `enableCompileCache`, so pi died at import (11-30).
+            "printf '#!/bin/sh\\nexec /opt/node/bin/node /opt/node/bin/pi \"$@\"\\n' > /usr/local/bin/pi; "
+            "chmod 755 /usr/local/bin/pi; "
             "pi --version"
         ),
     )
@@ -151,6 +155,9 @@ class PiOffline(Pi):
             with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
                 json.dump(models, handle, indent=2)
                 local = Path(handle.name)
+            # Readable by the agent's user: the temp file is 600, the upload keeps the mode, and a
+            # task image that runs the agent as `nobody` (risk-scorer-replay) could not copy it.
+            local.chmod(0o644)
             try:
                 await environment.upload_file(local, "/tmp/pi-models.json")
             finally:

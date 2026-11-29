@@ -133,6 +133,16 @@ read; with them on the path the installer's failure is harmless. `bench.py`
 refuses to run without the bin directory filled. The board and
 `ops/watch.py` count a grader as offline only when its tests never ran.
 
+4.x tasks grade in a separate verifier container, many with rewardkit's
+sandboxed runner, which will not start while `/logs` is writable by others
+and not sticky — and Harbor 0.25–0.27 leaves it `777`
+(harbor-framework/harbor#4469). `trusted_logs.py` is Harbor's verifier with
+`chmod +t /logs` first; `bench.py` passes it as `--verifier`, and
+`harbor trial regrade --verifier trusted_logs:TrustedLogsVerifier` grades a
+trial recorded before it. The host names the agent's container pins live in
+`host-pins.yaml`, left out for a task whose main service joins a sidecar's
+network (Docker refuses both at once).
+
 ## The adapters
 
 `bottega_agent.py` uploads node and this repository as one tarball each —

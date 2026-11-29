@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-chat",
-	"version": "0.3.3",
+	"version": "0.3.4",
 	"private": true,
 	"description": "The chat app: the person the agent works for, as a chat service with one conversation",
 	"license": "Apache-2.0",

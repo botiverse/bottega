@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-raft",
-	"version": "0.3.3",
+	"version": "0.3.4",
 	"private": true,
 	"description": "The raft app: a Raft workspace through its CLI",
 	"license": "Apache-2.0",

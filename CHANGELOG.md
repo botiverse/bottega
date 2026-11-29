@@ -5,6 +5,18 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.4 — 2026-11-29
+
+- **The screen gets the room the context asks for again.** Since 0.3.0, a
+  model whose catalog entry allows a very long reply had that whole
+  allowance held back from the screen, though no request asks for more
+  than 32,000 tokens. qwen3.8-27b, listed at 235,929 in a 262,144 window,
+  was left a screen of about 7,800 tokens in a 64k context instead of about
+  34,000, and scored 6.63 instead of 7.88 on Raft's reading-the-room stage.
+  The reply's reserve is now what a request can produce. Where a model's own
+  window still sizes the screen below the context, a session says so once
+  when it starts.
+
 ## 0.3.3 — 2026-11-29
 
 - **A host's session taken up again takes the host's first input.** Under

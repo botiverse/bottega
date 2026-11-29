@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/install",
-	"version": "0.3.3",
+	"version": "0.3.4",
 	"private": true,
 	"description": "A library: an app as a package — a directory with agent-app.json — fetched from a path, a git repository or a URL, kept on this machine, and loaded",
 	"license": "Apache-2.0",

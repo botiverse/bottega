@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-terminal",
-	"version": "0.3.3",
+	"version": "0.3.4",
 	"private": true,
 	"description": "The terminal app: one window per command, with its output and exit code",
 	"license": "Apache-2.0",

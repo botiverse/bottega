@@ -1,6 +1,6 @@
 {
 	"name": "@botiverse/bottega",
-	"version": "0.3.3",
+	"version": "0.3.4",
 	"description": "The bottega agent without its desktop: the command line, and one session another program drives",
 	"keywords": [
 		"agent",

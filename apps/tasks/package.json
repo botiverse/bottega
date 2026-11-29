@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-tasks",
-	"version": "0.3.4",
+	"version": "0.3.5",
 	"private": true,
 	"description": "The tasks app: the agent's plan, as a checklist",
 	"license": "Apache-2.0",

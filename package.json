@@ -1,6 +1,6 @@
 {
 	"name": "bottega-workspace",
-	"version": "0.3.4",
+	"version": "0.3.5",
 	"private": true,
 	"description": "An AI agent whose state lives in apps, not in its context: the context is a screen of app windows, rebuilt from them at will, so it never needs compressing",
 	"keywords": [

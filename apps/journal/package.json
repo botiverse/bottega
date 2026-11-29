@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-journal",
-	"version": "0.3.4",
+	"version": "0.3.5",
 	"private": true,
 	"description": "The journal app: everything the agent has done, one line per action",
 	"license": "Apache-2.0",

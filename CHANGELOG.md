@@ -17,12 +17,13 @@ using bottega; the commit log says why.
   under its title bar as the model read them. A session taken up again sends
   the screen its last step was taken from, so a host can show it before the
   next step.
-- **A host's session has no step cap unless the host gives one.** Under
-  `bottega serve`, a turn used to stop at 30 steps when the host named no
-  `maxSteps`, and Raft showed that as a failed turn, even one that had just
-  posted its answer. A turn now runs until it ends itself, as Raft's built-in
-  pi does. A turn that repeats one call with one result a dozen times, past
-  the screen's warnings, is stopped and ends `failed`, in the desktop too.
+- **A turn has no step cap in the desktop, or under a host that gives none.**
+  A chat in the desktop stopped every message at 30 steps, and under
+  `bottega serve` so did a turn whose host named no `maxSteps`; Raft showed
+  that as a failed turn, even one that had just posted its answer. A turn now
+  runs until it ends itself, as Raft's built-in pi does. A turn that repeats
+  one call with one result a dozen times, past the screen's warnings, is
+  stopped and says so; under a host it ends `failed`.
 
 ## 0.3.2 — 2026-11-29
 

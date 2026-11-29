@@ -95,7 +95,9 @@ export class Agent {
 		// The page draws the conversation and the journal from the windows, so a
 		// reopened chat announces nothing: the session counts what is already
 		// there as shown, and only what happens from here on becomes an event.
-		this.session = new Session(ws, view, { maxSteps: 30 });
+		// No step cap: the person watching can stop a turn, and one going round in a circle is stopped by the
+		// session itself. A cap of 30 cut work short far more often than it caught a loop.
+		this.session = new Session(ws, view, { maxSteps: Number.POSITIVE_INFINITY });
 		this.running = this.session.run();
 	}
 

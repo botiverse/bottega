@@ -10,6 +10,7 @@ import { after, describe, test } from "node:test";
 import { raft } from "@bottega/app-raft/index.ts";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { registerApps, setExec } from "@bottega/core/app.ts";
+import { notify } from "@bottega/core/inbox.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { SERVE_PROTOCOL, serve } from "./serve.ts";
@@ -135,6 +136,34 @@ describe("a session a host drives", () => {
 		assert.ok(prompt > 0, "a step says what the model call cost");
 
 		assert.deepEqual((await host.call("dispose")).result, {});
+		await host.done;
+	});
+
+	test("a session taken up again with an event no step saw starts no turn of its own: the host's input is taken", async () => {
+		const cwd = project();
+		const first = new Host();
+		const sessionId = String((await first.call("open", { cwd, provider: "faux", model: "faux" })).result?.sessionId);
+		await first.call("dispose");
+		await first.done;
+		// Its process ended mid-step: an event waits that no step saw.
+		notify(Workspace.open(bottegaStore(), sessionId, cwd).root, "host", {
+			subject: "host",
+			line: "a message",
+			urgency: "wake",
+		});
+
+		const host = new Host();
+		await host.call("resume", { sessionId, cwd });
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		assert.equal(
+			host.lines.find((line) => line.type === "turn_started"),
+			undefined,
+			"no turn before the host's input",
+		);
+		assert.deepEqual((await host.call("prompt", { text: "what is waiting?", inputId: "i1" })).result, { as: "line" });
+		assert.equal((await host.next((line) => line.type === "turn_started")).inputId, "i1");
+		assert.deepEqual((await host.next((line) => line.type === "turn_ended")).inputIds, ["i1"]);
+		await host.call("dispose");
 		await host.done;
 	});
 

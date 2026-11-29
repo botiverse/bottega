@@ -89,7 +89,8 @@ export function bottegaVersion(): string {
 /** One session and what the host has been told of it so far. */
 class Hosted {
 	readonly session: Session;
-	readonly done: Promise<void>;
+	/** The session's loop, started by the host's first input. */
+	private loop: Promise<void> | undefined;
 	private readonly send: (message: Json) => void;
 	private working = false;
 	private cancelled = false;
@@ -112,7 +113,23 @@ class Hosted {
 		// session nobody else watches over (the desktop, the CLI); a host has its own rule for when to deliver, the
 		// same for every runtime it carries, and Raft's daemon says "notification" of a person's message too.
 		this.session = new Session(ws, this.view(), { maxSteps, gatherMs: GATHER_MS, autoTurns: Number.POSITIVE_INFINITY });
-		this.done = this.session.run();
+	}
+
+	/** The session's loop, ended once it is left; nothing to wait for when no input ever started it. */
+	get done(): Promise<void> {
+		return this.loop ?? Promise.resolve();
+	}
+
+	/**
+	 * The loop starts with the host's first input, not when the session opens.
+	 * A session taken up again may hold an event no step saw (its process ended
+	 * mid-step): a loop running from the start would wake for it on its own,
+	 * and the input the host gives next would find a turn under way and be
+	 * refused as busy. The host gives that input because something is waiting,
+	 * so the turn it starts shows the old event on its first screen anyway.
+	 */
+	private start(): void {
+		this.loop ??= this.session.run();
 	}
 
 	get busy(): boolean {
@@ -124,6 +141,7 @@ class Hosted {
 		this.lines.push(inputId);
 		// A host's text is text: one that opens with a slash is not the front end's verb.
 		this.session.submit(line.startsWith("/") ? ` ${line}` : line);
+		this.start();
 	}
 
 	/** The host reporting an event: a knock, signed by where it came from, which brings the app of that name. */
@@ -153,6 +171,7 @@ class Hosted {
 		// knock's place, and its source may not count the thing yet at the instant it wakes the agent for it.
 		this.session.noticed(source, line);
 		this.session.notify(source, { subject: source, line, urgency: "wake" });
+		this.start();
 	}
 
 	cancel(): boolean {

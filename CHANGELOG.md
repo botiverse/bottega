@@ -5,6 +5,13 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **A host's session taken up again takes the host's first input.** Under
+  `bottega serve`, a session resumed while it held an event no step had seen
+  (its process ended mid-step) started a turn of its own, so the host's first
+  `prompt` was refused as `busy`, and Raft reported the agent as failing to
+  start. The session now waits for the host's first input, and the turn that
+  input starts shows the old event too.
+
 ## 0.3.2 — 2026-11-29
 
 - **An endpoint's model can say it reads images**, with `"images": true` in

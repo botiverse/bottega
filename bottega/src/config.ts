@@ -111,6 +111,8 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 		thinking: thinking === "off" ? null : thinking,
 		retries: choice.retries ?? 3,
 	};
+	// A size picked for this session, else the settings', else the front end's; none of them, the model's window.
+	const asked = choice.contextBudget ?? settings.defaults.context ?? own.contextBudget;
 	const config: WorkspaceConfig = {
 		provider,
 		model,
@@ -118,13 +120,11 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 		workdir: resolve(choice.workdir),
 		apps,
 		order: choice.order ?? "stable",
-		contextBudget: choice.contextBudget ?? own.contextBudget ?? DEFAULT_CONTEXT_BUDGET,
+		contextBudget: asked ?? DEFAULT_CONTEXT_BUDGET,
 		instructions: instructions?.trim() ? instructions : null,
 		...(features.length ? { features: features.filter(isFeature) } : {}),
 	};
-	if (choice.contextBudget === undefined && own.contextBudget === undefined) {
-		config.contextBudget = knownModel(config)?.contextWindow ?? DEFAULT_CONTEXT_BUDGET;
-	}
+	if (asked === undefined) config.contextBudget = knownModel(config)?.contextWindow ?? DEFAULT_CONTEXT_BUDGET;
 	return config;
 }
 

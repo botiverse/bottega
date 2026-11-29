@@ -1,7 +1,7 @@
 /** `bottega serve`: a host on the other end of two streams, in the presenter's place. */
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { raft } from "@bottega/app-raft/index.ts";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { registerApps, setExec } from "@bottega/core/app.ts";
 import { notify } from "@bottega/core/inbox.ts";
-import { Workspace } from "@bottega/core/workspace.ts";
+import { DEFAULT_CONTEXT_BUDGET, Workspace } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { SERVE_PROTOCOL, serve } from "./serve.ts";
 
@@ -448,6 +448,37 @@ describe("a session a host drives", () => {
 		assert.ok(!second.lines.some((line) => line.type === "said" && line.text === "remember the blue door"));
 		await second.call("dispose");
 		await second.done;
+	});
+
+	test("a session works within the context its home names, at the open and when taken up again; a host's own wins", async () => {
+		const cwd = project();
+		const sized = (sessionId: string) => Workspace.open(bottegaStore(), sessionId, cwd).data.config.contextBudget;
+		const first = new Host();
+		const before = String((await first.call("open", { cwd, provider: "faux", model: "faux" })).result?.sessionId);
+		await first.call("dispose");
+		await first.done;
+		assert.equal(sized(before), DEFAULT_CONTEXT_BUDGET, "a model with no known window and no setting");
+		const settings = join(String(process.env.BOTTEGA_HOME), "settings.json");
+		writeFileSync(settings, JSON.stringify({ defaults: { context: 48_000 } }));
+		try {
+			const second = new Host();
+			const opened = String((await second.call("open", { cwd, provider: "faux", model: "faux" })).result?.sessionId);
+			await second.call("dispose");
+			await second.done;
+			assert.equal(sized(opened), 48_000, "a new session takes its home's context");
+			const third = new Host();
+			await third.call("resume", { sessionId: before, cwd });
+			await third.call("dispose");
+			await third.done;
+			assert.equal(sized(before), 48_000, "a session taken up again takes the context its home names now");
+			const fourth = new Host();
+			await fourth.call("resume", { sessionId: before, cwd, context: 32_000 });
+			await fourth.call("dispose");
+			await fourth.done;
+			assert.equal(sized(before), 32_000, "the host's own context wins");
+		} finally {
+			rmSync(settings, { force: true });
+		}
 	});
 
 	test("a thinking level the model cannot run is refused, at the open and when the session is taken up again", async () => {

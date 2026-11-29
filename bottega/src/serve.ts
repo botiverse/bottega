@@ -13,8 +13,10 @@
  *
  * - `open {cwd, provider?, model?, thinking?, baseUrl?, apps?, context?,
  *   instructions?, features?, maxSteps?}` makes a session for that directory;
- *   `resume {sessionId, cwd, thinking?, instructions?, maxSteps?}` takes one
- *   up. A `thinking` the model cannot run is refused, `unsupported_thinking`.
+ *   `resume {sessionId, cwd, thinking?, instructions?, context?, maxSteps?}`
+ *   takes one up. A `thinking` the model cannot run is refused,
+ *   `unsupported_thinking`. With no `context`, a session works within the one
+ *   its home's settings name (`defaults.context`), else its model's window.
  *   `maxSteps` bounds a turn's steps; there is no bound unless the host gives
  *   one. Both answer `{sessionId, root, provider, model, thinking, apps}`.
  * - `prompt {text, inputId?, origin?}` starts a turn; `busy` while one runs.
@@ -53,7 +55,7 @@ import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig, WorkspaceError } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { ConfigError, createWorkspace, newWorkspaceConfig } from "./config.ts";
+import { ConfigError, createWorkspace, fitScreen, newWorkspaceConfig } from "./config.ts";
 import { ModelError, resolveTarget } from "./models.ts";
 import { runtimeOf, THINKING_LEVELS, type Thinking } from "./runtime.ts";
 import { type Entry, type Presenter, Session } from "./session.ts";
@@ -400,7 +402,7 @@ async function make(fields: Json): Promise<Workspace> {
 			features: list(fields.features),
 		},
 		readSettings(),
-		// The desktop's new chat: reasoning on, and the model's whole window, as pi gives one.
+		// A host's new session: reasoning on, and the model's whole window, as pi gives one.
 		{ thinking: "medium" },
 	);
 	fitThinking(config, thinking);
@@ -418,11 +420,19 @@ function take(fields: Json): Workspace {
 		if (error instanceof WorkspaceError) throw new Refusal("session_not_found", error.message);
 		throw error;
 	}
-	// The host's standing text, and how hard the model thinks, are the host's to change between two lives of a
-	// session; its model is not: the session's record was written for that one.
+	// The host's standing text, how hard the model thinks and how much context it works within are the host's to
+	// change between two lives of a session; its model is not: the session's record was written for that one. A
+	// host that keeps the context in the session's home (`defaults.context`) changes it there.
 	const instructions = text(fields.instructions);
 	const thinking = askedThinking(fields);
+	const context = fields.context === undefined ? readSettings().defaults.context : Number(fields.context);
+	if (context !== undefined && !(context > 0)) throw new Refusal("invalid_request", "context is a number of tokens");
 	const config = ws.data.config;
+	if (context !== undefined && context !== config.contextBudget) {
+		config.contextBudget = context;
+		fitScreen(ws, { asked: true });
+		ws.save();
+	}
 	if (thinking !== undefined && thinking !== (runtimeOf(config).thinking ?? "off")) {
 		fitThinking(config, thinking);
 		ws.save();

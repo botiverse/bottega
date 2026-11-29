@@ -138,8 +138,10 @@ describe("＋", () => {
 
 	// The page once asked how the harness should work inside — which context
 	// procedure, how big a screen, how hard to think — and saved the answers.
-	// Those are bottega's to set now; only the model is still a person's.
-	test("a settings file from before keeps its model, and what it said of the harness is not read, not offered and gone at the next save", async () => {
+	// The switches and the effort are bottega's to set now. The model is still a
+	// person's, and so is the context, which a host such as Raft names in its
+	// agent's settings; the page offers neither switch nor size.
+	test("a settings file from before keeps its model and its context, and its switches and effort are not read, not offered and gone at the next save", async () => {
 		writeFileSync(
 			settingsFile(),
 			JSON.stringify({
@@ -168,7 +170,7 @@ describe("＋", () => {
 			`model came out as ${config.provider}/${config.model}`,
 		);
 		assert.equal(config.features, undefined, "a new chat took a stored switch");
-		assert.equal(config.contextBudget, DEFAULT_CONTEXT, "a new chat took a stored context");
+		assert.equal(config.contextBudget, 32_000, "a new chat did not take the stored context");
 		assert.equal(runtimeOf(config).thinking, "medium", "a new chat took a stored reasoning effort");
 		// What the page's own save does: the settings as read, with the change.
 		updateSettings((settings) => {
@@ -177,6 +179,7 @@ describe("＋", () => {
 		assert.deepEqual(JSON.parse(readFileSync(settingsFile(), "utf8")).defaults, {
 			provider: "faux",
 			model: "faux",
+			context: 32_000,
 			apps: ["chat", "files"],
 		});
 		rmSync(settingsFile());

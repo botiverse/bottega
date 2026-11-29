@@ -43,6 +43,8 @@ export interface Defaults {
 	provider?: string;
 	model?: string;
 	apps?: string[];
+	/** The context a session works within, in tokens; absent, the model's whole window. */
+	context?: number;
 }
 
 export interface Settings {
@@ -91,6 +93,8 @@ export function readSettings(): Settings {
 		if (typeof given.provider === "string") defaults.provider = given.provider;
 		if (typeof given.model === "string") defaults.model = given.model;
 		if (Array.isArray(given.apps)) defaults.apps = given.apps.filter((app): app is string => typeof app === "string");
+		if (typeof given.context === "number" && Number.isSafeInteger(given.context) && given.context > 0)
+			defaults.context = given.context;
 		return {
 			endpoints: (Array.isArray(parsed.endpoints) ? parsed.endpoints : []).filter(isEndpoint),
 			services,

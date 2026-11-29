@@ -96,6 +96,12 @@ test("a session nobody gave a size gets its model's whole window, as pi gives on
 	assert.equal(open(), model.contextWindow);
 	assert.equal(open(32_000), 32_000, "a size chosen for the session holds");
 	assert.equal(open(undefined, 64_000), 64_000, "a front end's own size holds");
+	const homed = newWorkspaceConfig(
+		{ provider: "openrouter", model: "qwen/qwen3.8-27b", workdir: "/tmp" },
+		{ ...settings, defaults: { context: 128_000 } },
+		{ thinking: "off", contextBudget: 64_000 },
+	);
+	assert.equal(homed.contextBudget, 128_000, "the settings' context beats the front end's own");
 	const unknown = newWorkspaceConfig({ provider: "faux", workdir: "/tmp" }, settings, { thinking: "off" });
 	assert.equal(unknown.contextBudget, DEFAULT_CONTEXT_BUDGET, "a model with no known window gets the default");
 });

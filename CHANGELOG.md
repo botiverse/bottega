@@ -16,6 +16,12 @@ using bottega; the commit log says why.
   window keeps 256,000. A context at the model's whole window no longer
   warns that the model sizes the screen, since its reply comes out of that
   window as any agent's does.
+- **`defaults.context` in `~/.bottega/settings.json` sets the context a new
+  session works within**, in tokens, between a session's own choice and the
+  model's window. Under `bottega serve` a session taken up again takes the
+  context its home names then, or the host's `context` on `resume`, so a host
+  that keeps an agent's settings in a home of its own can change the size
+  between two lives of a session.
 
 ## 0.3.4 — 2026-11-29
 

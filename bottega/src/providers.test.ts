@@ -107,6 +107,20 @@ describe("endpoints of your own", () => {
 		assert.equal(screenBudget(config, 6000), Math.floor((64_000 - claude.overhead * 6000) / claude.screen));
 	});
 
+	test("the reply is kept the room a request asks for, not the catalog's whole allowance", () => {
+		// OpenRouter's numbers for qwen3.8-27b: an allowance of 235,929 in a
+		// window of 262,144. A request asks for at most 32,000, so a 64k session
+		// is bound by its policy as with a model that lists 32,000.
+		const window = { id: "big", context: 262_144, reasoning: true };
+		writeCustomProviders([{ ...BOX, models: [{ ...window, maxTokens: 235_929 }] }]);
+		const config = { ...base, provider: "claude-box", model: "big", contextBudget: 64_000 };
+		const listed = screenBudget(config, 6000);
+		writeCustomProviders([{ ...BOX, models: [{ ...window, maxTokens: 32_000 }] }]);
+		assert.equal(listed, screenBudget(config, 6000));
+		const claude = familyRatios("claude-box/big");
+		assert.equal(listed, Math.floor((64_000 - claude.overhead * 6000) / claude.screen));
+	});
+
 	test("a name pi already uses is extended, not replaced", () => {
 		writeCustomProviders([
 			{

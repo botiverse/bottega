@@ -147,14 +147,27 @@ export function tokenModel(config: WorkspaceConfig): string | null {
  */
 export function screenBudget(config: WorkspaceConfig, overheadTokens: number, tokens?: TokenScale | null): number {
 	const counted = tokenModel(config);
+	const model = knownModel(config);
 	return screenBudgetOf(
 		{
 			contextBudget: config.contextBudget,
-			model: knownModel(config),
+			// What the reply needs room for is what a request asks for, not the
+			// catalog's whole allowance: OpenRouter lists qwen3.8-27b's as 235,929
+			// of its 262,144, and kept whole it left a 64k session a quarter of
+			// its screen.
+			model: model?.maxTokens ? { ...model, maxTokens: outputCap(model.maxTokens) } : model,
 			tokens: tokens ?? (counted ? tokenPrior(counted) : null),
 		},
 		overheadTokens,
 	);
+}
+
+/** The most a turn may write, reasoning included: room for a long file, not for a runaway. */
+export const MAX_OUTPUT_TOKENS = 32_000;
+
+/** What one request lets the model write: its own allowance, up to `MAX_OUTPUT_TOKENS`. */
+export function outputCap(maxTokens: number): number {
+	return Math.min(maxTokens, MAX_OUTPUT_TOKENS);
 }
 
 export function resolveTarget(config: WorkspaceConfig, script = "", next?: () => string | undefined): Target {

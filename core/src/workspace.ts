@@ -105,9 +105,10 @@ export interface ModelWindow {
  *
  * The reserve is the whole of `maxTokens`, because that is what the model may
  * emit — thinking included — and a prompt that leaves no room for the answer is
- * a prompt that fails at the last moment. Generous on purpose: the allocator
- * hands each window only what it can use, so a large ceiling costs nothing until
- * there is genuinely that much to show.
+ * a prompt that fails at the last moment. A runtime that caps what its requests
+ * ask for passes that cap here, not the catalog's allowance: where a catalog
+ * lists an allowance near the whole window, the allowance would leave the screen
+ * almost nothing.
  */
 export function affordableScreen(
 	model: ModelWindow | null | undefined,

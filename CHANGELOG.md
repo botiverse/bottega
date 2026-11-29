@@ -5,6 +5,18 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **A session nobody gave a size gets its model's whole window, as pi gives
+  one.** Under `bottega serve`, a session opened with no `context` had a
+  64,000-token context, and `bottega run` 256,000, whatever the model could
+  hold. Now both take the model's window from the catalog: 262,144 for
+  qwen3.8-27b, a million for DeepSeek V4 Flash and Claude Opus 5.5. The
+  screen is drawn again from the apps at whatever size it is given, so the
+  room costs only what it holds. A host's `context`, `--context` and
+  `bottega set --context` still choose a size, and a model with no known
+  window keeps 256,000. A context at the model's whole window no longer
+  warns that the model sizes the screen, since its reply comes out of that
+  window as any agent's does.
+
 ## 0.3.4 — 2026-11-29
 
 - **The screen gets the room the context asks for again.** Since 0.3.0, a

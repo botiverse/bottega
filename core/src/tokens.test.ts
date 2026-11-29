@@ -102,15 +102,17 @@ describe("the screen budget in the model's tokens", () => {
 
 	test("the model binds only where its window, less its reply, holds less than the context asks for", () => {
 		assert.equal(modelBound({ contextBudget: 64_000, model, tokens: CLAUDE }, OVERHEAD), null);
-		const tight = { contextBudget: 64_000, model: { contextWindow: 64_000, maxTokens: 32_000 }, tokens: CLAUDE };
+		const tight = { contextBudget: 64_000, model: { contextWindow: 80_000, maxTokens: 32_000 }, tokens: CLAUDE };
 		const bound = modelBound(tight, OVERHEAD);
-		assert.ok(bound && bound.model < bound.policy, "a window that holds the context and the reply binds");
+		assert.ok(bound && bound.model < bound.policy, "a window that cannot hold the context and the reply binds");
 		assert.equal(bound.model, screenBudget(tight, OVERHEAD));
 		assert.equal(
 			modelBound({ contextBudget: 64_000, tokens: CLAUDE }, OVERHEAD),
 			null,
 			"an unknown model binds nothing",
 		);
+		const whole = { contextBudget: 64_000, model: { contextWindow: 64_000, maxTokens: 32_000 }, tokens: CLAUDE };
+		assert.equal(modelBound(whole, OVERHEAD), null, "a context at the model's whole window is the model's to size");
 	});
 
 	test("the screen's chrome, which no window's budget pays for, comes off what the windows are handed", () => {

@@ -58,7 +58,8 @@ export interface WorkspaceChoice {
 
 /** What a front end decides for itself: the model when neither the choice nor the settings say, and the rest whenever the choice does not. */
 export interface OwnDefaults {
-	contextBudget: number;
+	/** The context when nothing chose one; absent, the model's whole window, as pi gives one. */
+	contextBudget?: number;
 	thinking: Thinking;
 	/** A last resort for the provider: what the keys on this machine suggest, if anything. */
 	suggest?: () => { provider: string; model?: string | null } | null;
@@ -110,17 +111,21 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 		thinking: thinking === "off" ? null : thinking,
 		retries: choice.retries ?? 3,
 	};
-	return {
+	const config: WorkspaceConfig = {
 		provider,
 		model,
 		runtime,
 		workdir: resolve(choice.workdir),
 		apps,
 		order: choice.order ?? "stable",
-		contextBudget: choice.contextBudget ?? own.contextBudget,
+		contextBudget: choice.contextBudget ?? own.contextBudget ?? DEFAULT_CONTEXT_BUDGET,
 		instructions: instructions?.trim() ? instructions : null,
 		...(features.length ? { features: features.filter(isFeature) } : {}),
 	};
+	if (choice.contextBudget === undefined && own.contextBudget === undefined) {
+		config.contextBudget = knownModel(config)?.contextWindow ?? DEFAULT_CONTEXT_BUDGET;
+	}
+	return config;
 }
 
 /**

@@ -400,8 +400,8 @@ async function make(fields: Json): Promise<Workspace> {
 			features: list(fields.features),
 		},
 		readSettings(),
-		// The desktop's new chat: a 64k working desk, reasoning on.
-		{ contextBudget: 64_000, thinking: "medium" },
+		// The desktop's new chat: reasoning on, and the model's whole window, as pi gives one.
+		{ thinking: "medium" },
 	);
 	fitThinking(config, thinking);
 	return createWorkspace(Workspace.newSessionId(), config);

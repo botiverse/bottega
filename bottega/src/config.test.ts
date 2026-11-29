@@ -9,7 +9,8 @@ import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { COMPACT_SCREEN } from "@bottega/core/context.ts";
 import type { Feature } from "@bottega/core/features.ts";
 import { envStore } from "@bottega/core/store.ts";
-import { cachePricesOf, fitScreen, screenFor } from "./config.ts";
+import { DEFAULT_CONTEXT_BUDGET } from "@bottega/core/workspace.ts";
+import { cachePricesOf, fitScreen, newWorkspaceConfig, screenFor } from "./config.ts";
 import { allModels } from "./models.ts";
 
 const roots: string[] = [];
@@ -80,4 +81,21 @@ test("the cache's prices are the catalog's, a token: its read price, and its wri
 	assert.equal(cachePricesOf(plain), undefined, "the offline model has no prices");
 	// Kept on the viewport, where the context strategy reads them: none for the offline model.
 	assert.equal((await sized([])).data.viewport.cache, undefined);
+});
+
+test("a session nobody gave a size gets its model's whole window, as pi gives one", () => {
+	const settings = { endpoints: [], services: {}, defaults: {} };
+	const model = allModels().getModel("openrouter", "qwen/qwen3.8-27b");
+	assert.ok(model?.contextWindow, "the catalog knows qwen3.8-27b's window");
+	const open = (contextBudget?: number, own?: number) =>
+		newWorkspaceConfig(
+			{ provider: "openrouter", model: "qwen/qwen3.8-27b", workdir: "/tmp", contextBudget },
+			settings,
+			{ thinking: "off", contextBudget: own },
+		).contextBudget;
+	assert.equal(open(), model.contextWindow);
+	assert.equal(open(32_000), 32_000, "a size chosen for the session holds");
+	assert.equal(open(undefined, 64_000), 64_000, "a front end's own size holds");
+	const unknown = newWorkspaceConfig({ provider: "faux", workdir: "/tmp" }, settings, { thinking: "off" });
+	assert.equal(unknown.contextBudget, DEFAULT_CONTEXT_BUDGET, "a model with no known window gets the default");
 });

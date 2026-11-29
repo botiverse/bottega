@@ -35,18 +35,19 @@ import type { Store } from "./store.ts";
 import { ESTIMATED, type TokenCount, type TokenRatios, type TokenScale } from "./tokens.ts";
 
 /**
- * How much *context* a run is meant to occupy, all in — a policy, not a limit.
+ * How much *context* a run is meant to occupy, all in — a policy, not a limit —
+ * when nothing chose one and nothing is known of the model's window.
  *
  * Stated as a whole context length rather than as a window budget, because that
  * is the number anyone actually reasons about ("run this at 256k") and the one
  * comparable to another agent's ceiling. What is left for windows is this minus
  * everything else in the request, which `screenFromContext` works out.
  *
- * What the model can physically hold is a different number, read from its own
- * metadata by `affordableScreen`; Claude Opus 5 reports a million. Spending all
- * of it is not obviously right — context costs money and latency and dilutes
- * attention, and the premise here is that a bounded screen forces choices worth
- * making. Which bound is best is empirical, and this is the knob to sweep.
+ * A session on a model whose window is known gets that whole window when nobody
+ * chose a size, as pi gives one: the screen is rebuilt from the apps at whatever
+ * size it is given, so a large one costs only what it holds, and a person who
+ * wants a smaller desk says so. What the model can physically hold is read from
+ * its own metadata by `affordableScreen`; Claude Opus 5 reports a million.
  */
 export const DEFAULT_CONTEXT_BUDGET = 256_000;
 
@@ -177,6 +178,10 @@ function screenBounds(run: ScreenRun, overheadTokens: number) {
  * showed it. A runtime keeps this where a session's settings are read.
  */
 export function modelBound(run: ScreenRun, overheadTokens: number): { policy: number; model: number } | null {
+	// A context asked at the model's whole window has its reply taken out of the
+	// window, as any agent's does: the model sizes the screen, and that is the ask.
+	const window = run.model?.contextWindow;
+	if (window && (run.contextBudget ?? DEFAULT_CONTEXT_BUDGET) >= window) return null;
 	const { policy, affordable } = screenBounds(run, overheadTokens);
 	return affordable !== null && affordable < policy ? { policy, model: affordable } : null;
 }

@@ -125,7 +125,7 @@ describe("endpoints of your own", () => {
 
 	test("a model whose window sizes the screen under the context is kept with the session, and said once", async () => {
 		// A window that holds the 64k asked for and not the reply as well.
-		writeCustomProviders([{ ...BOX, models: [{ id: "big", context: 64_000, maxTokens: 32_000, reasoning: true }] }]);
+		writeCustomProviders([{ ...BOX, models: [{ id: "big", context: 80_000, maxTokens: 32_000, reasoning: true }] }]);
 		const root = mkdtempSync(join(tmpdir(), "bottega-bound-"));
 		const config = { ...base, provider: "claude-box", model: "big", contextBudget: 64_000, workdir: root };
 		const ws = await bootstrapWorkspace("bound", config, { store: envStore(root), cwd: root });

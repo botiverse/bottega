@@ -5,6 +5,8 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.2 — 2026-11-29
+
 - **An endpoint's model can say it reads images**, with `"images": true` in
   its entry under `endpoints` in `~/.bottega/settings.json`; images in the
   conversation then reach it. A model that does not say is sent text only, as

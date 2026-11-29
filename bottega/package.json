@@ -1,6 +1,6 @@
 {
 	"name": "bottega",
-	"version": "0.3.1",
+	"version": "0.3.2",
 	"private": true,
 	"description": "Bottega's desktop app, command line and loop: an AI agent whose state lives in apps, not in its context",
 	"keywords": [

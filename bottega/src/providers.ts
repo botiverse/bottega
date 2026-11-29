@@ -51,6 +51,8 @@ export interface CustomModel {
 	context: number;
 	maxTokens: number;
 	reasoning: boolean;
+	/** Whether it reads images. Absent: text only, the safe guess for a model nobody described. */
+	images?: boolean;
 }
 
 export interface CustomProvider {
@@ -83,6 +85,7 @@ export function customProviders(): CustomProvider[] {
 					context: Number(model.context) || 128_000,
 					maxTokens: Number(model.maxTokens) || defaultMaxTokens(Number(model.context) || 128_000),
 					reasoning: Boolean(model.reasoning),
+					...(model.images === true ? { images: true } : {}),
 				})),
 		}));
 }
@@ -112,7 +115,7 @@ function toModel(provider: CustomProvider, model: CustomModel): Model<Api> {
 		provider: provider.id,
 		baseUrl: provider.baseUrl,
 		reasoning: model.reasoning,
-		input: ["text"],
+		input: model.images ? ["text", "image"] : ["text"],
 		// Zeroes, and honestly so: nobody knows what an endpoint on your own
 		// network charges. The bill on screen then reads 0, which is a truthful
 		// "not known here" rather than a number made up for it.

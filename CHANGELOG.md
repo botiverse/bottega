@@ -5,6 +5,11 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **An endpoint's model can say it reads images**, with `"images": true` in
+  its entry under `endpoints` in `~/.bottega/settings.json`; images in the
+  conversation then reach it. A model that does not say is sent text only, as
+  before.
+
 ## 0.3.1 — 2026-11-28
 
 - **`bottega --help` says the desktop runs from a checkout**, instead of

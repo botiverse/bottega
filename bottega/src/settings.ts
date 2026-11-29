@@ -24,6 +24,8 @@ export interface EndpointModel {
 	context: number;
 	maxTokens: number;
 	reasoning: boolean;
+	/** Whether it reads images. Absent: text only, the safe guess for a model nobody described. */
+	images?: boolean;
 }
 
 /** An endpoint pi has no entry for, as a provider of its own. */

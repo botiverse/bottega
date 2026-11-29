@@ -83,7 +83,9 @@ like any other. The desktop has a form for it; by hand:
 ```
 
 Its key is `BOTTEGA_KEY_<NAME>`. The context window is yours to state, because
-the screen is sized from it and nothing on the wire says what it is.
+the screen is sized from it and nothing on the wire says what it is. A model
+that reads images says `"images": true`; one that does not say is sent text
+only.
 
 Requests go through the proxy the environment names; the desktop, launched
 from the Dock with no shell environment, asks the system for its proxy

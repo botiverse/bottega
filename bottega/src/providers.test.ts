@@ -124,6 +124,17 @@ describe("endpoints of your own", () => {
 		assert.equal(models.getModel("openai", "gpt-next")?.baseUrl, PROXY.baseUrl);
 	});
 
+	test("a model reads images only where its entry says so", () => {
+		writeCustomProviders([
+			{ ...PROXY, models: [{ id: "vision", context: 128_000, maxTokens: 16_000, reasoning: false, images: true }] },
+			BOX,
+		]);
+		const models = allModels();
+		assert.deepEqual(models.getModel("my-proxy", "vision")?.input, ["text", "image"]);
+		assert.deepEqual(models.getModel("claude-box", "big")?.input, ["text"]);
+		assert.equal(customProviders()[0]?.models[0]?.images, true);
+	});
+
 	test("ids and reserves are derived, not invented", () => {
 		assert.equal(providerId("My Proxy!"), "my-proxy");
 		assert.equal(keyVar("my-proxy"), "BOTTEGA_KEY_MY_PROXY");

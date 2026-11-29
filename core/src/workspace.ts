@@ -35,19 +35,18 @@ import type { Store } from "./store.ts";
 import { ESTIMATED, type TokenCount, type TokenRatios, type TokenScale } from "./tokens.ts";
 
 /**
- * How much *context* a run is meant to occupy, all in — a policy, not a limit —
- * when nothing chose one and nothing is known of the model's window.
+ * How much *context* a run is meant to occupy, all in — a policy, not a limit.
  *
  * Stated as a whole context length rather than as a window budget, because that
  * is the number anyone actually reasons about ("run this at 256k") and the one
  * comparable to another agent's ceiling. What is left for windows is this minus
  * everything else in the request, which `screenFromContext` works out.
  *
- * A session on a model whose window is known gets that whole window when nobody
- * chose a size, as pi gives one: the screen is rebuilt from the apps at whatever
- * size it is given, so a large one costs only what it holds, and a person who
- * wants a smaller desk says so. What the model can physically hold is read from
- * its own metadata by `affordableScreen`; Claude Opus 5 reports a million.
+ * What the model can physically hold is a different number, read from its own
+ * metadata by `affordableScreen`; Claude Opus 5 reports a million. Spending all
+ * of it is not obviously right — context costs money and latency and dilutes
+ * attention, and the premise here is that a bounded screen forces choices worth
+ * making. Which bound is best is empirical, and this is the knob to sweep.
  */
 export const DEFAULT_CONTEXT_BUDGET = 256_000;
 

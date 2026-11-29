@@ -57,7 +57,6 @@ from offline_agents import CACHE, install_pi_bundle
 # a tarball of bottega alone is a tarball of dangling links. The container gets
 # the same shape as the checkout: /opt/bottega/{apps,framework,bottega,core,hosts/pi,node_modules/.pnpm}.
 WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
-PACKAGE_ROOT = WORKSPACE_ROOT / "bottega"
 INCLUDE = (
     "apps",
     "framework",
@@ -126,21 +125,6 @@ def _dist_tarball() -> Path:
     global _DIST
     if _DIST is not None and _DIST.exists():
         return _DIST
-    # The cache breakpoint that makes a stable screen prefix worth anything lives
-    # in a patched pi-ai, and the patch is applied to node_modules on the host.
-    # Shipping an unpatched build is not an error anywhere — it simply drops the
-    # flag and the run costs what it used to — so check it here, loudly, rather
-    # than discover it as "the cache stopped helping" three hours into a suite.
-    # Both converters: pi sends a Claude model over either, and a patch that covered
-    # only one dropped every mark on the other without a sound.
-    api = PACKAGE_ROOT / "node_modules" / "@earendil-works" / "pi-ai" / "dist" / "api"
-    for converter in (api / "openai-completions.js", api / "anthropic-messages.js"):
-        if converter.exists() and "bottega: honour per-block cacheControl" not in converter.read_text():
-            raise RuntimeError(
-                f"pi-ai is not patched ({converter.name}) — `pnpm install` at the workspace root applies "
-                "patches/.\nWithout it the screen ships as one block and the cache breakpoint is lost."
-            )
-
     out = CACHE / "bottega-dist.tar.gz"
     CACHE.mkdir(exist_ok=True)
     tmp = CACHE / f"bottega-dist.{os.getpid()}.tmp.tar.gz"

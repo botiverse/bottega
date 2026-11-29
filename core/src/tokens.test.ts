@@ -28,7 +28,7 @@ import {
 	type TokenRatios,
 } from "./tokens.ts";
 import type { Frame } from "./trajectory.ts";
-import { screenBudget, steadyBudget } from "./workspace.ts";
+import { modelBound, screenBudget, steadyBudget } from "./workspace.ts";
 
 const CLAUDE: TokenRatios = { overhead: 1.43, screen: 1.87 };
 const PRIOR: TokenRatios = { overhead: 1.1, screen: 1.4 };
@@ -98,6 +98,19 @@ describe("the screen budget in the model's tokens", () => {
 	test("what the model can hold binds in its tokens too", () => {
 		const screen = screenBudget({ contextBudget: 1_000_000, model, tokens: CLAUDE }, OVERHEAD);
 		assert.ok(counted(CLAUDE, OVERHEAD, screen) <= 200_000 - 32_000);
+	});
+
+	test("the model binds only where its window, less its reply, holds less than the context asks for", () => {
+		assert.equal(modelBound({ contextBudget: 64_000, model, tokens: CLAUDE }, OVERHEAD), null);
+		const tight = { contextBudget: 64_000, model: { contextWindow: 64_000, maxTokens: 32_000 }, tokens: CLAUDE };
+		const bound = modelBound(tight, OVERHEAD);
+		assert.ok(bound && bound.model < bound.policy, "a window that holds the context and the reply binds");
+		assert.equal(bound.model, screenBudget(tight, OVERHEAD));
+		assert.equal(
+			modelBound({ contextBudget: 64_000, tokens: CLAUDE }, OVERHEAD),
+			null,
+			"an unknown model binds nothing",
+		);
 	});
 
 	test("the screen's chrome, which no window's budget pays for, comes off what the windows are handed", () => {

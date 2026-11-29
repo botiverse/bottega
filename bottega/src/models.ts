@@ -12,7 +12,13 @@
 
 import type { FauxTurn } from "@bottega/core/faux.ts";
 import type { TokenScale } from "@bottega/core/tokens.ts";
-import { type ModelWindow, screenBudget as screenBudgetOf, type WorkspaceConfig } from "@bottega/core/workspace.ts";
+import {
+	type ModelWindow,
+	modelBound as modelBoundOf,
+	type ScreenRun,
+	screenBudget as screenBudgetOf,
+	type WorkspaceConfig,
+} from "@bottega/core/workspace.ts";
 import { tokenPrior } from "@bottega/host/tokens.ts";
 import {
 	type Api,
@@ -146,20 +152,30 @@ export function tokenModel(config: WorkspaceConfig): string | null {
  * core's; this is only the lookup.
  */
 export function screenBudget(config: WorkspaceConfig, overheadTokens: number, tokens?: TokenScale | null): number {
+	return screenBudgetOf(screenRun(config, tokens), overheadTokens);
+}
+
+/** Where the model, not the context asked for, sizes a configuration's screen: both bounds, or null (core's `modelBound`). */
+export function modelBound(
+	config: WorkspaceConfig,
+	overheadTokens: number,
+	tokens?: TokenScale | null,
+): { policy: number; model: number } | null {
+	return modelBoundOf(screenRun(config, tokens), overheadTokens);
+}
+
+function screenRun(config: WorkspaceConfig, tokens?: TokenScale | null): ScreenRun {
 	const counted = tokenModel(config);
 	const model = knownModel(config);
-	return screenBudgetOf(
-		{
-			contextBudget: config.contextBudget,
-			// What the reply needs room for is what a request asks for, not the
-			// catalog's whole allowance: OpenRouter lists qwen3.8-27b's as 235,929
-			// of its 262,144, and kept whole it left a 64k session a quarter of
-			// its screen.
-			model: model?.maxTokens ? { ...model, maxTokens: outputCap(model.maxTokens) } : model,
-			tokens: tokens ?? (counted ? tokenPrior(counted) : null),
-		},
-		overheadTokens,
-	);
+	return {
+		contextBudget: config.contextBudget,
+		// What the reply needs room for is what a request asks for, not the
+		// catalog's whole allowance: OpenRouter lists qwen3.8-27b's as 235,929
+		// of its 262,144, and kept whole it left a 64k session a quarter of
+		// its screen.
+		model: model?.maxTokens ? { ...model, maxTokens: outputCap(model.maxTokens) } : model,
+		tokens: tokens ?? (counted ? tokenPrior(counted) : null),
+	};
 }
 
 /** The most a turn may write, reasoning included: room for a long file, not for a runaway. */

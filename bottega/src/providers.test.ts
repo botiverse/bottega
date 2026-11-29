@@ -15,9 +15,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_APPS, installStandardApps } from "@bottega/apps/index.ts";
-import { keyVar } from "@bottega/core/store.ts";
+import { bootstrapWorkspace } from "@bottega/core/actions.ts";
+import { envStore, keyVar } from "@bottega/core/store.ts";
 import { familyRatios } from "@bottega/host/tokens.ts";
-import { allModels, resolveTarget, screenBudget } from "./models.ts";
+import { fitScreen } from "./config.ts";
+import { allModels, modelBound, resolveTarget, screenBudget } from "./models.ts";
 import {
 	APIS,
 	type CustomProvider,
@@ -119,6 +121,51 @@ describe("endpoints of your own", () => {
 		assert.equal(listed, screenBudget(config, 6000));
 		const claude = familyRatios("claude-box/big");
 		assert.equal(listed, Math.floor((64_000 - claude.overhead * 6000) / claude.screen));
+	});
+
+	test("a model whose window sizes the screen under the context is kept with the session, and said once", async () => {
+		// A window that holds the 64k asked for and not the reply as well.
+		writeCustomProviders([{ ...BOX, models: [{ id: "big", context: 64_000, maxTokens: 32_000, reasoning: true }] }]);
+		const root = mkdtempSync(join(tmpdir(), "bottega-bound-"));
+		const config = { ...base, provider: "claude-box", model: "big", contextBudget: 64_000, workdir: root };
+		const ws = await bootstrapWorkspace("bound", config, { store: envStore(root), cwd: root });
+		const said: string[] = [];
+		const error = console.error;
+		console.error = (line: string) => said.push(line);
+		try {
+			fitScreen(ws);
+			fitScreen(ws);
+		} finally {
+			console.error = error;
+		}
+		assert.ok(ws.data.viewport.bound !== undefined, "the bound is not kept with the session");
+		assert.ok(ws.data.viewport.budget <= ws.data.viewport.bound, "the windows get more than the model leaves");
+		assert.equal(said.length, 1, `said ${said.length} times`);
+		assert.match(
+			said[0] ?? "",
+			/claude-box\/big leaves a screen of \d+ after its reply, under the \d+ a context of 64000/,
+		);
+		// A window with room for both: the context binds, and the bound goes.
+		writeCustomProviders([BOX]);
+		fitScreen(ws);
+		assert.equal(ws.data.viewport.bound, undefined);
+	});
+
+	test("the models the project runs on are sized by their context in the catalog it ships", () => {
+		// The floor model at the contexts it runs at, and the two above it at
+		// theirs. A catalog that moves one under its context, as pi-ai 1.7 did
+		// qwen3.8-27b, fails here rather than on a stage.
+		const runs = [
+			["qwen/qwen3.8-27b", 32_000],
+			["qwen/qwen3.8-27b", 64_000],
+			["deepseek/deepseek-v4.1-flash", 256_000],
+			["anthropic/claude-opus-5.5", 256_000],
+		] as const;
+		for (const [model, context] of runs) {
+			assert.ok(allModels().getModel("openrouter", model), `the catalog has no openrouter/${model}`);
+			const config = { ...base, provider: "openrouter", model, contextBudget: context };
+			assert.equal(modelBound(config, 14_000), null, `openrouter/${model} at ${context} is sized by the model`);
+		}
 	});
 
 	test("a name pi already uses is extended, not replaced", () => {

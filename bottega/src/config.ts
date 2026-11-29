@@ -25,10 +25,16 @@ import { COMPACT_SCREEN, keepsRecord, snapshotScreen } from "@bottega/core/conte
 import { FEATURES, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { scaleOf, startCount, type TokenScale } from "@bottega/core/tokens.ts";
-import { type Order, steadyBudget, type Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
+import {
+	DEFAULT_CONTEXT_BUDGET,
+	type Order,
+	steadyBudget,
+	type Workspace,
+	type WorkspaceConfig,
+} from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { rememberTokens, tokenPrior } from "@bottega/host/tokens.ts";
-import { FAUX_PROVIDER, knownModel, screenBudget, tokenModel } from "./models.ts";
+import { FAUX_PROVIDER, knownModel, modelBound, screenBudget, tokenModel } from "./models.ts";
 import type { Runtime, Thinking } from "./runtime.ts";
 import { type Settings, settingsFile } from "./settings.ts";
 
@@ -166,6 +172,28 @@ function setRoom(ws: Workspace, config: WorkspaceConfig, tokens?: TokenScale | n
 	const prices = keepsRecord(config.features) ? cachePricesOf(config) : undefined;
 	if (prices === undefined) delete ws.data.viewport.cache;
 	else ws.data.viewport.cache = prices;
+	setBound(ws, config, tokens);
+}
+
+/**
+ * Where the model's own window, not the context asked for, sizes the screen:
+ * kept with the session's settings, and said once on stderr when it starts,
+ * since a model that binds below the context usually means a catalog's
+ * numbers moved (core's `modelBound`).
+ */
+function setBound(ws: Workspace, config: WorkspaceConfig, tokens?: TokenScale | null): void {
+	const bound = modelBound(config, overheadTokens(config.apps, config.instructions, config.features), tokens);
+	if (!bound) {
+		delete ws.data.viewport.bound;
+		return;
+	}
+	if (ws.data.viewport.bound === undefined) {
+		console.error(
+			`! ${config.provider}/${config.model} leaves a screen of ${bound.model} after its reply, ` +
+				`under the ${bound.policy} a context of ${config.contextBudget ?? DEFAULT_CONTEXT_BUDGET} asks for`,
+		);
+	}
+	ws.data.viewport.bound = bound.model;
 }
 
 /**

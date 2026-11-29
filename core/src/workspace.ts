@@ -141,20 +141,44 @@ export function affordableScreen(
  * learned from the provider, or a host's prior for the model before it has.
  * Absent, the estimate is taken at its word.
  */
-export function screenBudget(
-	run: { contextBudget?: number | null; model?: ModelWindow | null; tokens?: TokenScale | null },
-	overheadTokens: number,
-): number {
-	const scale: TokenScale = run.tokens ?? ESTIMATED;
-	const asked = run.contextBudget ?? DEFAULT_CONTEXT_BUDGET;
-	const context = scale.ceiling ? Math.min(asked, scale.ceiling) : asked;
-	const policy = screenFromContext(context, overheadTokens, scale);
-	const affordable = affordableScreen(run.model, overheadTokens, scale);
+export function screenBudget(run: ScreenRun, overheadTokens: number): number {
+	const { scale, context, policy, affordable } = screenBounds(run, overheadTokens);
 	const reserve = Math.min(UNKNOWN_MODEL_RESERVE, Math.floor(context * 0.25));
 	const screen = affordable
 		? Math.min(policy, affordable)
 		: screenFromContext(context - reserve, overheadTokens, scale);
 	return Math.max(MIN_WINDOW_BUDGET, screen - (scale.chrome ?? 0));
+}
+
+/** What `screenBudget` sizes a screen from: the context asked for, the model, and how the model counts. */
+export interface ScreenRun {
+	contextBudget?: number | null;
+	model?: ModelWindow | null;
+	tokens?: TokenScale | null;
+}
+
+/** The two bounds `screenBudget` takes the smaller of, before the chrome comes off. */
+function screenBounds(run: ScreenRun, overheadTokens: number) {
+	const scale: TokenScale = run.tokens ?? ESTIMATED;
+	const asked = run.contextBudget ?? DEFAULT_CONTEXT_BUDGET;
+	const context = scale.ceiling ? Math.min(asked, scale.ceiling) : asked;
+	const policy = screenFromContext(context, overheadTokens, scale);
+	return { scale, context, policy, affordable: affordableScreen(run.model, overheadTokens, scale) };
+}
+
+/**
+ * Both bounds, where what the model can hold sizes the screen below what the
+ * context asks for; null where the context's own bound holds.
+ *
+ * A model whose window is many times the context asked for never binds, so
+ * one that does usually means a catalog's numbers moved: pi-ai 1.7 listed
+ * qwen3.8-27b's reply allowance at 235,929 of its 262,144, and a 64k session
+ * drew a quarter of its screen through three releases before a benchmark
+ * showed it. A runtime keeps this where a session's settings are read.
+ */
+export function modelBound(run: ScreenRun, overheadTokens: number): { policy: number; model: number } | null {
+	const { policy, affordable } = screenBounds(run, overheadTokens);
+	return affordable !== null && affordable < policy ? { policy, model: affordable } : null;
 }
 
 /**
@@ -351,9 +375,11 @@ export interface WorkspaceData {
 	 * which the windows have a share (`context.ts`); no room under a host's
 	 * fresh screen. `cache`: what the provider charges for a token of its
 	 * prefix cache, read and written, in dollars, when the host knows the
-	 * model's prices. Absent where it does not: a local model.
+	 * model's prices. Absent where it does not: a local model. `bound`: the
+	 * screen the model's own window allows, where that and not the context
+	 * asked for sizes it (`modelBound`); absent where the context does.
 	 */
-	viewport: { budget: number; room?: number; cache?: { read: number; write: number } };
+	viewport: { budget: number; room?: number; cache?: { read: number; write: number }; bound?: number };
 	focus: string | null;
 	step: number;
 	/**

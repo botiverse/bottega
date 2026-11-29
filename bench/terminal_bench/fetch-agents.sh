@@ -30,28 +30,35 @@ else
 fi
 
 # -- pi: node with the agent installed into it --------------------------------
-# Built inside a linux/amd64 container rather than on the host, so npm resolves
+# Built inside a Linux container of the bundle's architecture, not on the host, so npm resolves
 # the platform's packages and not macOS's. The version is hosts/pi's: pi-bottega
 # runs that extension on this pi, so a bundle of any other version is rebuilt.
-pi_version=1.4.0
-if [ -s "$cache/node-pi-linux-x64.tar.gz" ] && [ "$(cat "$cache/pi-version.txt" 2>/dev/null)" = "$pi_version" ]; then
-  echo "pi: already cached ($pi_version)"
-else
-  [ -s "$cache/node-linux-x64.tar.gz" ] || { echo "run fetch-node.sh first" >&2; exit 1; }
-  echo "pi: building node+pi bundle in a container"
-  docker rm -f pi-offline-build >/dev/null 2>&1 || true
-  docker run -d --rm --name pi-offline-build --platform linux/amd64 \
+pi_version=1.7.0
+# Both architectures: the 4.x images are amd64, but some are multi-arch and come up
+# native on Apple Silicon, and offline_agents.py picks the bundle by `uname -m`.
+for arch in x64 arm64; do
+  platform=linux/$([ $arch = x64 ] && echo amd64 || echo arm64)
+  stamp="$cache/pi-version-$arch.txt"
+  [ $arch = x64 ] && [ ! -e "$stamp" ] && [ -e "$cache/pi-version.txt" ] && cp "$cache/pi-version.txt" "$stamp"
+  if [ -s "$cache/node-pi-linux-$arch.tar.gz" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$pi_version" ]; then
+    echo "pi ($arch): already cached ($pi_version)"
+    continue
+  fi
+  [ -s "$cache/node-linux-$arch.tar.gz" ] || { echo "run fetch-node.sh first" >&2; exit 1; }
+  echo "pi ($arch): building node+pi bundle in a container"
+  docker rm -f pi-offline-build-$arch >/dev/null 2>&1 || true
+  docker run -d --rm --name pi-offline-build-$arch --platform $platform \
     -v "$cache:/out" debian:12-slim sleep 3600 >/dev/null
-  docker exec -e PI_VERSION="$pi_version" pi-offline-build sh -c '
+  docker exec -e PI_VERSION="$pi_version" -e ARCH=$arch pi-offline-build-$arch sh -c '
     set -eu
     mkdir -p /opt/node
-    tar -xzf /out/node-linux-x64.tar.gz -C /opt/node --strip-components=1
+    tar -xzf /out/node-linux-$ARCH.tar.gz -C /opt/node --strip-components=1
     export PATH=/opt/node/bin:$PATH
     npm install -g "@earendil-works/pi-coding-agent@$PI_VERSION" --no-fund --no-audit >/dev/null
     pi --version
-    cd /opt && tar -czf /out/node-pi-linux-x64.tar.gz node
+    cd /opt && tar -czf /out/node-pi-linux-$ARCH.tar.gz.part node && mv /out/node-pi-linux-$ARCH.tar.gz.part /out/node-pi-linux-$ARCH.tar.gz
   '
-  docker rm -f pi-offline-build >/dev/null 2>&1 || true
-  printf '%s\n' "$pi_version" > "$cache/pi-version.txt"
-  echo "pi: cached $pi_version, $(du -h "$cache/node-pi-linux-x64.tar.gz" | cut -f1)"
-fi
+  docker rm -f pi-offline-build-$arch >/dev/null 2>&1 || true
+  printf '%s\n' "$pi_version" > "$stamp"
+  echo "pi ($arch): cached $pi_version, $(du -h "$cache/node-pi-linux-$arch.tar.gz" | cut -f1)"
+done

@@ -248,7 +248,9 @@ class RuntimeAgent(BaseInstalledAgent):
         try:
             paths = environment.trial_paths
             config = Path(getattr(paths, "config_path", Path(paths.trial_dir) / "config.json"))
-            task = json.loads(config.read_text())["task"]["name"].split("/")[-1]
+            # A hub task carries its name; one run from disk (`harbor run --path`) only its path.
+            given = json.loads(config.read_text())["task"]
+            task = str(given.get("name") or Path(given["path"]).name).split("/")[-1]
             toml = self._tasks_dir / task / "task.toml"
             import tomllib
 

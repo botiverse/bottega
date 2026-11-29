@@ -1,5 +1,11 @@
 """Anomaly scan over the running jobs: what a harness, the graders or the machine did wrong,
-as opposed to what the agent got wrong. Prints one summary line per arm, then one line per anomaly."""
+as opposed to what the agent got wrong. Prints one summary line per arm, then one line per anomaly.
+
+    python3 ops/watch.py <stamp> [jobs-dir]
+
+Every `<stamp>-<arm>` directory under the jobs directory is an arm (default: this folder's `jobs/`, or
+`$TB_JOBS`). A trial running longer than `$TB_LONG_MIN` minutes (default 75) is reported; set it above the
+agent's budget for a suite with long tasks."""
 
 import glob
 import json
@@ -18,8 +24,13 @@ def read_text(path, **kw):
         return f.read()
 
 
-JOBS = os.path.expanduser("~/umwelt/bench/terminal_bench/jobs")
 stamp = sys.argv[1]
+JOBS = os.path.expanduser(
+    sys.argv[2]
+    if len(sys.argv) > 2
+    else os.environ.get("TB_JOBS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jobs"))
+)
+LONG_MIN = int(os.environ.get("TB_LONG_MIN", "75"))
 GRADER_OFFLINE = re.compile(
     r"No matching distribution|Could not find a version|NewConnectionError|Temporary failure in name resolution|Network is unreachable|Unable to connect to |Could not connect to |java\.net\.ConnectException|UnknownHostException|Could not resolve host|Could not GET |Failed to connect to |Couldn.t connect to server"
 )
@@ -28,11 +39,15 @@ iso = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 now = time.time()
 anomalies = []
 summary = []
-for arm in ("bottega-r3", "pi", "claude-code"):
+arms = sorted(
+    os.path.basename(d)[len(stamp) + 1 :]
+    for d in glob.glob(f"{JOBS}/{stamp}-*")
+    if os.path.isdir(d) and "~" not in d
+)
+if not arms:
+    summary.append(f"no job directories for {stamp} under {JOBS}")
+for arm in arms:
     j = f"{JOBS}/{stamp}-{arm}"
-    if not os.path.isdir(j):
-        summary.append(f"{arm}: no job dir")
-        continue
     done = passed = 0
     running = []
     for t in sorted(glob.glob(j + "/*/")):
@@ -118,10 +133,10 @@ for arm in ("bottega-r3", "pi", "claude-code"):
             )
             if m:
                 anomalies.append(f"{arm}/{name}: possible benchmark fetch: {m.group(0)[:100]}")
-    long = [f"{n}({m}m)" for n, m in running if m > 75]
+    long = [f"{n}({m}m)" for n, m in running if m > LONG_MIN]
     if long:
-        anomalies.append(f"{arm}: running past 75 min: {' '.join(long)}")
-    summary.append(f"{arm} {done}/88 done {passed} pass {len(running)} running")
+        anomalies.append(f"{arm}: running past {LONG_MIN} min: {' '.join(long)}")
+    summary.append(f"{arm} {done} done {passed} pass {len(running)} running")
 try:
     free = shutil.disk_usage("/").free // 2**30
     anomalies.append(f"disk: {free} GB free") if free < 40 else None

@@ -59,12 +59,17 @@ DATASET = "terminal-bench/terminal-bench@4.0.0"
 
 # Where `harbor datasets download` put the tasks, read for screening only.
 def tasks_dir_of(dataset: str) -> Path:
-    """Where `harbor datasets download` put a dataset: its last path segment, unversioned."""
+    """Where `harbor datasets download` put a dataset: its last path segment, unversioned.
+    A local directory is its own answer: Harbor then runs it with `--path`, offline."""
+    if Path(dataset).expanduser().is_dir():
+        return Path(dataset).expanduser().resolve()
     name = dataset.split("@", 1)[0].rsplit("/", 1)[-1]
     return Path.home() / ".cache" / "harbor-datasets" / name
 
 
 TASKS_DIR = tasks_dir_of(DATASET)
+#: Whether `--dataset` named a directory on disk, which Harbor then runs with `--path`.
+LOCAL_DATASET = False
 
 # Each harness and what `harbor run --agent` is given for it, in the order the
 # reports list them. The table lives beside the trial reader so the runner and
@@ -354,7 +359,10 @@ class AgentRun:
 
 def harbor_task_name(task: str) -> str:
     """The name Harbor filters on: the task's own `[task] name` when it declares one
-    (3.0 onward, `terminal-bench/music-harmony`), else the directory."""
+    (3.0 onward, `terminal-bench/music-harmony`), else the directory. A dataset run
+    from disk (`--path`) names its tasks by directory alone."""
+    if LOCAL_DATASET:
+        return task
     toml = TASKS_DIR / task / "task.toml"
     try:
         declared = tomllib.loads(toml.read_text()).get("task", {}).get("name")
@@ -389,8 +397,10 @@ def run_agent(
     cmd = [
         "harbor",
         "run",
-        "--dataset",
-        dataset,
+        # A downloaded dataset runs from disk; a hub name makes Harbor fetch every task
+        # again, which over a slow link costs more than the first download did.
+        "--path" if Path(dataset).expanduser().is_dir() else "--dataset",
+        str(Path(dataset).expanduser().resolve()) if Path(dataset).expanduser().is_dir() else dataset,
         "--agent",
         AGENTS[base],
         "--model",
@@ -747,8 +757,9 @@ def main() -> None:
         "themselves inside an emulated container and blow the 360s default",
     )
     args = ap.parse_args()
-    global TASKS_DIR
+    global TASKS_DIR, LOCAL_DATASET
     TASKS_DIR = tasks_dir_of(args.dataset)
+    LOCAL_DATASET = Path(args.dataset).expanduser().is_dir()
 
     catalog = survey_tasks()
     if not catalog:

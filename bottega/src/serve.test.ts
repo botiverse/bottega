@@ -211,6 +211,26 @@ describe("a session a host drives", () => {
 		assert.equal(await featuresOf({ features: [] }), undefined, "an empty list is no features");
 	});
 
+	test("a turn under a host that gave no cap runs past 30 steps; one going round ends failed, with why", async () => {
+		const host = new Host();
+		const cwd = project();
+		const opened = await host.call("open", { cwd, provider: "faux", model: "faux" });
+		const ws = Workspace.open(bottegaStore(), String(opened.result?.sessionId), cwd);
+		for (let i = 0; i < 35; i += 1) ws.pushScript(`action: sh {"command": "echo ${i}"}`);
+		await host.call("prompt", { text: "build 812 failed", origin: { kind: "notification", source: "ci" } });
+		const ended = await host.next((line) => line.type === "turn_ended");
+		assert.equal(ended.outcome, "completed", JSON.stringify(ended));
+		assert.ok(Number(ended.step) > 35, `ended at step ${ended.step}`);
+
+		for (let i = 0; i < 40; i += 1) ws.pushScript('action: sh {"command": "false"}');
+		await host.call("prompt", { text: "build 813 failed", origin: { kind: "notification", source: "ci" } });
+		const circled = await host.next((line) => line.type === "turn_ended");
+		assert.equal(circled.outcome, "failed");
+		assert.match(String(circled.reason), /^stopped: `.*` ran 12 times with the same result$/);
+		await host.call("dispose");
+		await host.done;
+	});
+
 	test("a host's event is a knock: it starts a turn and is no line of the conversation", async () => {
 		const host = new Host();
 		await host.call("open", { cwd: project(), provider: "faux", model: "faux" });

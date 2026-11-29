@@ -312,6 +312,37 @@ describe("session", () => {
 		);
 	});
 
+	test("with no cap, a turn takes the steps it needs and ends itself", async () => {
+		const { ws, view } = await fixture([
+			...Array.from({ length: 35 }, (_, i) => `action: sh {"command": "echo ${i}"}`),
+			'action: chat_post {"text": "done"}\naction: wait {}',
+		]);
+		const session = new Session(ws, view, { maxSteps: Number.POSITIVE_INFINITY });
+		session.submit("count to 35");
+		view.onIdle = () => session.leave();
+		await session.run();
+
+		assert.equal(ws.data.step, 36);
+		assert.ok(!view.notes.some((note) => note.includes("stopped")), view.notes.join(" | "));
+	});
+
+	test("a turn that repeats one call with one result is stopped, cap or none, and says why", async () => {
+		const { ws, view } = await fixture(Array.from({ length: 40 }, () => 'action: read {"path": "data.py"}'));
+		const session = new Session(ws, view, { maxSteps: Number.POSITIVE_INFINITY });
+		session.submit("look at data.py");
+		view.onIdle = () => session.leave();
+		await session.run();
+
+		const stopped = view.notes.find((note) => note.startsWith("(stopped: "));
+		assert.match(
+			stopped ?? "",
+			/^\(stopped: `read\(.*\)` ran 12 times with the same result\)$/,
+			view.notes.join(" | "),
+		);
+		assert.ok(ws.data.step < 40, `ran ${ws.data.step} steps`);
+		assert.ok(!view.notes.some((note) => note.includes("stopped at")), "it was no cap that stopped it");
+	});
+
 	test("a run that ends its own turn on its last step is not stopped at the cap", async () => {
 		const { ws, view } = await fixture([
 			'action: read {"path": "data.py"}',

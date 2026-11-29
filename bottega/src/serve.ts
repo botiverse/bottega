@@ -15,7 +15,8 @@
  *   instructions?, features?, maxSteps?}` makes a session for that directory;
  *   `resume {sessionId, cwd, thinking?, instructions?, maxSteps?}` takes one
  *   up. A `thinking` the model cannot run is refused, `unsupported_thinking`.
- *   Both answer `{sessionId, root, provider, model, thinking, apps}`.
+ *   `maxSteps` bounds a turn's steps; there is no bound unless the host gives
+ *   one. Both answer `{sessionId, root, provider, model, thinking, apps}`.
  * - `prompt {text, inputId?, origin?}` starts a turn; `busy` while one runs.
  *   `steer {…}` puts the same into a running turn, which sees it at its next
  *   step; `no_active_turn` when none runs.
@@ -308,6 +309,7 @@ class Hosted {
 				this.send({ type: "note", text: note });
 				if (/^\(the agent hit an error: /.test(note)) this.failure = note.slice(1, -1);
 				else if (/^\(stopped at \d+ steps/.test(note)) this.capped = note.slice(1, -1);
+				else if (/^\(stopped: /.test(note)) this.failure = note.slice(1, -1);
 				else if (/ — not waking the agent: /.test(note)) this.kept = note.slice(1, -1);
 			},
 			show: () => {},
@@ -441,7 +443,9 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 	let disposed = false;
 
 	const opened = (ws: Workspace, fields: Json): Json => {
-		const maxSteps = fields.maxSteps === undefined ? 30 : Number(fields.maxSteps);
+		// How long a turn runs is the host's to bound, as how often the world wakes it is: none unless it says.
+		// Raft's built-in pi has no step cap either; a turn repeating one call with one result still stops.
+		const maxSteps = fields.maxSteps === undefined ? Number.POSITIVE_INFINITY : Number(fields.maxSteps);
 		if (!(maxSteps > 0)) throw new Refusal("invalid_request", "maxSteps is a number of steps");
 		hosted = new Hosted(ws, maxSteps, send);
 		const config = ws.data.config;

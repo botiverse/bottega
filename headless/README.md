@@ -23,8 +23,10 @@ result}` or `{…, error: {code, message}}`:
 - `open {cwd, provider?, model?, thinking?, baseUrl?, apps?, instructions?,
   features?, maxSteps?}` makes a session for that directory; `resume
   {sessionId, cwd, thinking?, instructions?, maxSteps?}` takes one up again.
-  A `thinking` the model cannot run is refused. Both answer `{sessionId,
-  root, provider, model, thinking, apps}`.
+  A `thinking` the model cannot run is refused. A turn takes as many steps
+  as it needs unless `maxSteps` bounds it; one that repeats a call with the
+  same result a dozen times is stopped, and ends `failed`. Both answer
+  `{sessionId, root, provider, model, thinking, apps}`.
 - `prompt {text, inputId?, origin?}` starts a turn; `steer {…}` puts the same
   into the turn that is running. An input whose `origin.kind` is not `user` is
   an event: it wakes the session and leaves one line saying where to look.

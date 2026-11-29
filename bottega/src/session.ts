@@ -12,7 +12,7 @@ import { type AppEvent, ctxOf, getApp, hasApp, missingConfig, type Turn } from "
 import { hasFeature } from "@bottega/core/features.ts";
 import { type Arrival, listen, noticed, notify, waking } from "@bottega/core/inbox.ts";
 import { TurnProgress } from "@bottega/core/progress.ts";
-import { renderWorkspace } from "@bottega/core/render.ts";
+import { renderWorkspace, STALL_STOP } from "@bottega/core/render.ts";
 import { conversationApp, isSpeaking, personSays, transcript } from "@bottega/core/roles.ts";
 import type { Workspace } from "@bottega/core/workspace.ts";
 import type { ToolCall } from "@earendil-works/pi-ai";
@@ -491,6 +491,7 @@ export class Session {
 		let taken = 0;
 		let ended = false;
 		let atCap = false;
+		let circled: { repeats: number; label: string } | undefined;
 		try {
 			for (; taken < cap || (turnUp?.goesOn(taken, cap) ?? false); taken += 1) {
 				await this.perform();
@@ -521,6 +522,13 @@ export class Session {
 					ended = true;
 					break;
 				}
+				// One call repeated with one result, past the screen's warnings and the refusals of the repeat: no
+				// step after this differs. With no cap, as a host's session has, nothing else would end the turn.
+				if (report.stall.repeats >= STALL_STOP) {
+					circled = report.stall;
+					ended = true;
+					break;
+				}
 			}
 			// The steps ran out with the turn still open. A turn an error ends past
 			// the cap was not stopped by it: on the dogfood host (2026-10-28) two
@@ -544,7 +552,8 @@ export class Session {
 		// later, and they were not told.
 		const spoke = transcript(this.ws).length > before;
 		if (!this.quit) {
-			if (atCap) this.view.note(capped(taken, cap, spoke));
+			if (circled) this.view.note(`(stopped: \`${circled.label}\` ran ${circled.repeats} times with the same result)`);
+			else if (atCap) this.view.note(capped(taken, cap, spoke));
 			else if (!spoke) this.view.note("(the agent stopped without saying anything)");
 		}
 		this.view.busy?.(null);

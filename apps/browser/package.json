@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-browser",
-	"version": "0.3.2",
+	"version": "0.3.3",
 	"private": true,
 	"description": "The browser app: a web browser the agent drives through agent-browser, one window per tab",
 	"license": "Apache-2.0",

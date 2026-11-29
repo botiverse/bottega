@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/apps",
-	"version": "0.3.2",
+	"version": "0.3.3",
 	"private": true,
 	"description": "The standard apps, as a set a runtime installs",
 	"license": "Apache-2.0",

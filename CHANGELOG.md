@@ -5,6 +5,8 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.3 — 2026-11-29
+
 - **A host's session taken up again takes the host's first input.** Under
   `bottega serve`, a session resumed while it held an event no step had seen
   (its process ended mid-step) started a turn of its own, so the host's first

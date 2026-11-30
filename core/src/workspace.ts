@@ -384,7 +384,7 @@ export interface WorkspaceData {
 	 * screen the model's own window allows, where that and not the context
 	 * asked for sizes it (`modelBound`); absent where the context does.
 	 */
-	viewport: { budget: number; room?: number; cache?: { read: number; write: number }; bound?: number };
+	viewport: { budget: number; room?: number; cache?: { read: number; write: number; output?: number }; bound?: number };
 	focus: string | null;
 	step: number;
 	/**

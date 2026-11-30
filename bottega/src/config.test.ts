@@ -58,7 +58,7 @@ test("the windows get a small screen whatever the context, and the room stays th
 	assert.ok(narrow.data.viewport.budget < COMPACT_SCREEN);
 });
 
-test("the cache's prices are the catalog's, a token: its read price, and its write price or else its input price", async () => {
+test("the prices are the catalog's, a token: its cache read price, its write price or else its input price, and its output price", async () => {
 	const all = allModels()
 		.getProviders()
 		.flatMap((provider) => provider.getModels().map((model) => ({ provider: String(provider.id), model })));
@@ -68,6 +68,7 @@ test("the cache's prices are the catalog's, a token: its read price, and its wri
 	assert.deepEqual(cachePricesOf({ ...plain, provider: priced.provider, model: priced.model.id }), {
 		read: priced.model.cost.cacheRead / 1e6,
 		write: priced.model.cost.cacheWrite / 1e6,
+		output: priced.model.cost.output / 1e6,
 	});
 	const unpaid = all.find(
 		({ model }) => model.cost.cacheRead > 0 && model.cost.cacheWrite === 0 && model.cost.input > 0,

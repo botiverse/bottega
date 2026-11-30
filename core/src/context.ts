@@ -448,28 +448,25 @@ export const COMPACT_AT = 0.9;
 export const COMPACT_SCREEN = 16_000;
 
 /**
- * What going without one rebuild is taken to be worth, in dollars, while the cache is warm: a rebuild drops the model's
- * reasoning and whatever no app holds. Not measured yet; two cents is a quarter of what Opus spends on a
- * task of the IM month.
+ * What a provider charges a token, in dollars: of its prefix cache read back, and written (or sent uncached); and of
+ * what the model writes, where known.
  */
-export const REBUILD_WORTH = 0.02;
-
-/** What a provider charges for a token of its prefix cache, in dollars: read back, and written (or sent uncached). */
 export interface CachePrices {
 	read: number;
 	write: number;
+	output?: number;
 }
 
 /**
- * Whether a whole screen is now cheaper than going on with a warm history, a rebuild being worth `REBUILD_WORTH` to avoid.
+ * Whether a whole screen is now cheaper than going on with a warm history: rent or buy.
  *
- * A cycle of n steps from a screen of S tokens,
- * adding g a step, costs a step (write·S + worth)/n for the rebuild and
- * read·(S + g·n/2) for the reads: least at n² = 2·(write·S + worth)/(read·g).
- * With g read off the record as the tokens added over the steps taken, that
- * is steps × added ≥ 2 × (write × S + worth) / read. Where reading costs next
- * to nothing the right side is far off, and the history is kept. A cold cache
- * is not weighed here: its history gives way whatever it costs (`CACHE_TTL_MS`).
+ * The rent: each request reads again, at the cache's read price, all the record holds after the last whole screen,
+ * which a screen drawn now would not carry. The price: a whole screen is written to the cache, and drops the model's
+ * answers and reasoning since the last one, the one part of the history no app holds, worth what producing them
+ * cost at the model's output price; the windows' changes, the person's words and the receipts come back on the
+ * screen from the apps. Once the rent paid since the last screen reaches the price, the screen is drawn whole, which
+ * never costs more than twice the cheaper of the two, whatever comes after. A cold cache is not weighed here: its
+ * history gives way whatever it costs (`CACHE_TTL_MS`).
  */
 export function cheaperWhole(
 	record: readonly { kind: RecordKind; tokens: number }[],
@@ -478,10 +475,16 @@ export function cheaperWhole(
 	if (!prices || !(prices.write > 0) || !(prices.read > 0)) return false;
 	const at = record.findLastIndex((entry) => entry.kind === "screen");
 	if (at < 0) return false;
-	const since = record.slice(at + 1);
-	const added = since.reduce((sum, entry) => sum + entry.tokens, 0);
-	const steps = since.filter((entry) => entry.kind === "change").length;
-	return steps * added >= (2 * (prices.write * (record[at]?.tokens ?? 0) + REBUILD_WORTH)) / prices.read;
+	let held = 0;
+	let rent = 0;
+	let said = 0;
+	for (const entry of record.slice(at + 1)) {
+		// A change is one request, which read everything held before it.
+		if (entry.kind === "change") rent += prices.read * held;
+		if (entry.kind === "answer") said += entry.tokens;
+		held += entry.tokens;
+	}
+	return rent >= prices.write * (record[at]?.tokens ?? 0) + (prices.output ?? 0) * said;
 }
 
 /**

@@ -20,7 +20,7 @@ import { resolve } from "node:path";
 import { DEFAULT_APPS } from "@bottega/apps/index.ts";
 import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { getApp, missingConfig } from "@bottega/core/app.ts";
-import { COMPACT_SCREEN, keepsRecord, snapshotScreen } from "@bottega/core/context.ts";
+import { type CachePrices, COMPACT_SCREEN, keepsRecord, snapshotScreen } from "@bottega/core/context.ts";
 import { FEATURES, isFeature } from "@bottega/core/features.ts";
 import { overheadTokens } from "@bottega/core/prompt.ts";
 import { scaleOf, startCount, type TokenScale } from "@bottega/core/tokens.ts";
@@ -143,16 +143,19 @@ export function screenFor(config: WorkspaceConfig, tokens?: TokenScale | null): 
 }
 
 /**
- * What the model's provider charges for a token of its prefix cache, in
- * dollars, from the catalog's prices: read back, and written, where a provider
- * with no charge of its own for writing is paid its input price. None where
- * the model or its prices are not known: a local model.
+ * What the model's provider charges a token, in dollars, from the catalog's
+ * prices: of its prefix cache read back, and written, where a provider with no
+ * charge of its own for writing is paid its input price; and of what the model
+ * writes. None where the model or its prices are not known: a local model.
  */
-export function cachePricesOf(config: WorkspaceConfig): { read: number; write: number } | undefined {
-	const cost = (knownModel(config) as { cost?: { input: number; cacheRead: number; cacheWrite: number } } | null)?.cost;
+export function cachePricesOf(config: WorkspaceConfig): CachePrices | undefined {
+	const cost = (
+		knownModel(config) as { cost?: { input: number; output: number; cacheRead: number; cacheWrite: number } } | null
+	)?.cost;
 	if (!cost) return undefined;
 	const write = cost.cacheWrite > 0 ? cost.cacheWrite : cost.input;
-	return write > 0 ? { read: Math.max(0, cost.cacheRead) / 1e6, write: write / 1e6 } : undefined;
+	if (!(write > 0)) return undefined;
+	return { read: Math.max(0, cost.cacheRead) / 1e6, write: write / 1e6, output: Math.max(0, cost.output) / 1e6 };
 }
 
 /**

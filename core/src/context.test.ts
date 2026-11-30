@@ -538,25 +538,34 @@ describe("the record", () => {
 		});
 	});
 
-	test("a whole screen is due on a warm cache where it is the cheaper side, a rebuild being worth two cents to avoid", () => {
+	test("a warm history gives way once the reads it cost reach a screen's write and the answers it drops", () => {
 		const screen = { kind: "screen" as const, tokens: 16_000 };
-		// A step: the windows that changed, the answer, a receipt. 600 tokens in all.
+		// A step: the windows that changed, the answer, a receipt. 600 tokens in all, 180 of them the model's.
 		const step = [
 			{ kind: "change" as const, tokens: 400 },
 			{ kind: "answer" as const, tokens: 180 },
 			{ kind: "receipt" as const, tokens: 20 },
 		];
 		const after = (steps: number) => [screen, ...Array.from({ length: steps }, () => step).flat()];
-		const opus = { read: 0.2 / 1e6, write: 5 / 1e6 };
-		const flash = { read: 0.000684 / 1e6, write: 0.0342 / 1e6 };
-		// Warm, on Opus: 2 × (16,000 × $5/M + $0.02) / ($0.20/M) = 1,000,000 = 41 steps × 24,600 added. About 40k in all.
-		assert.equal(cheaperWhole(after(40), opus), false);
-		assert.equal(cheaperWhole(after(41), opus), true);
-		// On DeepSeek flash a history costs next to nothing to read, and is kept: to about 200k.
-		assert.equal(cheaperWhole(after(300), flash), false);
-		assert.equal(cheaperWhole(after(320), flash), true);
+		// The catalog's prices, a token: cache read, write (or input), output.
+		const opus = { read: 0.2 / 1e6, write: 5 / 1e6, output: 20 / 1e6 };
+		const flash = { read: 0.001014 / 1e6, write: 0.0507 / 1e6, output: 0.2028 / 1e6 };
+		const qwen = { read: 0.059 / 1e6, write: 0.06 / 1e6, output: 1.96 / 1e6 };
+		// On Opus the step-k request reads 600·(k−1) again at $0.20/M: by step 79 that is $0.370, past the $0.080
+		// screen and the $0.284 of answers it would drop. About 47k of history.
+		assert.equal(cheaperWhole(after(78), opus), false);
+		assert.equal(cheaperWhole(after(79), opus), true);
+		// Reading costs DeepSeek flash 2% of writing: its history is kept to about 85k.
+		assert.equal(cheaperWhole(after(140), flash), false);
+		assert.equal(cheaperWhole(after(141), flash), true);
+		// qwen3.8-27b's cache costs nearly what sending does: about 14k.
+		assert.equal(cheaperWhole(after(23), qwen), false);
+		assert.equal(cheaperWhole(after(24), qwen), true);
+		// With no output price nothing is weighed for the answers, and only the screen's write is: 38 steps on Opus.
+		assert.equal(cheaperWhole(after(37), { read: opus.read, write: opus.write }), false);
+		assert.equal(cheaperWhole(after(38), { read: opus.read, write: opus.write }), true);
 		// Counted from the last whole screen: what came before it is gone already.
-		assert.equal(cheaperWhole([...after(60), ...after(10)], opus), false);
+		assert.equal(cheaperWhole([...after(100), ...after(10)], opus), false);
 		// No prices: nothing here decides. A cache free to read is never left for its cost while warm.
 		assert.equal(cheaperWhole(after(500), undefined), false);
 		assert.equal(cheaperWhole(after(500), { read: 0, write: 5 / 1e6 }), false);

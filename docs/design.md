@@ -62,10 +62,13 @@ folded into one, so a request is the last one plus what is new, and a prefix
 cache reads all of it but that.
 
 The history gives way to the screen drawn whole, nothing kept after it but a
-line saying so, at three points: when reading it again costs more than
-replacing it, at the model's cache prices and with a rebuild taken to be worth
-two cents to avoid; when it would pass 90% of the room; and when the
-provider's cache has gone cold. The screen is then the compaction: the state
+line saying so, at three points. The first is rent or buy, at the model's own
+prices: once what the requests since the last screen paid to read the history
+again reaches what replacing it costs, which is writing the screen to the
+cache and the model's answers and reasoning it drops, the one part no app
+holds, at the model's output price. The second is when it would pass 90% of
+the room. The third is when the provider's cache has gone cold, since the
+next request reads all of it at full price and full prefill time. The screen is then the compaction: the state
 rendered from the apps, current and complete, where a conventional loop asks a
 model for a summary. It costs no call, and what the agent must not lose it
 keeps in its notes and plan, which every screen carries. The windows get half

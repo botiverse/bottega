@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-editor",
-	"version": "0.3.5",
+	"version": "0.3.6",
 	"private": true,
 	"description": "The editor app: a file as a window, with read, write and edit",
 	"license": "Apache-2.0",

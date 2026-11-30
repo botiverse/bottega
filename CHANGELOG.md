@@ -5,6 +5,8 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.6 — 2026-11-30
+
 - **A session nobody gave a size gets its model's whole window, as pi gives
   one.** A new session under `bottega serve` with no `context` and no
   `defaults.context` had 64,000 tokens, and `bottega run` 256,000, whatever

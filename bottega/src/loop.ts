@@ -504,13 +504,14 @@ export async function step(
 	}
 	const written = assistant.usage.output;
 	const standing = !cutShort(assistant, limit);
-	// The answer in hand is the last of `cut` when it too was cut.
-	if (cut.length)
-		assistant = { ...assistant, usage: (standing ? cut : cut.slice(0, -1)).reduce(addUsage, assistant.usage) };
-	if (unanswered.length) assistant = { ...assistant, usage: unanswered.reduce(addUsage, assistant.usage) };
+	// What the step's other answers cost goes on its bill, not on the answer in
+	// hand, which keeps its own (`StepOutcome.spent` says why). The answer in
+	// hand is the last of `cut` when it too was cut.
+	const earlier = [...(standing ? cut : cut.slice(0, -1)), ...unanswered];
+	const spent = () => earlier.reduce(addUsage, assistant.usage);
 	if (!standing) {
 		// Paid for whether or not a step comes of it: a run's bill reads this record.
-		ws.recordUsage(assistant.usage);
+		ws.recordUsage(spent());
 		throw new CutShortError(
 			`the answer was cut at the output limit (${written} tokens) ${cut.length} times before any action, ${cuts} in all for this step — the workspace is untouched`,
 		);
@@ -575,7 +576,11 @@ export async function step(
 	// thing here — neither has a window, so neither exists for anyone but the
 	// model. Posting into the conversation is the only way to speak, because saying something is an
 	// action taken in an app, like everything else the agent does.
-	const report = await finishStep(ws, begun, { message: assistant, actions });
+	const report = await finishStep(ws, begun, {
+		message: assistant,
+		actions,
+		...(earlier.length ? { spent: spent() } : {}),
+	});
 	refitScreen(ws);
 	return report;
 }

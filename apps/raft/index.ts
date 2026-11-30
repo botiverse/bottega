@@ -115,7 +115,8 @@ export const raft: AppDef<State, typeof config> = {
 				const listed =
 					(existsSync(snapshotOf(ctx)) ? readListed(ctx).find((item) => item.target === target) : undefined) ??
 					readNoticed(ctx.dataDir("session")).find((item) => item.target === target);
-				const page = await ask(ctx, listed?.command ?? ["message", "read", "--target", target]);
+				// An item nothing reads is its row: what to do about it, and how to put it away.
+				const page = listed?.row ?? (await ask(ctx, listed?.command ?? ["message", "read", "--target", target]));
 				forgetNoticed(ctx.dataDir("session"), target);
 				const win = await ctx.windowFor((entry) => entry.state.target === target, target);
 				win.state.target = target;

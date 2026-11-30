@@ -27,8 +27,17 @@ export const SETTLE_MS = 10_000;
 /** The call that reads an item here. */
 const reads = (target: string) => `app("raft", "read ${target}")`;
 
-/** An item of Raft's list, with Raft's own command for reading it: the words after `raft`. */
-export type RaftItem = InboxItem & { command: string[] };
+/**
+ * An item of Raft's list, with Raft's own command for reading it: the words after `raft`. An item nothing reads
+ * (an App item of the Computer's, done with `do:` or put away with `dismiss:`) carries its row instead, as Raft wrote it.
+ */
+export type RaftItem = InboxItem & { command?: string[]; row?: string };
+
+/**
+ * The count a row gives: `3 unread`, `3 unread (1 from while muted)`, a fired reminder's `1 fired, not acked`, or a
+ * conversation's `2 new, not yet delivered`.
+ */
+const COUNT = /^(\d+) (?:unread|fired|new)\b/;
 
 /** A command line as its words: quotes group, a backslash keeps the next character. */
 export function words(line: string): string[] {
@@ -62,9 +71,12 @@ export function words(line: string): string[] {
  * The items a listing names. A row is the item's address, then fields set
  * apart by ` · ` or by two spaces, and the indented lines under it are the
  * row's own: a preview, then the line that starts `read:` with Raft's own
- * command for the item, which is kept (a conversation, a task and an app's
- * notices are each read their own way, and Raft says which), then whatever
- * else Raft adds (`latest:`, `hint:`, `unfollow:`).
+ * command for the item, which is kept (a conversation, a task, an app's
+ * notices and a reminder are each read their own way, and Raft says which),
+ * then whatever else Raft adds (`latest:`, `hint:`, `unfollow:`, `ack:`).
+ * An App item of the Computer's has no `read:`: its lines say what to do
+ * (`do:`) and how to put it away (`dismiss:`), and the row is kept whole.
+ * Raft lists what waits, so a row that gives no count is one thing waiting.
  */
 export function parseInbox(text: string): RaftItem[] {
 	if (text.startsWith(FAILED)) throw new Error(text.slice(FAILED.length).trim());
@@ -76,25 +88,25 @@ export function parseInbox(text: string): RaftItem[] {
 		for (let next = at + 1; /^\s+\S/.test(lines[next] ?? ""); next += 1) under.push(lines[next] as string);
 		// A muted conversation's command is followed by Raft's note on it, two spaces on: `  (oldest first)`.
 		const reading = under.map((row) => /^\s+read: (?:raft\s+)?(.+?)(?: {2,}\(.*\))?$/.exec(row)).find(Boolean);
-		if (!reading) continue;
+		if (!reading && !under.some((row) => /^\s+(?:do|dismiss): /.test(row))) continue;
 		const [target = "", ...fields] = line.split(/ · | {2,}/).map((field) => field.trim());
-		const unread = fields.find((field) => /^\d+ unread$/.test(field));
-		if (!target || !unread) continue;
+		if (!target) continue;
+		const count = fields.find((field) => COUNT.test(field));
 		// `latest @ana 5m ago` names who wrote last; `latest just now` names nobody.
 		const latest = fields.map((field) => /^latest (@\S+)/.exec(field)?.[1]).find(Boolean);
 		const about = fields.find((field) => field.startsWith("about "))?.slice("about ".length);
 		const preview = fields.find((field) => /^".*"$/.test(field))?.slice(1, -1) ?? previewUnder(under);
 		// Raft's newer rows name the sender, or the app, as a field of its own after the count.
-		const named = fields[fields.indexOf(unread) + 1];
-		const from = latest ?? (named && !/^(about |latest |mentions |")/.test(named) ? named : undefined);
+		const named = count ? fields[fields.indexOf(count) + 1] : undefined;
+		const from = latest ?? (named && !/^(about |latest |mentions |"|\d+ )/.test(named) ? named : undefined);
 		items.push({
 			target,
-			unread: Number.parseInt(unread, 10),
+			unread: count ? Number.parseInt(count, 10) : 1,
 			...(from ? { from } : {}),
 			...(about ? { about } : {}),
 			...(preview ? { preview } : {}),
 			read: reads(target),
-			command: words(reading[1] as string),
+			...(reading ? { command: words(reading[1] as string) } : { row: [line, ...under].join("\n") }),
 		});
 	}
 	return items;
@@ -150,9 +162,9 @@ function rowsOf(text: string): string {
 	const quoted: string[] = [];
 	const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (quote) => `\uE000${quoted.push(quote) - 1}\uE000`);
 	return bare
-		.replace(/\s+(?=(?:task )?(?:#|dm:|app:)\S+ · )/g, "\n")
+		.replace(/\s+(?=(?:task )?(?:#|dm:|app:|reminder:)\S+ · )/g, "\n")
 		.replace(/\s+(?=\uE000\d+\uE000 \((?:truncated )?preview\))/g, "\n  ")
-		.replace(/\s+(?=(?:read|latest|skip all|hint|unfollow|mute|ack): )/g, "\n  ")
+		.replace(/\s+(?=(?:read|do|dismiss|latest|skip all|hint|unfollow|mute|ack): )/g, "\n  ")
 		.replace(/\s+\](?=\s|$)/g, "\n]")
 		.replace(/\uE000(\d+)\uE000/g, (_, at: string) => quoted[Number(at)] as string);
 }

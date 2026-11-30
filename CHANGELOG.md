@@ -5,6 +5,14 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **A fired Raft reminder wakes the agent again.** Its row counts
+  `1 fired, not acked`, not `1 unread`, so the raft app listed nothing
+  and the wake started no turn. The app now takes every count Raft gives
+  (a reminder's, `3 unread (1 from while muted)`, `2 new, not yet
+  delivered`). It also lists an App item of the Computer's, such as a
+  cleaner's note, which has no `read:` line, only `do:` and `dismiss:`.
+  Reading one shows its row, with what to do and how to put it away.
+
 ## 0.3.7 — 2026-11-30
 
 - **The raft app reads Raft's current inbox rows.** Raft now writes a wake

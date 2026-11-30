@@ -69,6 +69,26 @@ dm:@stdrc · waiting <1m · 1 unread · latest @stdrc
   "你好！…" (truncated preview)
   read: raft inbox read --target "dm:@stdrc"
 ]`;
+/** `raft inbox check` on the same Computer with a cleaner's App item: no count, no `read:`, done with `do:` or put away with `dismiss:`. */
+const APP_ITEM = `Inbox: nothing unread.
+
+More: raft inbox check --before 10781526
+
+App items: 1
+
+app:system.cleaner/bc6830b4 · "Review .raftbackupignore: list only what can be regenerated or re-downloaded, never keys, notes, drafts or unpushed work"
+  "Dependencies, build output, caches and downloaded data need not move." (preview)
+  do: raft manual get agent --intent "Keep your workspace migratable" --reason "Cleaner reminder about .raftbackupignore"
+  dismiss: raft inbox dismiss --target "app:system.cleaner/bc6830b4"
+`;
+/** A fired reminder's wake on the same Computer: its count is `fired, not acked`, and it leaves by its `ack:`. */
+const REMINDER_WAKE = `[Raft inbox notice:
+Inbox update: 2 messages pending your read across all conversations; 1 changed target
+reminder:72c91d04 · 1 fired, not acked · latest just now
+  "提醒测试：到 dm:@stdrc 回一句“提醒到了”" (preview)
+  read: raft inbox read --target "reminder:72c91d04"
+  ack: raft reminder ack --id 72c91d04-d48a-4232-a0e2-c7f47c3c0519 --revision 1
+]`;
 const SENT = `Message sent to dm:@Developer. Message ID: 26c06d99-1c91-4d62-90a4-ccf89d9238c8 (to reply in this message's thread, use target "dm:@Developer")\n`;
 
 /** Raft, standing in: what it would list now, and every call made to it. */
@@ -218,6 +238,50 @@ task #proj:#7 · 2 unread · latest @alice
 		]);
 	});
 
+	test("counts what a fired reminder and a muted conversation give, and keeps an App item nothing reads as its row", () => {
+		const counts = `reminder:72c91d04 · 1 fired, not acked · latest 5m ago
+  "check the deploy" (preview)
+  read: raft inbox read --target "reminder:72c91d04"
+  ack: raft reminder ack --id 72c91d04-d48a-4232-a0e2-c7f47c3c0519 --revision 1
+
+#general · 3 unread (1 from while muted) · 1 new, not yet delivered · latest @alice 5m ago
+  read: raft inbox read --target "#general"  (oldest first)
+
+#ops · 2 new, not yet delivered
+  read: raft inbox read --target "#ops"
+`;
+		assert.deepEqual(parseInbox(counts), [
+			{
+				target: "reminder:72c91d04",
+				unread: 1,
+				preview: "check the deploy",
+				read: 'app("raft", "read reminder:72c91d04")',
+				command: ["inbox", "read", "--target", "reminder:72c91d04"],
+			},
+			{
+				target: "#general",
+				unread: 3,
+				from: "@alice",
+				read: 'app("raft", "read #general")',
+				command: ["inbox", "read", "--target", "#general"],
+			},
+			{ target: "#ops", unread: 2, read: 'app("raft", "read #ops")', command: ["inbox", "read", "--target", "#ops"] },
+		]);
+		const [item] = APP_ITEM.split("\n\n").slice(-1);
+		assert.deepEqual(parseInbox(APP_ITEM), [
+			{
+				target: "app:system.cleaner/bc6830b4",
+				unread: 1,
+				preview:
+					"Review .raftbackupignore: list only what can be regenerated or re-downloaded, never keys, notes, drafts or unpushed work",
+				read: 'app("raft", "read app:system.cleaner/bc6830b4")',
+				row: item?.trimEnd(),
+			},
+		]);
+		// One sealed for someone else names nothing to do and is not the agent's.
+		assert.deepEqual(parseInbox('app:system.reminder/1a2b3c4d · "Reminder fired" · sealed owner=ana\n'), []);
+	});
+
 	test("is on the turn window from the list the host kept, before any step and with no event", async () => {
 		const ws = await workspace();
 		assert.doesNotMatch(turnBlock(ws), /inbox:/, "nothing kept, nothing waiting");
@@ -274,6 +338,26 @@ describe("what a host's wake names", () => {
 		// A preview that names a channel does not start a row of its own when the lines are joined.
 		const naming = ROW_WAKE.replace('"你好！…"', '"see #general · today"');
 		assert.deepEqual(parseNotice(naming.replace(/\s*\n\s*/g, " ")), [{ ...dm, preview: "see #general · today" }]);
+	});
+
+	test("reads a wake for a fired reminder, and for an App item of the Computer's, whole or joined", () => {
+		const reminder = {
+			target: "reminder:72c91d04",
+			unread: 1,
+			preview: "提醒测试：到 dm:@stdrc 回一句“提醒到了”",
+			read: 'app("raft", "read reminder:72c91d04")',
+			command: ["inbox", "read", "--target", "reminder:72c91d04"],
+		};
+		assert.deepEqual(parseNotice(REMINDER_WAKE), [reminder]);
+		assert.deepEqual(parseNotice(REMINDER_WAKE.replace(/\s*\n\s*/g, " ")), [reminder]);
+		// As an event's line kept it on that Computer.
+		const cleaner = `[Raft inbox notice: Inbox update: 1 message pending your read across all conversations; 1 changed target App items: 1 ${APP_ITEM.split("App items: 1")[1]?.trim()} ]`;
+		const [item] = parseNotice(cleaner.replace(/\s*\n\s*/g, " "));
+		assert.equal(item?.target, "app:system.cleaner/bc6830b4");
+		assert.equal(item?.unread, 1);
+		assert.equal(item?.command, undefined);
+		assert.match(item?.row ?? "", /\n {2}do: raft manual get agent --intent "Keep your workspace migratable"/);
+		assert.match(item?.row ?? "", /\n {2}dismiss: raft inbox dismiss --target "app:system.cleaner\/bc6830b4"$/);
 	});
 
 	test("is listed from the instant of the wake, while Raft's list has not counted it yet", async () => {
@@ -371,6 +455,24 @@ task:#12 · 1 unread · latest @Ana 2m ago
 			calls.map((call) => call.argv.slice(1).join(" ")).filter((line) => line !== "inbox check"),
 			["inbox read --target app:stamp/pr-13754", "task read 12 --unread", "message read --target #eng"],
 		);
+	});
+
+	test("read of an App item nothing reads shows its row, what to do and how to put it away, and asks Raft nothing for it", async () => {
+		const ws = await workspace();
+		inbox = APP_ITEM;
+		listed(ws, APP_ITEM);
+		assert.match(turnBlock(ws), /app:system\.cleaner\/bc6830b4 {2}1 unread {2}"Review \.raftbackupignore/);
+		assert.match(
+			await say(ws, "read app:system.cleaner/bc6830b4"),
+			/^app:system\.cleaner\/bc6830b4: app:system\.cleaner/,
+		);
+		assert.deepEqual(
+			calls.map((call) => call.argv.slice(1).join(" ")),
+			["inbox check"],
+		);
+		assert.match(renderWorkspace(ws), /dismiss: raft inbox dismiss --target "app:system\.cleaner\/bc6830b4"/);
+		// Still waiting until it is done or put away: Raft goes on listing it.
+		assert.match(turnBlock(ws), /app:system\.cleaner\/bc6830b4/);
 	});
 
 	test("cli is the whole of Raft's CLI: any command, its words as typed, its output in a window", async () => {

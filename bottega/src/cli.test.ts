@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -106,6 +106,31 @@ test("notify reaches a session from outside it, and the session's screen points 
 	assert.match(told.stdout, /← ci: run 4812 failed .* \(wake\)/);
 	assert.match(cli("render", session).stdout, /\nci: run 4812 failed — `sh gh run view 4812`\nyou/);
 	assert.equal(cli("notify", session, "x", "--urgency", "loud").status, 2, "an urgency it does not know is refused");
+});
+
+test("solve takes task-specific instructions from a file and keeps them with the session", () => {
+	const home = mkdtempSync(join(tmpdir(), "bottega-home-"));
+	const workdir = mkdtempSync(join(tmpdir(), "bottega-work-"));
+	const file = join(mkdtempSync(join(tmpdir(), "bottega-extra-")), "skills.md");
+	writeFileSync(file, "<available_skills>\n  <skill><name>fit</name></skill>\n</available_skills>\n");
+	const run = spawnSync(
+		process.execPath,
+		[join(import.meta.dirname, "cli.ts"), "solve", "--provider", "faux", "--model", "faux", "--steps", "1"].concat([
+			"--instructions-file",
+			file,
+			"--workdir",
+			workdir,
+			"--",
+			"x",
+		]),
+		{ encoding: "utf8", env: { ...process.env, BOTTEGA_HOME: home } },
+	);
+	assert.equal(run.status, 0, run.stderr);
+	const project = readdirSync(join(home, "projects")).map((slug) => join(home, "projects", slug))[0] as string;
+	const session = readdirSync(project).find((entry) => existsSync(join(project, entry, "workspace.json")));
+	assert.ok(session, "solve left no session");
+	const saved = JSON.parse(readFileSync(join(project, session, "workspace.json"), "utf8"));
+	assert.equal(saved.config.instructions, readFileSync(file, "utf8"));
 });
 
 test("doorbell opens a session's door on a local port, and a Raft wake through it is on the session's screen", async () => {

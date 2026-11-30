@@ -448,8 +448,8 @@ export const COMPACT_AT = 0.9;
 export const COMPACT_SCREEN = 16_000;
 
 /**
- * What going without one rebuild is taken to be worth, in dollars: a rebuild drops the model's reasoning and whatever no app
- * holds. Not measured yet; two cents is a quarter of what Opus spends on a
+ * What going without one rebuild is taken to be worth, in dollars, while the cache is warm: a rebuild drops the model's
+ * reasoning and whatever no app holds. Not measured yet; two cents is a quarter of what Opus spends on a
  * task of the IM month.
  */
 export const REBUILD_WORTH = 0.02;
@@ -461,31 +461,25 @@ export interface CachePrices {
 }
 
 /**
- * Whether a whole screen is now cheaper than going on with the history, a rebuild being worth `REBUILD_WORTH` to avoid.
+ * Whether a whole screen is now cheaper than going on with a warm history, a rebuild being worth `REBUILD_WORTH` to avoid.
  *
- * While the cache is warm, a cycle of n steps from a screen of S tokens,
+ * A cycle of n steps from a screen of S tokens,
  * adding g a step, costs a step (write·S + worth)/n for the rebuild and
  * read·(S + g·n/2) for the reads: least at n² = 2·(write·S + worth)/(read·g).
  * With g read off the record as the tokens added over the steps taken, that
  * is steps × added ≥ 2 × (write × S + worth) / read. Where reading costs next
- * to nothing the right side is far off, and the history is kept.
- *
- * When the cache went cold the history is written again whatever happens:
- * going on costs the write price on all of it, a whole screen on the screen
- * alone, so the screen wins once the difference passes the worth.
+ * to nothing the right side is far off, and the history is kept. A cold cache
+ * is not weighed here: its history gives way whatever it costs (`CACHE_TTL_MS`).
  */
 export function cheaperWhole(
 	record: readonly { kind: RecordKind; tokens: number }[],
 	prices: CachePrices | undefined,
-	cold = false,
 ): boolean {
-	if (!prices || !(prices.write > 0)) return false;
+	if (!prices || !(prices.write > 0) || !(prices.read > 0)) return false;
 	const at = record.findLastIndex((entry) => entry.kind === "screen");
 	if (at < 0) return false;
 	const since = record.slice(at + 1);
 	const added = since.reduce((sum, entry) => sum + entry.tokens, 0);
-	if (cold) return prices.write * added > REBUILD_WORTH;
-	if (!(prices.read > 0)) return false;
 	const steps = since.filter((entry) => entry.kind === "change").length;
 	return steps * added >= (2 * (prices.write * (record[at]?.tokens ?? 0) + REBUILD_WORTH)) / prices.read;
 }
@@ -493,7 +487,9 @@ export function cheaperWhole(
 /**
  * How long a provider keeps a prefix cached: five minutes, the shortest of
  * those bottega talks to keep one. A request after a longer pause is read
- * whole at full price anyway, so replacing its history costs nothing extra.
+ * whole at full price and full prefill time anyway, so its history gives way
+ * to a whole screen on every model: going on would send all of it again, a
+ * long one slowly however cheap its tokens, and a screen is the screen alone.
  */
 export const CACHE_TTL_MS = 5 * 60_000;
 
@@ -552,15 +548,14 @@ export const snapshot: ContextStrategy = {
 		const heard = before?.heard ?? 0;
 		for (const turn of theirs.slice(heard)) entries.push(made("person", user(turn.text)));
 		// Nothing the person says or does draws the screen whole, nor does a failed call: a change is diffed
-		// against what the record last showed, so a retry carries what it carried. A whole screen is due where
-		// it is the cheaper side at the cache's prices: warm, once reading the history again costs more; cold,
-		// only if writing it again does. Without prices, as on a local model, a cold cache alone decides, its
-		// request being read at full price whatever it holds.
+		// against what the record last showed, so a retry carries what it carried. A whole screen is due once
+		// the cache went cold, its request being read at full price whatever it holds, and while it is warm
+		// where that is the cheaper side at the cache's prices, once reading the history again costs more.
 		const cold = before?.at !== undefined && Date.now() - before.at > CACHE_TTL_MS;
-		const prices = ws.data.viewport.cache;
 		const due =
 			before === undefined ||
-			(prices === undefined ? cold : cheaperWhole(entries, prices, cold)) ||
+			cold ||
+			cheaperWhole(entries, ws.data.viewport.cache) ||
 			before.apps !== apps ||
 			!entries.some((entry) => isScreen(entry.kind));
 		const shown = new Map(Object.entries(before?.blocks ?? {}));

@@ -9,6 +9,7 @@ import { bootstrapWorkspace } from "@bottega/core/actions.ts";
 import { COMPACT_SCREEN } from "@bottega/core/context.ts";
 import type { Feature } from "@bottega/core/features.ts";
 import { envStore } from "@bottega/core/store.ts";
+import { DEFAULT_CONTEXT_BUDGET } from "@bottega/core/workspace.ts";
 import { cachePricesOf, fitScreen, newWorkspaceConfig, screenFor } from "./config.ts";
 import { allModels } from "./models.ts";
 
@@ -82,14 +83,27 @@ test("the cache's prices are the catalog's, a token: its read price, and its wri
 	assert.equal((await sized([])).data.viewport.cache, undefined);
 });
 
-test("a session's context is the one chosen for it, else its home's settings', else the front end's own", () => {
-	const open = (contextBudget: number | undefined, defaults: { context?: number }) =>
+test("a session's context is the one chosen for it, else its home's settings', else the front end's own, else its model's whole window", () => {
+	const window = allModels().getModel("openrouter", "qwen/qwen3.8-27b")?.contextWindow;
+	assert.ok(window, "the catalog knows qwen3.8-27b's window");
+	const open = (contextBudget: number | undefined, defaults: { context?: number }, own?: number) =>
 		newWorkspaceConfig(
 			{ provider: "openrouter", model: "qwen/qwen3.8-27b", workdir: "/tmp", contextBudget },
 			{ endpoints: [], services: {}, defaults },
-			{ thinking: "off", contextBudget: 64_000 },
+			{ thinking: "off", contextBudget: own },
 		).contextBudget;
-	assert.equal(open(undefined, {}), 64_000, "the front end's own size, not the model's window");
-	assert.equal(open(undefined, { context: 128_000 }), 128_000, "the settings' context beats the front end's own");
-	assert.equal(open(32_000, { context: 128_000 }), 32_000, "a size chosen for the session beats both");
+	assert.equal(open(undefined, {}), window, "nothing chose a size: the model's whole window, as pi gives one");
+	assert.equal(open(undefined, {}, 64_000), 64_000, "a front end's own size beats the window");
+	assert.equal(
+		open(undefined, { context: 128_000 }, 64_000),
+		128_000,
+		"the settings' context beats the front end's own",
+	);
+	assert.equal(open(32_000, { context: 128_000 }, 64_000), 32_000, "a size chosen for the session beats both");
+	const unknown = newWorkspaceConfig(
+		{ provider: "faux", workdir: "/tmp" },
+		{ endpoints: [], services: {}, defaults: {} },
+		{ thinking: "off" },
+	);
+	assert.equal(unknown.contextBudget, DEFAULT_CONTEXT_BUDGET, "a model with no known window gets the default");
 });

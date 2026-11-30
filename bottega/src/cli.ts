@@ -197,7 +197,7 @@ async function workspaceFromFlags(name: string, values: Values): Promise<Workspa
 			instructions: instructionsFile ? readFileSync(instructionsFile, "utf8") : str(values, "instructions"),
 		},
 		readSettings(),
-		{ contextBudget: DEFAULT_CONTEXT_BUDGET, thinking: "off" },
+		{ thinking: "off" },
 	);
 	return createWorkspace(name, config, { bare: flag(values, "bare") });
 }

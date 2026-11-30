@@ -495,6 +495,19 @@ describe("the record", () => {
 		assert.equal(layoutOf(cold.messages), "dropped SCREEN");
 	});
 
+	test("a pause past the cache's TTL draws the screen whole however cheap the model's tokens", async () => {
+		const ws = await workspace([]);
+		// DeepSeek flash's prices: a short history written again costs a small fraction of a cent.
+		ws.data.viewport.cache = { read: 0.000684 / 1e6, write: 0.0342 / 1e6 };
+		await step(ws, "twist");
+		await step(ws, "twist");
+		assert.equal(beginStep(ws).painted, false, "a warm cache drew the screen whole");
+		const record = ws.data.record;
+		assert.ok(record, "no record kept");
+		record.at = Date.now() - CACHE_TTL_MS - 1_000;
+		assert.equal(beginStep(ws).painted, true, "a cold cache kept a cheap model's history");
+	});
+
 	test("the rule on sizes: the first screen keeps what came before it, then append until 90%", () => {
 		const record = [
 			{ kind: "person" as const, tokens: 50 },
@@ -525,7 +538,7 @@ describe("the record", () => {
 		});
 	});
 
-	test("a whole screen is due where it is the cheaper side, a rebuild being worth two cents to avoid", () => {
+	test("a whole screen is due on a warm cache where it is the cheaper side, a rebuild being worth two cents to avoid", () => {
 		const screen = { kind: "screen" as const, tokens: 16_000 };
 		// A step: the windows that changed, the answer, a receipt. 600 tokens in all.
 		const step = [
@@ -542,11 +555,6 @@ describe("the record", () => {
 		// On DeepSeek flash a history costs next to nothing to read, and is kept: to about 200k.
 		assert.equal(cheaperWhole(after(300), flash), false);
 		assert.equal(cheaperWhole(after(320), flash), true);
-		// Cold, the history is written again anyway: on Opus a screen wins past 4,000 tokens of it, on flash not below 585,000.
-		assert.equal(cheaperWhole(after(6), opus, true), false);
-		assert.equal(cheaperWhole(after(7), opus, true), true);
-		assert.equal(cheaperWhole(after(900), flash, true), false);
-		assert.equal(cheaperWhole(after(1000), flash, true), true);
 		// Counted from the last whole screen: what came before it is gone already.
 		assert.equal(cheaperWhole([...after(60), ...after(10)], opus), false);
 		// No prices: nothing here decides. A cache free to read is never left for its cost while warm.

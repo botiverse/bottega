@@ -16,7 +16,8 @@
  *   `resume {sessionId, cwd, thinking?, instructions?, context?, maxSteps?}`
  *   takes one up. A `thinking` the model cannot run is refused,
  *   `unsupported_thinking`. With no `context`, a session works within the one
- *   its home's settings name (`defaults.context`), else 64,000 tokens.
+ *   its home's settings name (`defaults.context`), else its model's whole
+ *   window, 256,000 tokens where the window is unknown.
  *   `maxSteps` bounds a turn's steps; there is no bound unless the host gives
  *   one. Both answer `{sessionId, root, provider, model, thinking, apps}`.
  * - `prompt {text, inputId?, origin?}` starts a turn; `busy` while one runs.
@@ -402,8 +403,8 @@ async function make(fields: Json): Promise<Workspace> {
 			features: list(fields.features),
 		},
 		readSettings(),
-		// A host's new session: a 64k working desk, reasoning on.
-		{ contextBudget: 64_000, thinking: "medium" },
+		// A host's new session: reasoning on, and the model's whole window, as pi gives one.
+		{ thinking: "medium" },
 	);
 	fitThinking(config, thinking);
 	return createWorkspace(Workspace.newSessionId(), config);

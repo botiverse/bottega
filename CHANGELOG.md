@@ -5,6 +5,21 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **A session nobody gave a size gets its model's whole window, as pi gives
+  one.** A new session under `bottega serve` with no `context` and no
+  `defaults.context` had 64,000 tokens, and `bottega run` 256,000, whatever
+  the model could hold. Both now take the model's window from the catalog:
+  262,144 for qwen3.8-27b, a million for DeepSeek V4 Flash and Claude Opus
+  5.5. A model with no known window keeps 256,000. A host's `context`,
+  `defaults.context`, `--context` and `bottega set --context` still choose a
+  size, and a session taken up again keeps the size it was opened with.
+- **A pause past the cache's five minutes draws the screen whole on every
+  model.** On a model priced per token, a cold cache gave the history way
+  only once sending it again cost more than two cents, so a cheap model
+  could send a long history again at full prefill time after every pause.
+  Now a cold cache draws the screen whole wherever it happens, as it already
+  did on a local model.
+
 ## 0.3.5 — 2026-11-29
 
 - **A context at the model's whole window no longer warns that the model

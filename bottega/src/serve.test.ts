@@ -11,7 +11,7 @@ import { raft } from "@bottega/app-raft/index.ts";
 import { installStandardApps } from "@bottega/apps/index.ts";
 import { registerApps, setExec } from "@bottega/core/app.ts";
 import { notify } from "@bottega/core/inbox.ts";
-import { Workspace } from "@bottega/core/workspace.ts";
+import { DEFAULT_CONTEXT_BUDGET, Workspace } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { SERVE_PROTOCOL, serve } from "./serve.ts";
 
@@ -457,7 +457,11 @@ describe("a session a host drives", () => {
 		const before = String((await first.call("open", { cwd, provider: "faux", model: "faux" })).result?.sessionId);
 		await first.call("dispose");
 		await first.done;
-		assert.equal(sized(before), 64_000, "no setting: a host's session gets a 64k desk");
+		assert.equal(
+			sized(before),
+			DEFAULT_CONTEXT_BUDGET,
+			"no setting: the model's whole window, the default where it is unknown",
+		);
 		const settings = join(String(process.env.BOTTEGA_HOME), "settings.json");
 		writeFileSync(settings, JSON.stringify({ defaults: { context: 48_000 } }));
 		try {

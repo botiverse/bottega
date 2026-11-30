@@ -365,7 +365,7 @@ const COMMANDS: Record<string, Command> = {
 				);
 				console.log(prompt);
 				console.error(
-					`\n[system prompt ~${estimateTokens(prompt)} tok, ${toolsFor(ws.data.config.apps).length} tools]`,
+					`\n[system prompt ~${estimateTokens(prompt)} tok, ${toolsFor(ws.data.config.apps, ws.data.config.features).length} tools]`,
 				);
 				return;
 			}
@@ -487,7 +487,7 @@ const COMMANDS: Record<string, Command> = {
 			const sys = estimateTokens(
 				systemPrompt(ws.data.config.apps, ws.data.config.instructions ?? undefined, ws.data.config.features),
 			);
-			const tools = toolsFor(ws.data.config.apps);
+			const tools = toolsFor(ws.data.config.apps, ws.data.config.features);
 			const schemas = estimateTokens(JSON.stringify(tools));
 			console.log(
 				`\nprompt this turn: ~${report.rendered} tok workspace + ~${sys} tok system + ` +
@@ -545,7 +545,7 @@ const COMMANDS: Record<string, Command> = {
 			const action = positionals[1];
 			if (!action)
 				throw new UsageError(
-					`missing <action> (one of: ${toolsFor(ws.data.config.apps)
+					`missing <action> (one of: ${toolsFor(ws.data.config.apps, ws.data.config.features)
 						.map((tool) => tool.name)
 						.join(", ")})`,
 				);

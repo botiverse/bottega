@@ -337,13 +337,20 @@ export function renderWorkspace(ws: Workspace): string {
 	return renderScreen(ws).text;
 }
 
+export interface ContextUsage {
+	/** Estimated tokens currently in the kept context. */
+	used: number;
+	/** Token ceiling at which history automatically gives way to a whole screen. */
+	limit: number;
+}
+
 /**
  * The screen, and the offset at which its tail begins: the first window that
  * paints last, or the status line when none does. Everything in front of the
  * tail is what is expected to hold still into the next step, which is where a
  * cache breakpoint written now gets read then.
  */
-export function renderScreen(ws: Workspace): { text: string; tail: number } {
+export function renderScreen(ws: Workspace, context?: ContextUsage): { text: string; tail: number } {
 	// Budgets are shared out fresh each render, so the title bars and the slices
 	// below all reflect the same, current allocation.
 	ws.allocateBudgets();
@@ -368,7 +375,8 @@ export function renderScreen(ws: Workspace): { text: string; tail: number } {
 	// windows and the memory ones, which meant notes, tasks and the journal sat
 	// behind a line that could never match — they were structurally excluded from
 	// the reusable prefix no matter how still they held.
-	parts.push(screenStatus(ws, visible, config.order !== "spatial").join("\n"));
+	const usage = context ? { used: context.used + estimateTokens(parts.join("\n\n")), limit: context.limit } : undefined;
+	parts.push(screenStatus(ws, visible, config.order !== "spatial", usage).join("\n"));
 	return { text: `${parts.join("\n\n").trimEnd()}\n`, tail };
 }
 
@@ -378,11 +386,20 @@ export function renderScreen(ws: Workspace): { text: string; tail: number } {
  * the inside. `ordered` adds the line explaining the paint order, which only
  * a screen painted in that order should carry.
  */
-export function screenStatus(ws: Workspace, visible: WindowState[], ordered: boolean): string[] {
+export function screenStatus(
+	ws: Workspace,
+	visible: WindowState[],
+	ordered: boolean,
+	context?: ContextUsage,
+): string[] {
 	const spent = visible.reduce((sum, win) => sum + win.budget, 0);
+	const headroom =
+		context && context.limit > 0
+			? ` · context ~${context.used}/${context.limit} tok (${Math.min(100, Math.round((context.used / context.limit) * 100))}%)`
+			: "";
 	const status = [
 		`─── screen · step ${ws.data.step} · ${ws.windows.length} window(s) · ` +
-			`~${spent}/${ws.data.viewport.budget} tok budgeted ───`,
+			`~${spent}/${ws.data.viewport.budget} tok budgeted${headroom} ───`,
 	];
 	if (ordered) {
 		status.push("(windows above are ordered least-recently-changed first, not by when they opened)");

@@ -447,6 +447,8 @@ export interface WorkspaceData {
 	 * `context.ts`.
 	 */
 	record?: SnapshotRecord;
+	/** The agent asked for a whole-screen repaint on the next step (`refresh` control). */
+	refreshRequested?: number;
 }
 
 export class Workspace {

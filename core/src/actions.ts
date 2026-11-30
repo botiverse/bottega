@@ -27,6 +27,7 @@ import {
 	toolOf,
 	type Verb,
 } from "./app.ts";
+import { hasFeature } from "./features.ts";
 import { notify } from "./inbox.ts";
 import { REFUSED, STALL_REFUSE, slice, stall } from "./render.ts";
 import { memoryApp } from "./roles.ts";
@@ -50,8 +51,13 @@ export interface ActionResult {
 
 const windowArg = Type.Optional(Type.String({ description: "Window id, e.g. 'w3'. Defaults to the focused window." }));
 
+/** Whether `refresh` is available: enabled by the `agent-refresh` feature in snapshot mode. */
+function canRefresh(features?: readonly string[]): boolean {
+	return hasFeature(features, "agent-refresh") && !hasFeature(features, "fresh-screen");
+}
+
 /** Controls over the agent's own context. None of them are needed to do work. */
-export function wmTools(apps: string[] = []): Tool[] {
+export function wmTools(apps: string[] = [], features?: readonly string[]): Tool[] {
 	// `close` only offers to keep a note when there is somewhere to keep it. The
 	// prompt never advertises a capability the workspace does not have.
 	const canKeep = memoryApp(apps) !== undefined;
@@ -125,11 +131,35 @@ export function wmTools(apps: string[] = []): Tool[] {
 				]),
 			}),
 		},
+		...(canRefresh(features)
+			? [
+					{
+						name: "refresh",
+						description:
+							"Redraw the screen whole on the next step and drop the older conversation history behind it, " +
+							"keeping only the current windows. Use this when switching tasks or when the screen already " +
+							"holds everything you need and earlier turns are just noise — not casually, since redrawing " +
+							"drops the prefix cache.",
+						parameters: Type.Object({
+							...(canKeep
+								? {
+										note: Type.Optional(
+											Type.String({
+												description:
+													"What to keep as a note before the older history is dropped. " +
+													"Leave it out when there is nothing worth keeping.",
+											}),
+										),
+									}
+								: {}),
+						}),
+					},
+				]
+			: []),
 	];
 }
 
-const WM = new Set(["close", "open", "focus", "scroll_window", "resize"]);
-
+const WM = new Set(["close", "open", "focus", "scroll_window", "resize", "refresh"]);
 /**
  * The one text door: how an installable app is reached. Its shape never
  * changes when an app is added, so an app can be installed into a running
@@ -168,8 +198,8 @@ function verbIndex(apps: string[]): Map<string, { app: ReturnType<typeof getApp>
  * The complete tool set: window controls, every verb of every standard app as
  * a tool of its own, and the text door when an installable app is enabled.
  */
-export function toolsFor(apps: string[]): Tool[] {
-	const tools: Tool[] = [...wmTools(apps)];
+export function toolsFor(apps: string[], features?: readonly string[]): Tool[] {
+	const tools: Tool[] = [...wmTools(apps, features)];
 	const enabled = enabledApps(apps);
 	if (enabled.some((app) => app.installable)) tools.push(APP_TOOL);
 	// Without a conversation there is nobody to wait for, so the turn's `wait`
@@ -644,6 +674,15 @@ async function control(ws: Workspace, call: ToolCall, args: Record<string, unkno
 			win.fixed = clamp(tokens, MIN_WINDOW_BUDGET, ws.data.viewport.budget);
 			ws.allocateBudgets();
 			return `${win.id} pinned to ~${win.budget} tokens; the rest share what's left`;
+		}
+		case "refresh": {
+			if (!canRefresh(ws.data.config.features)) {
+				throw new Error("refresh is not enabled in this workspace");
+			}
+			const keep = stringArg(args, "note")?.trim();
+			const kept = keep ? await keepNote(ws, actor, keep, "refresh") : "";
+			ws.data.refreshRequested = (ws.data.refreshRequested ?? 0) + 1;
+			return `refresh queued — the next step will redraw the screen whole${kept}`;
 		}
 		default:
 			throw new Error(`unknown action '${call.name}'`);

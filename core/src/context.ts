@@ -48,6 +48,7 @@ import { getApp } from "./app.ts";
 import { hasFeature } from "./features.ts";
 import { standDownStale } from "./layout.ts";
 import {
+	type ContextUsage,
 	composited,
 	estimateTokens,
 	imagesOf,
@@ -93,6 +94,8 @@ export interface Shown {
 	painted: boolean;
 	/** Under `snapshot`, the record this request was cut from, with its screen or changes: `finish` keeps it. */
 	record?: SnapshotRecord;
+	/** Under `snapshot`, the `refreshRequested` token that triggered this whole-screen repaint. */
+	refreshToken?: number;
 }
 
 export interface ContextStrategy {
@@ -285,7 +288,7 @@ export function commonPrefix(a: string, b: string): number {
  * whatever the damage stamps say: a request that failed stamped its windows,
  * and the retry must still carry them. `shown` is brought up to date.
  */
-function renderDelta(ws: Workspace, closed: string[], shown: Map<string, string[]>): string {
+function renderDelta(ws: Workspace, closed: string[], shown: Map<string, string[]>, context?: ContextUsage): string {
 	const visible = composited(ws);
 	// A window that is the transcript says what the record says; it goes only when the screen goes whole.
 	// See `AppDefaults.transcript`.
@@ -308,7 +311,8 @@ function renderDelta(ws: Workspace, closed: string[], shown: Map<string, string[
 		return (before ? diffBlock(before, block) : block).join("\n");
 	});
 	const parts = [header.join("\n"), ...blocks];
-	parts.push(screenStatus(ws, visible, false).join("\n"));
+	const usage = context ? { used: context.used + estimateTokens(parts.join("\n\n")), limit: context.limit } : undefined;
+	parts.push(screenStatus(ws, visible, false, usage).join("\n"));
 	return `${parts.join("\n\n").trimEnd()}\n`;
 }
 
@@ -558,21 +562,32 @@ export const snapshot: ContextStrategy = {
 		// request being read at full price whatever it holds.
 		const cold = before?.at !== undefined && Date.now() - before.at > CACHE_TTL_MS;
 		const prices = ws.data.viewport.cache;
+		const agentRefresh = hasFeature(ws.data.config.features, "agent-refresh");
+		const refreshToken = agentRefresh ? ws.data.refreshRequested : undefined;
 		const due =
 			before === undefined ||
+			refreshToken !== undefined ||
 			(prices === undefined ? cold : cheaperWhole(entries, prices, cold)) ||
 			before.apps !== apps ||
 			!entries.some((entry) => isScreen(entry.kind));
-		const shown = new Map(Object.entries(before?.blocks ?? {}));
-		const change = due ? undefined : renderDelta(ws, closed, shown);
 		const room = ws.data.viewport.room ?? snapshotRoom(ws.data.viewport.budget, ws.data.tokens?.chrome ?? 0);
+		const limit = Math.floor(COMPACT_AT * room);
+		const beforeUsed =
+			(before?.cut ? estimateTokens(DROPPED) : 0) + entries.reduce((sum, entry) => sum + entry.tokens, 0);
+		const shown = new Map(Object.entries(before?.blocks ?? {}));
+		const change = due
+			? undefined
+			: renderDelta(ws, closed, shown, agentRefresh ? { used: beforeUsed, limit } : undefined);
 		const first = before === undefined;
 		const changeTokens = change === undefined ? undefined : estimateTokens(change);
 		const plan = planCompaction(entries, before?.cut ?? false, { due, change: changeTokens, first }, room);
 		// A whole screen leaves out what has sat still, before it is drawn.
 		if (plan.whole) standDownStale(ws, step);
 		const kept = plan.keep.flatMap((at) => entries[at] ?? []);
-		const text = plan.whole ? renderScreen(ws).text : (change ?? "");
+		const wholeBase = (plan.cut ? estimateTokens(DROPPED) : 0) + kept.reduce((sum, entry) => sum + entry.tokens, 0);
+		const text = plan.whole
+			? renderScreen(ws, agentRefresh ? { used: wholeBase, limit } : undefined).text
+			: (change ?? "");
 		// A whole screen carries no mark of core's. The record keeps it in front of everything after, so it is
 		// written to the cache where it ends, which is where pi-ai's mark goes on a message that has none.
 		// Cut and marked as `fresh` cuts it — where its tail begins — the rest of the screen was plain input at
@@ -599,6 +614,7 @@ export const snapshot: ContextStrategy = {
 			reused,
 			damaged,
 			painted: plan.whole,
+			refreshToken,
 			record: {
 				entries: [...kept, tail],
 				cut: plan.cut,
@@ -623,6 +639,9 @@ export const snapshot: ContextStrategy = {
 		const answer = message.content.length ? [made("answer", message)] : [];
 		const receipts = resultsOf(message, actions).map((result) => made("receipt", result));
 		ws.data.record = { ...record, entries: [...record.entries, ...answer, ...receipts], serial, at: Date.now() };
+		if (shown.refreshToken !== undefined && ws.data.refreshRequested === shown.refreshToken) {
+			ws.data.refreshRequested = undefined;
+		}
 	},
 };
 

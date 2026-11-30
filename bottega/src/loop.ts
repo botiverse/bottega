@@ -390,7 +390,7 @@ export async function step(
 	onProgress?: (progress: Progress) => void,
 ): Promise<StepReport> {
 	const config = ws.data.config;
-	const tools = toolsFor(config.apps);
+	const tools = toolsFor(config.apps, config.features);
 	// A session opened under a model it has not counted for — new, reopened from
 	// before counts were kept, or switched — is sized for that model first.
 	if (countTokens(ws)) fitScreen(ws);

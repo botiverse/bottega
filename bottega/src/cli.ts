@@ -218,6 +218,9 @@ const COMMANDS: Record<string, Command> = {
 			feature: { type: "string", multiple: true },
 			steps: { type: "string" },
 			deadline: { type: "string" },
+			// Read by workspaceFromFlags and appended to the system prompt; undeclared, solve refused them.
+			instructions: { type: "string" },
+			"instructions-file": { type: "string" },
 			quiet: { type: "boolean" },
 		},
 		async run(values, positionals) {

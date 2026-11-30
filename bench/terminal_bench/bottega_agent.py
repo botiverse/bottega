@@ -44,6 +44,7 @@ import tempfile
 from pathlib import Path
 from typing import override
 
+from harbor.agents.capabilities import AgentCapabilities
 from harbor.agents.installed.base import BaseInstalledAgent
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
@@ -427,8 +428,94 @@ class RuntimeAgent(BaseInstalledAgent):
         }
 
 
+# What a task can give the agent beyond its instruction, the way stock pi is given it
+# (harbor/agents/installed/pi.py): MCP servers and a skills directory. A task that names either
+# is refused before the agent starts unless the agent says it takes them (11-30:
+# cumulative-layout-shift, medical-claims-processing) — so bottega takes both, in its own form.
+
+
+def mcp_manifest(server) -> dict:
+    """A task's MCP server as a bottega MCP app (`framework/mcp`): the same `mcpServers` entry
+    pi's config gets, under an `agent-app.json` the CLI registers at start."""
+    if server.transport == "stdio":
+        mcp = {"command": server.command, "args": list(server.args)}
+    else:
+        mcp = {"type": server.transport, "url": server.url}
+    return {"name": server.name, "summary": f"the task's MCP server '{server.name}'", "mcp": mcp}
+
+
+def _xml(text: str) -> str:
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&apos;")
+    )
+
+
+#: Prints every SKILL.md under a directory, each as a record separator, its path, then its
+#: frontmatter. Shell and awk only: the task image is all there is to run it with.
+_SKILLS_SCAN = (
+    "find {dir} -name SKILL.md -not -path '*/node_modules/*' 2>/dev/null | sort | while read -r f; do "
+    "printf '\\036%s\\n' \"$f\"; awk 'NR==1&&/^---/{{f=1;next}} f&&/^---/{{exit}} f' \"$f\"; done"
+)
+
+
+def skills_catalog(scan: str) -> str:
+    """pi's system-prompt list of skills (`formatSkillsForPrompt`, the wording for a reader with no
+    `read` tool), built from what `_SKILLS_SCAN` printed. Like pi: a directory holding SKILL.md is one
+    skill and nothing below it is another; the name defaults to the directory; no description, no skill."""
+    import yaml
+
+    records = []
+    for record in scan.split("\x1e")[1:]:
+        path, _, front = record.partition("\n")
+        if path.strip():
+            records.append((path.strip(), front))
+    found: list[tuple[str, str, str]] = []
+    # Shallowest first, so a skill is seen before anything inside it.
+    for path, front in sorted(records, key=lambda record: (record[0].count("/"), record[0])):
+        if any(path.startswith(str(Path(p).parent) + "/") for p, _, _ in found):
+            continue
+        try:
+            meta = yaml.safe_load(front) or {}
+        except yaml.YAMLError:
+            meta = {}
+        meta = meta if isinstance(meta, dict) else {}
+        description = meta.get("description")
+        if not isinstance(description, str) or not description.strip():
+            continue
+        name = meta.get("name") if isinstance(meta.get("name"), str) else Path(path).parent.name
+        if meta.get("disable-model-invocation") is True:
+            continue
+        found.append((path, name, description.strip()))
+    if not found:
+        return ""
+    lines = [
+        "The following skills provide specialized instructions for specific tasks.",
+        "Load a skill's file when the task matches its description.",
+        "Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.",
+        "",
+        "<available_skills>",
+    ]
+    for path, name, description in found:
+        lines += [
+            "  <skill>",
+            f"    <name>{_xml(name)}</name>",
+            f"    <description>{_xml(description)}</description>",
+            f"    <location>{_xml(path)}</location>",
+            "  </skill>",
+        ]
+    lines.append("</available_skills>")
+    return "\n".join(lines) + "\n"
+
+
 class BottegaAgent(RuntimeAgent):
     """bottega, driven non-interactively by `bottega solve`."""
+
+    capabilities = AgentCapabilities(skills=True, mcp_servers=True)
+    SKILLS_FILE = f"{BOTTEGA_HOME}/skills.md"
 
     @staticmethod
     @override
@@ -454,20 +541,48 @@ class BottegaAgent(RuntimeAgent):
             await self.upload_text(
                 environment, json.dumps(settings, indent=2) + "\n", f"{BOTTEGA_HOME}/settings.json"
             )
+        for server in self.mcp_servers:
+            await self.exec_as_root(
+                environment, command=f"mkdir -p {BOTTEGA_HOME}/apps/{shlex.quote(server.name)}"
+            )
+            await self.upload_text(
+                environment,
+                json.dumps(mcp_manifest(server), indent=2) + "\n",
+                f"{BOTTEGA_HOME}/apps/{server.name}/agent-app.json",
+            )
         await self.exec_as_root(environment, command=f"chmod -R 777 {BOTTEGA_HOME}")
+
+    @override
+    async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        # The skills are listed where pi lists them, in the system prompt (`--instructions-file`
+        # appends to it), read from the task's own directory inside the container.
+        self._skills = False
+        if self.skills_dir:
+            scan = await self.exec_as_root(
+                environment, command=_SKILLS_SCAN.format(dir=shlex.quote(self.skills_dir))
+            )
+            catalog = skills_catalog(scan.stdout or "")
+            if catalog:
+                await self.upload_text(environment, catalog, self.SKILLS_FILE)
+                await self.exec_as_root(environment, command=f"chmod 644 {self.SKILLS_FILE}")
+                self._skills = True
+        await super().run(instruction, environment, context)
 
     @override
     def command(self, instruction: str, deadline: int | None = None) -> str:
         provider, model = self._provider_and_model()
+        # A task's MCP servers open beside the arm's apps; with no `apps=` the run opens its default set.
+        apps = ",".join([self._apps, *(server.name for server in self.mcp_servers)]) if self._apps else None
         return (
             "bottega solve "
             f"--provider {shlex.quote(provider)} --model {shlex.quote(model)} "
             f"--steps {self._steps} "
             + (f"--context {self._context} " if self._context else "")
-            + (f"--apps {shlex.quote(self._apps)} " if self._apps else "")
+            + (f"--apps {shlex.quote(apps)} " if apps else "")
             + (f"--deadline {deadline} " if deadline else "")
             + (f"--thinking {shlex.quote(self._thinking)} " if self._thinking else "")
             + "".join(f"--feature {shlex.quote(f)} " for f in self._features)
+            + (f"--instructions-file {self.SKILLS_FILE} " if getattr(self, "_skills", False) else "")
             # `--` before the instruction: task instructions are markdown, and one
             # of them opens with a bullet. Without this the argument parser reads
             # the leading `-` as an unknown option and the run dies before its

@@ -94,6 +94,39 @@ async def install_pi_bundle(agent: BaseInstalledAgent, environment: BaseEnvironm
     )
 
 
+#: Where Harbor's pi `run()` loads the MCP adapter from (`_REMOTE_PI_MCP_ADAPTER_DIR`): it passes
+#: `--extension <dir>/node_modules/pi-mcp-adapter/index.ts` whenever a task names MCP servers.
+PI_MCP_ADAPTER_DIR = "/tmp/harbor-pi-mcp-adapter"
+
+
+def pi_mcp_adapter_bundle() -> Path:
+    return CACHE / "pi-mcp-adapter-linux-x64.tar.gz"
+
+
+async def install_pi_mcp_adapter(agent: BaseInstalledAgent, environment: BaseEnvironment) -> None:
+    """Unpack the cached MCP adapter where Harbor's pi run looks for it.
+
+    Harbor's own install fetches `pi-mcp-adapter@2.34.0` with npm, which supports pi <0.86; pi 1.7.0
+    needs the 7.x line. Skipping the stock install skipped this too, and pi died at start on every
+    task that names an MCP server ("Extension path does not exist", medical-claims-processing 11-30).
+    `fetch-mcp-adapter.sh` builds the bundle, on a linux x64 machine (one native dependency).
+    """
+    bundle = pi_mcp_adapter_bundle()
+    if not bundle.exists():
+        raise FileNotFoundError(
+            f"{bundle} missing — run bench/terminal_bench/fetch-mcp-adapter.sh on linux x64"
+        )
+    await agent.exec_as_root(environment, command=f"mkdir -p /opt/pi-dist {PI_MCP_ADAPTER_DIR}")
+    await environment.upload_file(bundle, "/opt/pi-dist/pi-mcp-adapter.tar.gz")
+    await agent.exec_as_root(
+        environment,
+        command=(
+            f"set -eu; tar -xzf /opt/pi-dist/pi-mcp-adapter.tar.gz -C {PI_MCP_ADAPTER_DIR}; "
+            f"chmod -R a+rX {PI_MCP_ADAPTER_DIR}; test -f {PI_MCP_ADAPTER_DIR}/node_modules/pi-mcp-adapter/index.ts"
+        ),
+    )
+
+
 class ClaudeCodeOffline(ClaudeCode):
     """Claude Code, installed by uploading the released binary."""
 
@@ -140,6 +173,8 @@ class PiOffline(Pi):
     @override
     async def install(self, environment: BaseEnvironment) -> None:
         await install_pi_bundle(self, environment)
+        if self.mcp_servers:
+            await install_pi_mcp_adapter(self, environment)
         # The stock adapter sources ~/.nvm/nvm.sh before every command, since that
         # is where its own install puts node. Ours is on PATH already, so give
         # that line something harmless to source rather than override every

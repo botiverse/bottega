@@ -44,6 +44,14 @@ export const FEATURES = {
 			"(2026-09-13, 420 runs per arm, six inexpensive models): +9 points for qwen3.8-flash, −4 for " +
 			"gpt-5.6-luna, −5 for MiniMax-M3, within noise for the rest; 83% against 81% overall.",
 	},
+	"agent-refresh": {
+		title: "Agent-driven screen refresh",
+		description:
+			"Exposes a `refresh` window control (with an optional `note` when a memory app is enabled) in " +
+			"snapshot mode so the agent can request a whole-screen repaint at task boundaries instead of waiting " +
+			"for cost or capacity compaction, and shows current context usage against the compaction ceiling in " +
+			"the screen status line. Not measured live.",
+	},
 } as const satisfies Record<string, { title: string; description: string }>;
 
 export type Feature = keyof typeof FEATURES;

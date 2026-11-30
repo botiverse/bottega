@@ -84,7 +84,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
-import { applyAction, bootstrapWorkspace } from "./actions.ts";
+import { applyAction, bootstrapWorkspace, toolsFor } from "./actions.ts";
 import { type AppDef, registerApps } from "./app.ts";
 import type { Feature } from "./features.ts";
 import { systemPrompt } from "./prompt.ts";
@@ -165,7 +165,22 @@ const slab: AppDef = {
 		for (let i = 1; i <= 30; i += 1) win.lines.push(`slab line ${i}, as it was read`);
 	},
 };
-registerApps(knob, stone, ledger, talk, slab);
+const memoNotes: { text: string; source?: string }[] = [];
+/** A minimal memory app so `refresh(note=...)` can be tested without the notes package. */
+const memo: AppDef = {
+	name: "memo",
+	summary: "kept notes",
+	defaults: { budget: 200, anchor: "top" },
+	openAtStart: "",
+	verbs: [],
+	keep(note, ctx) {
+		memoNotes.push(note);
+		const win = ctx.ws.windows.find((entry) => entry.app === "memo");
+		if (win) win.lines.push(`${note.text} — ${note.source}`);
+		return `m${memoNotes.length}`;
+	},
+};
+registerApps(knob, stone, ledger, talk, slab, memo);
 
 async function workspace(features: Feature[], budget = 8000, apps = ["knob", "stone", "ledger"]): Promise<Workspace> {
 	const root = mkdtempSync(join(tmpdir(), "bottega-context-"));
@@ -612,5 +627,104 @@ describe("the record", () => {
 				/replaced by your windows shown whole/,
 			);
 		}
+	});
+});
+
+describe("agent-driven refresh", () => {
+	test("exposes `refresh` only under `agent-refresh` in snapshot mode, with `note` only when a memory app exists", async () => {
+		const names = (apps: string[], features?: readonly string[]) => toolsFor(apps, features).map((t) => t.name);
+		assert.equal(names(["knob"]).includes("refresh"), false);
+		assert.equal(names(["knob"], ["agent-refresh", "fresh-screen"]).includes("refresh"), false);
+
+		const withoutMemory = toolsFor(["knob"], ["agent-refresh"]).find((t) => t.name === "refresh");
+		assert.ok(withoutMemory, "refresh should be exposed under agent-refresh");
+		assert.equal("note" in (withoutMemory.parameters as { properties: Record<string, unknown> }).properties, false);
+
+		const withMemory = toolsFor(["knob", "memo"], ["agent-refresh"]).find((t) => t.name === "refresh");
+		assert.ok(withMemory, "refresh should be exposed with a memory app");
+		assert.equal("note" in (withMemory.parameters as { properties: Record<string, unknown> }).properties, true);
+
+		// Calling refresh when the feature is off is refused.
+		const ws = await workspace([]);
+		const refused = await applyAction(ws, { type: "toolCall", id: "c1", name: "refresh", arguments: {} });
+		assert.match(refused.note, /not enabled/);
+	});
+
+	test("queues a whole-screen repaint on the next step, keeps an optional note, survives a retry, and clears on finish", async () => {
+		memoNotes.length = 0;
+		const ws = await workspace(["agent-refresh"], 8000, ["knob", "stone", "ledger", "memo"]);
+		const first = await step(ws, "twist");
+		assert.equal(first.begun.painted, true);
+		const second = await step(ws, "twist");
+		assert.equal(second.begun.painted, false);
+
+		// Agent calls refresh with a note during a step.
+		const begunRefresh = beginStep(ws);
+		assert.equal(begunRefresh.painted, false);
+		const res = await applyAction(ws, {
+			type: "toolCall",
+			id: "cref",
+			name: "refresh",
+			arguments: { note: "settled on plan A" },
+		});
+		assert.match(res.note, /refresh queued/);
+		assert.equal(memoNotes.at(-1)?.text, "settled on plan A");
+		assert.equal(memoNotes.at(-1)?.source, "refresh");
+		assert.ok(ws.data.refreshRequested !== undefined);
+		const refreshMsg: AssistantMessage = {
+			role: "assistant",
+			content: [{ type: "toolCall", id: "cref", name: "refresh", arguments: { note: "settled on plan A" } }],
+			api: "anthropic-messages",
+			provider: "faux",
+			model: "faux",
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "toolUse",
+			timestamp: Date.now(),
+		};
+		await finishStep(ws, begunRefresh, {
+			message: refreshMsg,
+			actions: [{ name: "refresh", arguments: { note: "settled on plan A" }, note: res.note }],
+		});
+
+		// A failed request before finishStep still repaints on retry.
+		const attempt1 = beginStep(ws);
+		assert.equal(attempt1.painted, true);
+		assert.equal(attempt1.messages.length, 1);
+		assert.match(attempt1.sent, /settled on plan A/);
+		assert.ok(ws.data.refreshRequested !== undefined, "refresh token stays until finishStep commits");
+
+		const attempt2 = beginStep(ws);
+		assert.equal(attempt2.painted, true);
+		assert.equal(attempt2.messages.length, 1);
+		await finishStep(ws, attempt2, {
+			message: { ...refreshMsg, content: [], stopReason: "stop" },
+			actions: [],
+		});
+		assert.equal(ws.data.refreshRequested, undefined, "refresh token clears after finishStep");
+
+		// The following step returns to incremental deltas.
+		const after = beginStep(ws);
+		assert.equal(after.painted, false);
+	});
+
+	test("reports context usage in the status line under `agent-refresh` and omits it otherwise", async () => {
+		const plain = await workspace([]);
+		const p1 = await step(plain, "twist");
+		const p2 = await step(plain, "twist");
+		assert.doesNotMatch(p1.begun.sent, /context ~/);
+		assert.doesNotMatch(p2.begun.sent, /context ~/);
+
+		const ws = await workspace(["agent-refresh"]);
+		const s1 = await step(ws, "twist");
+		const s2 = await step(ws, "twist");
+		assert.match(s1.begun.sent, /· context ~\d+\/\d+ tok \(\d+%\) ───/);
+		assert.match(s2.begun.sent, /· context ~\d+\/\d+ tok \(\d+%\) ───/);
 	});
 });

@@ -226,6 +226,6 @@ ${pace}`;
 export function overheadTokens(apps: string[], instructions?: string | null, features?: readonly string[]): number {
 	return (
 		estimateTokens(systemPrompt(apps, instructions ?? undefined, features)) +
-		estimateTokens(JSON.stringify(toolsFor(apps)))
+		estimateTokens(JSON.stringify(toolsFor(apps, features)))
 	);
 }

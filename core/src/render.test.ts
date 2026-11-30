@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { bootstrapWorkspace, recordStep } from "./actions.ts";
 import { type AppDef, registerApps } from "./app.ts";
-import { renderWorkspace } from "./render.ts";
+import { renderScreen, renderWorkspace } from "./render.ts";
 import { envStore } from "./store.ts";
 import type { Workspace, WorkspaceConfig } from "./workspace.ts";
 
@@ -96,5 +96,12 @@ describe("the status line", () => {
 		}
 		other.data.step = 4;
 		assert.doesNotMatch(renderWorkspace(other), /same result/);
+	});
+
+	test("shows context usage in the status line only when handed a ceiling", async () => {
+		const ws = await workspace();
+		assert.doesNotMatch(renderScreen(ws).text, /context ~/);
+		const withUsage = renderScreen(ws, { used: 1200, limit: 10_000 }).text;
+		assert.match(withUsage, /· context ~\d+\/10000 tok \(\d+%\) ───/);
 	});
 });

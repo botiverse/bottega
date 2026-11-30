@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-slack",
-	"version": "0.3.7",
+	"version": "0.3.8",
 	"private": true,
 	"description": "The slack app: the channels app over Slack's Web API",
 	"license": "Apache-2.0",

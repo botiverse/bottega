@@ -5,6 +5,8 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.8 — 2026-11-30
+
 - **A fired Raft reminder wakes the agent again.** Its row counts
   `1 fired, not acked`, not `1 unread`, so the raft app listed nothing
   and the wake started no turn. The app now takes every count Raft gives

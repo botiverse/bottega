@@ -5,6 +5,15 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **The raft app reads Raft's current inbox rows.** Raft now writes a wake
+  in the rows `raft inbox check` prints, and puts a row's preview on a line
+  of its own above its `read:` command. bottega read neither: on a Computer
+  from staging, an agent saw no direct message and no app item, and `check`
+  answered "nothing waiting" with an onboarding task in the list. Both
+  writings are read now, the older one too, with apps' items and the framed
+  previews behind `│ `. A muted conversation's `(oldest first)` is no longer
+  taken into its command, and `latest just now` no longer names a sender.
+
 ## 0.3.6 — 2026-11-30
 
 - **A session nobody gave a size gets its model's whole window, as pi gives

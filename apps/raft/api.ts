@@ -60,23 +60,30 @@ export function words(line: string): string[] {
 
 /**
  * The items a listing names. A row is the item's address, then fields set
- * apart by ` · ` or by two spaces, and the line under it starts `read:` with
- * Raft's own command for it, which is kept: a conversation, a task and an
- * app's notices are each read their own way, and Raft says which.
+ * apart by ` · ` or by two spaces, and the indented lines under it are the
+ * row's own: a preview, then the line that starts `read:` with Raft's own
+ * command for the item, which is kept (a conversation, a task and an app's
+ * notices are each read their own way, and Raft says which), then whatever
+ * else Raft adds (`latest:`, `hint:`, `unfollow:`).
  */
 export function parseInbox(text: string): RaftItem[] {
 	if (text.startsWith(FAILED)) throw new Error(text.slice(FAILED.length).trim());
 	const lines = text.split("\n");
 	const items: RaftItem[] = [];
 	for (const [at, line] of lines.entries()) {
-		const reading = /^\s+read: (?:raft\s+)?(.+)$/.exec(lines[at + 1] ?? "");
-		if (!line || /^\s/.test(line) || !reading) continue;
+		if (!line || /^\s/.test(line)) continue;
+		const under: string[] = [];
+		for (let next = at + 1; /^\s+\S/.test(lines[next] ?? ""); next += 1) under.push(lines[next] as string);
+		// A muted conversation's command is followed by Raft's note on it, two spaces on: `  (oldest first)`.
+		const reading = under.map((row) => /^\s+read: (?:raft\s+)?(.+?)(?: {2,}\(.*\))?$/.exec(row)).find(Boolean);
+		if (!reading) continue;
 		const [target = "", ...fields] = line.split(/ · | {2,}/).map((field) => field.trim());
 		const unread = fields.find((field) => /^\d+ unread$/.test(field));
 		if (!target || !unread) continue;
-		const latest = fields.find((field) => field.startsWith("latest "))?.split(" ")[1];
+		// `latest @ana 5m ago` names who wrote last; `latest just now` names nobody.
+		const latest = fields.map((field) => /^latest (@\S+)/.exec(field)?.[1]).find(Boolean);
 		const about = fields.find((field) => field.startsWith("about "))?.slice("about ".length);
-		const preview = fields.find((field) => /^".*"$/.test(field))?.slice(1, -1);
+		const preview = fields.find((field) => /^".*"$/.test(field))?.slice(1, -1) ?? previewUnder(under);
 		// Raft's newer rows name the sender, or the app, as a field of its own after the count.
 		const named = fields[fields.indexOf(unread) + 1];
 		const from = latest ?? (named && !/^(about |latest |mentions |")/.test(named) ? named : undefined);
@@ -94,14 +101,64 @@ export function parseInbox(text: string): RaftItem[] {
 }
 
 /**
- * The items a wake names. Raft writes a wake as it writes its pending list:
- * a row a conversation, its address then `pending: N message(s)`
+ * The preview among a row's own lines, in either of Raft's writings: a quoted line labelled
+ * `(preview)` or `(truncated preview)`, or the text behind `│ ` (alone, or under a `preview:` label).
+ */
+function previewUnder(under: readonly string[]): string | undefined {
+	for (const row of under) {
+		const quoted = /^\s+(".*") \((?:truncated )?preview\)$/.exec(row)?.[1];
+		if (quoted === undefined) continue;
+		try {
+			return String(JSON.parse(quoted));
+		} catch {
+			return quoted.slice(1, -1);
+		}
+	}
+	const texts: string[] = [];
+	let label: string | undefined;
+	for (const row of under) {
+		const labelled = /^\s+([a-z][a-z ]*):$/.exec(row)?.[1];
+		if (labelled) label = labelled;
+		const text = /^\s+│ ?(.*)$/.exec(row)?.[1];
+		if (text !== undefined && (label === undefined || label === "preview")) texts.push(text);
+	}
+	return texts.length ? texts.join(" ") : undefined;
+}
+
+/**
+ * The items a wake names, in either of Raft's writings. The older one is its
+ * pending list: a row a conversation, its address then `pending: N message(s)`
  * and fields set apart by ` · `, and for a runner Raft hosts, a line after it
- * with the latest message's preview and the command that reads it in full.
- * Only conversations are kept: an app's grouped events have no address to
- * read. A wake whose lines were joined into one reads the same.
+ * with the latest message's preview and the command that reads it in full;
+ * only conversations are kept there, as an app's grouped events have no
+ * address to read. The newer one is the row `raft inbox check` prints (Raft's
+ * RFC 081 D16: one row an item, wherever the agent sees the list), read as
+ * the list is, apps' items and all. A wake whose lines were joined into one
+ * reads the same.
  */
 export function parseNotice(text: string): RaftItem[] {
+	return [...pendingRows(text), ...parseInbox(rowsOf(text))];
+}
+
+/**
+ * A wake in the list's writing, its rows on lines of their own: as it comes, or, where its lines were joined, cut
+ * again before each row's address and each of the row's own lines. Quoted text is set aside while it is cut, so a
+ * preview that names a channel cannot start a row.
+ */
+function rowsOf(text: string): string {
+	if (text.includes("\n")) return text;
+	const quoted: string[] = [];
+	const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, (quote) => `\uE000${quoted.push(quote) - 1}\uE000`);
+	return bare
+		.replace(/\s+(?=(?:task )?(?:#|dm:|app:)\S+ · )/g, "\n")
+		.replace(/\s+(?=\uE000\d+\uE000 \((?:truncated )?preview\))/g, "\n  ")
+		.replace(/\s+(?=(?:read|latest|skip all|hint|unfollow|mute|ack): )/g, "\n  ")
+		.replace(/\s+\](?=\s|$)/g, "\n]")
+		.replace(/\uE000(\d+)\uE000/g, (_, at: string) => quoted[Number(at)] as string);
+}
+
+/** The rows of a wake in Raft's older writing, its pending list. */
+function pendingRows(text: string): RaftItem[] {
 	const items: RaftItem[] = [];
 	const rows = [...text.matchAll(/(?:^|\s)((?:#|dm:)\S+) {2}pending: (\d+) messages?/g)];
 	for (const [at, row] of rows.entries()) {

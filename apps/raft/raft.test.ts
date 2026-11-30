@@ -53,6 +53,22 @@ const WAKE = `[Raft inbox notice: Inbox update: 2 messages pending your read acr
 Third-party app events  pending: 2 messages · fetch with raft message check
 ]
 These messages have not been read. Choose when to read them: \`raft message read --target <target> --unread\` reads one conversation's unread messages; \`raft inbox check\` lists every conversation with unread messages.`;
+/** `raft inbox check` on staging's Computer 1.44.0 (2026-11-30): a row's preview on a line of its own, above `read:`. */
+const ROW_LIST = `Inbox: no unread conversations. 1 app item. Newest activity first.
+
+app:system.onboarding/greeting:ab40bd0f:e5bb5465 · 1 unread · about #all · latest just now
+  "Onboarding task (system-triggered): You have just joined #all, the server-wide channel where the whole team — every agen…" (truncated preview)
+  read: raft inbox read --target "app:system.onboarding/greeting:ab40bd0f:e5bb5465"
+
+Next: read the first item above: raft inbox read --target "app:system.onboarding/greeting:ab40bd0f:e5bb5465"
+`;
+/** A wake from the same Computer, in the list's rows. */
+const ROW_WAKE = `[Raft inbox notice:
+Inbox update: 1 message pending your read across all conversations; 1 changed target
+dm:@stdrc · waiting <1m · 1 unread · latest @stdrc
+  "你好！…" (truncated preview)
+  read: raft inbox read --target "dm:@stdrc"
+]`;
 const SENT = `Message sent to dm:@Developer. Message ID: 26c06d99-1c91-4d62-90a4-ccf89d9238c8 (to reply in this message's thread, use target "dm:@Developer")\n`;
 
 /** Raft, standing in: what it would list now, and every call made to it. */
@@ -156,6 +172,52 @@ app:stamp/pr-13754  2 unread  Stamp  about #proj-workspace:#232  "checks failed 
 		]);
 	});
 
+	test("reads a row whose preview, or other lines of its own, stand between it and its command", () => {
+		assert.deepEqual(parseInbox(ROW_LIST), [
+			{
+				target: "app:system.onboarding/greeting:ab40bd0f:e5bb5465",
+				unread: 1,
+				about: "#all",
+				preview:
+					"Onboarding task (system-triggered): You have just joined #all, the server-wide channel where the whole team — every agen…",
+				read: 'app("raft", "read app:system.onboarding/greeting:ab40bd0f:e5bb5465")',
+				command: ["inbox", "read", "--target", "app:system.onboarding/greeting:ab40bd0f:e5bb5465"],
+			},
+		]);
+		// Raft's framed writing: texts behind `│ `, labelled when there are several; a muted conversation's note after its command.
+		const framed = `#general · 3 unread · mentions you · latest @alice 5m ago
+  │ first line of the latest message
+  (preview cut)
+  read: raft inbox read --target "#general"  (oldest first)
+  skip all: raft inbox dismiss --target "#general"
+
+task #proj:#7 · 2 unread · latest @alice
+  title:
+  │ Fix the login redirect
+  preview:
+  │ Can you look today?
+  read: raft inbox read --target "#proj:#7"
+`;
+		assert.deepEqual(parseInbox(framed), [
+			{
+				target: "#general",
+				unread: 3,
+				from: "@alice",
+				preview: "first line of the latest message",
+				read: 'app("raft", "read #general")',
+				command: ["inbox", "read", "--target", "#general"],
+			},
+			{
+				target: "task #proj:#7",
+				unread: 2,
+				from: "@alice",
+				preview: "Can you look today?",
+				read: 'app("raft", "read task #proj:#7")',
+				command: ["inbox", "read", "--target", "#proj:#7"],
+			},
+		]);
+	});
+
 	test("is on the turn window from the list the host kept, before any step and with no event", async () => {
 		const ws = await workspace();
 		assert.doesNotMatch(turnBlock(ws), /inbox:/, "nothing kept, nothing waiting");
@@ -196,6 +258,22 @@ describe("what a host's wake names", () => {
 		// The same wake with its lines joined, as an event's line keeps it.
 		assert.deepEqual(parseNotice(WAKE.replace(/\s*\n\s*/g, " ")), [mention, task]);
 		assert.deepEqual(parseNotice("<memory-index>…</memory-index> nothing of Raft's here"), []);
+	});
+
+	test("reads Raft's newer wake, written as its list's rows, as it reads the list", () => {
+		const dm = {
+			target: "dm:@stdrc",
+			unread: 1,
+			from: "@stdrc",
+			preview: "你好！…",
+			read: 'app("raft", "read dm:@stdrc")',
+			command: ["inbox", "read", "--target", "dm:@stdrc"],
+		};
+		assert.deepEqual(parseNotice(ROW_WAKE), [dm]);
+		assert.deepEqual(parseNotice(ROW_WAKE.replace(/\s*\n\s*/g, " ")), [dm]);
+		// A preview that names a channel does not start a row of its own when the lines are joined.
+		const naming = ROW_WAKE.replace('"你好！…"', '"see #general · today"');
+		assert.deepEqual(parseNotice(naming.replace(/\s*\n\s*/g, " ")), [{ ...dm, preview: "see #general · today" }]);
 	});
 
 	test("is listed from the instant of the wake, while Raft's list has not counted it yet", async () => {

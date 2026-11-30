@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/tracker",
-	"version": "0.3.8",
+	"version": "0.3.9",
 	"private": true,
 	"description": "The tracker library: a list of work the person and the agent both act on, as an app, for any backend",
 	"license": "Apache-2.0",

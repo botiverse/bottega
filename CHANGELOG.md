@@ -5,6 +5,8 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.9 — 2026-11-30
+
 - **A send Raft holds shows why.** When a message comes in after the
   agent read a conversation, Raft keeps the agent's reply as a draft and
   prints the new message with the commands to send, change or drop the

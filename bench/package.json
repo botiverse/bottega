@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/bench",
-	"version": "0.3.8",
+	"version": "0.3.9",
 	"private": true,
 	"description": "How the runtimes are measured: Terminal-Bench through Harbor, the polyglot A/B, and five hand-written tasks",
 	"keywords": [

@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-files",
-	"version": "0.3.8",
+	"version": "0.3.9",
 	"private": true,
 	"description": "The files app: a listing of the workdir, a glob, a grep",
 	"license": "Apache-2.0",

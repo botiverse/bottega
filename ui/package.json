@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/ui",
-	"version": "0.3.8",
+	"version": "0.3.9",
 	"private": true,
 	"description": "The toolkit an app's window is drawn with for a person: the view contract, the components, the palette",
 	"license": "Apache-2.0",

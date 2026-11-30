@@ -17,7 +17,9 @@
  *   takes one up. A `thinking` the model cannot run is refused,
  *   `unsupported_thinking`. With no `context`, a session works within the one
  *   its home's settings name (`defaults.context`), else its model's whole
- *   window, 256,000 tokens where the window is unknown.
+ *   window, 256,000 tokens where the window is unknown. A `resume` takes the
+ *   size the same way, as the host and its home say now: a session keeps no
+ *   size of its own between two lives.
  *   `maxSteps` bounds a turn's steps; there is no bound unless the host gives
  *   one. Both answer `{sessionId, root, provider, model, thinking, apps}`.
  * - `prompt {text, inputId?, origin?}` starts a turn; `busy` while one runs.
@@ -56,7 +58,7 @@ import type { Frame } from "@bottega/core/trajectory.ts";
 import { Workspace, type WorkspaceConfig, WorkspaceError } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { ConfigError, createWorkspace, fitScreen, newWorkspaceConfig } from "./config.ts";
+import { ConfigError, createWorkspace, defaultContext, fitScreen, newWorkspaceConfig } from "./config.ts";
 import { ModelError, resolveTarget } from "./models.ts";
 import { runtimeOf, THINKING_LEVELS, type Thinking } from "./runtime.ts";
 import { type Entry, type Presenter, Session } from "./session.ts";
@@ -422,14 +424,16 @@ function take(fields: Json): Workspace {
 		throw error;
 	}
 	// The host's standing text, how hard the model thinks and how much context it works within are the host's to
-	// change between two lives of a session; its model is not: the session's record was written for that one. A
-	// host that keeps the context in the session's home (`defaults.context`) changes it there.
+	// change between two lives of a session; its model is not: the session's record was written for that one. The
+	// context is the host's as it is now, whatever the session had before: its own `context`, else what it keeps in
+	// the session's home (`defaults.context`), else the default.
 	const instructions = text(fields.instructions);
 	const thinking = askedThinking(fields);
-	const context = fields.context === undefined ? readSettings().defaults.context : Number(fields.context);
-	if (context !== undefined && !(context > 0)) throw new Refusal("invalid_request", "context is a number of tokens");
+	const asked = fields.context === undefined ? undefined : Number(fields.context);
+	if (asked !== undefined && !(asked > 0)) throw new Refusal("invalid_request", "context is a number of tokens");
 	const config = ws.data.config;
-	if (context !== undefined && context !== config.contextBudget) {
+	const context = asked ?? readSettings().defaults.context ?? defaultContext(config);
+	if (context !== config.contextBudget) {
 		config.contextBudget = context;
 		fitScreen(ws, { asked: true });
 		ws.save();

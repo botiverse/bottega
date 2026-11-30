@@ -12,7 +12,13 @@ using bottega; the commit log says why.
   262,144 for qwen3.8-27b, a million for DeepSeek V4 Flash and Claude Opus
   5.5. A model with no known window keeps 256,000. A host's `context`,
   `defaults.context`, `--context` and `bottega set --context` still choose a
-  size, and a session taken up again keeps the size it was opened with.
+  size.
+- **A session taken up again works within the size its host names then.**
+  `resume` takes the host's `context`, else the home's `defaults.context`,
+  else the default, as `open` does; a session keeps no size of its own
+  between two lives. A host that removes `defaults.context` puts its
+  sessions back on the default at their next `resume`, where before they
+  stayed at the last size it named.
 - **A pause past the cache's five minutes draws the screen whole on every
   model.** On a model priced per token, a cold cache gave the history way
   only once sending it again cost more than two cents, so a cheap model

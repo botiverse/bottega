@@ -123,8 +123,13 @@ export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, 
 		instructions: instructions?.trim() ? instructions : null,
 		...(features.length ? { features: features.filter(isFeature) } : {}),
 	};
-	if (size === undefined) config.contextBudget = knownModel(config)?.contextWindow ?? DEFAULT_CONTEXT_BUDGET;
+	if (size === undefined) config.contextBudget = defaultContext(config);
 	return config;
+}
+
+/** The context a session works within when nothing chose one: its model's whole window, as pi gives one, else `DEFAULT_CONTEXT_BUDGET`. */
+export function defaultContext(config: WorkspaceConfig): number {
+	return knownModel(config)?.contextWindow ?? DEFAULT_CONTEXT_BUDGET;
 }
 
 /**

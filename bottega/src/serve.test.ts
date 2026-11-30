@@ -464,9 +464,10 @@ describe("a session a host drives", () => {
 		);
 		const settings = join(String(process.env.BOTTEGA_HOME), "settings.json");
 		writeFileSync(settings, JSON.stringify({ defaults: { context: 48_000 } }));
+		let opened = "";
 		try {
 			const second = new Host();
-			const opened = String((await second.call("open", { cwd, provider: "faux", model: "faux" })).result?.sessionId);
+			opened = String((await second.call("open", { cwd, provider: "faux", model: "faux" })).result?.sessionId);
 			await second.call("dispose");
 			await second.done;
 			assert.equal(sized(opened), 48_000, "a new session takes its home's context");
@@ -480,9 +481,20 @@ describe("a session a host drives", () => {
 			await fourth.call("dispose");
 			await fourth.done;
 			assert.equal(sized(before), 32_000, "the host's own context wins");
+			const fifth = new Host();
+			await fifth.call("resume", { sessionId: before, cwd });
+			await fifth.call("dispose");
+			await fifth.done;
+			assert.equal(sized(before), 48_000, "the host gave no size this time: its home's, as it is now");
 		} finally {
 			rmSync(settings, { force: true });
 		}
+		// The home names no size any more: the session goes back on the default.
+		const sixth = new Host();
+		await sixth.call("resume", { sessionId: opened, cwd });
+		await sixth.call("dispose");
+		await sixth.done;
+		assert.equal(sized(opened), DEFAULT_CONTEXT_BUDGET, "a session kept the size its home no longer names");
 	});
 
 	test("a thinking level the model cannot run is refused, at the open and when the session is taken up again", async () => {

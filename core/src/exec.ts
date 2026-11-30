@@ -12,7 +12,15 @@
 import { spawn } from "node:child_process";
 import { asAccount, runAs, spawnAs } from "./operator.ts";
 
-export class ExecError extends Error {}
+/** A program that failed. What it printed on stdout comes with the failure: a refusal can carry an answer. */
+export class ExecError extends Error {
+	/** What the program printed on stdout before it failed, whole. */
+	readonly printed: string;
+	constructor(message: string, printed = "") {
+		super(message);
+		this.printed = printed;
+	}
+}
 
 export interface ExecOptions {
 	/** Seconds before the program is killed and the call fails. */
@@ -76,7 +84,7 @@ export function setExec(fn: Exec | null): void {
 	exec = fn ?? spawnExec;
 }
 
-/** Run one program and return what it printed; a non-zero exit is a thrown `ExecError` carrying stderr. */
+/** Run one program and return what it printed; a non-zero exit is a thrown `ExecError` carrying stderr, and stdout as `printed`. */
 export function run(argv: string[], options: ExecOptions = {}): Promise<string> {
 	if (!argv.length) throw new ExecError("nothing to run");
 	return exec(argv, {
@@ -130,7 +138,9 @@ function spawnExec(argv: string[], { seconds, input, cwd, env, ok }: Required<Ex
 			const stdout = Buffer.concat(out).toString();
 			const stderr = Buffer.concat(err).toString();
 			if (code === null || !ok.includes(code))
-				return fail(new ExecError((stderr.trim() || stdout.trim() || `${argv[0]} exited ${code}`).slice(0, 4000)));
+				return fail(
+					new ExecError((stderr.trim() || stdout.trim() || `${argv[0]} exited ${code}`).slice(0, 4000), stdout),
+				);
 			done(stdout);
 		});
 	});

@@ -5,6 +5,13 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **A send Raft holds shows why.** When a message comes in after the
+  agent read a conversation, Raft keeps the agent's reply as a draft and
+  prints the new message with the commands to send, change or drop the
+  draft. bottega kept only the refusal, so the agent read the conversation
+  again before it could answer. That text now shows in the conversation's
+  window, for `send` and for `cli`, and the agent answers at its next step.
+
 ## 0.3.8 — 2026-11-30
 
 - **A fired Raft reminder wakes the agent again.** Its row counts

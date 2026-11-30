@@ -33,7 +33,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AppDef, type Ctx, replaceBuffer, Type, verb } from "@bottega/core/app.ts";
+import { type ActCtx, type AppDef, type Ctx, ExecError, replaceBuffer, Type, verb } from "@bottega/core/app.ts";
 import {
 	ask,
 	forgetNoticed,
@@ -75,6 +75,34 @@ const readListed = (ctx: Ctx) => parseInbox(readFileSync(snapshotOf(ctx), "utf8"
 
 /** The window `cli` shows a command's output in, when the command names no conversation. */
 const OUTPUT = "cli";
+
+type Act = ActCtx<{ command?: string }, State>;
+
+/** Show what Raft printed in the window of `target`, opening one if none is open, and bring it to the front. */
+async function show(ctx: Act, target: string, title: string, text: string): Promise<void> {
+	const win = await ctx.windowFor((entry) => entry.state.target === target, target);
+	win.state.target = target;
+	win.title = title;
+	replaceBuffer(win, text);
+	ctx.focus(win);
+}
+
+/**
+ * Ask Raft. A refusal that printed something beside it shows that in the window of `target` before it is said:
+ * a held send prints what came in meanwhile, and how to send the draft or drop it.
+ */
+async function askShowing(ctx: Act, argv: string[], input: string | undefined, target: string, title: string) {
+	try {
+		return await ask(ctx, argv, input);
+	} catch (error) {
+		const printed = error instanceof ExecError ? error.printed.trim() : "";
+		if (!printed) throw error;
+		await show(ctx, target, title, printed);
+		// A refusal said on stdout alone is that text: its first line says it, the window holds the rest.
+		const said = printed.includes((error as Error).message) ? printed.split("\n")[0] : (error as Error).message;
+		throw new Error(`${said}\n(What Raft printed with it is in the ${title} window.)`);
+	}
+}
 
 const targetParam = Type.String({
 	description: "The item's address, as the list gives it: `dm:@ana`, `#eng`, `app:stamp/pr-12`.",
@@ -118,11 +146,7 @@ export const raft: AppDef<State, typeof config> = {
 				// An item nothing reads is its row: what to do about it, and how to put it away.
 				const page = listed?.row ?? (await ask(ctx, listed?.command ?? ["message", "read", "--target", target]));
 				forgetNoticed(ctx.dataDir("session"), target);
-				const win = await ctx.windowFor((entry) => entry.state.target === target, target);
-				win.state.target = target;
-				win.title = target;
-				replaceBuffer(win, page.trim() || "(nothing unread)");
-				ctx.focus(win);
+				await show(ctx, target, target, page.trim() || "(nothing unread)");
 				await list(ctx);
 				return `${target}: ${page.trim().split("\n")[0] ?? "nothing unread"}`;
 			},
@@ -133,7 +157,7 @@ export const raft: AppDef<State, typeof config> = {
 			params: Type.Object({ target: targetParam, text: Type.String({ description: "What to say." }) }),
 			async run({ target, text }, ctx) {
 				if (!text.trim()) throw new Error("nothing to send");
-				const said = await ask(ctx, ["message", "send", "--target", target], text);
+				const said = await askShowing(ctx, ["message", "send", "--target", target], text, target, target);
 				// Raft's first sentence says where it went; the rest is its id and thread hint.
 				return (said.trim().split("\n")[0] ?? "sent").replace(/(\.) Message ID:.*$/, "$1");
 			},
@@ -161,15 +185,12 @@ export const raft: AppDef<State, typeof config> = {
 				if (argv[0] === "agent" && argv[1] === "bridge") {
 					throw new Error("`agent bridge` is the host's to run, beside the session: a turn cannot hold it");
 				}
-				const printed = (await ask(ctx, argv, input)).trim();
 				// A command about one conversation shows in that conversation's window; any other, in one window of its own.
 				const named = argv.indexOf("--target");
 				const target = named >= 0 ? (argv[named + 1] ?? OUTPUT) : OUTPUT;
-				const win = await ctx.windowFor((entry) => entry.state.target === target, target);
-				win.state.target = target;
-				win.title = target === OUTPUT ? `raft ${argv.slice(0, 2).join(" ")}` : target;
-				replaceBuffer(win, printed || "(no output)");
-				ctx.focus(win);
+				const title = target === OUTPUT ? `raft ${argv.slice(0, 2).join(" ")}` : target;
+				const printed = (await askShowing(ctx, argv, input, target, title)).trim();
+				await show(ctx, target, title, printed || "(no output)");
 				// Whatever it read or changed, what waits is asked again.
 				await list(ctx);
 				return `raft ${argv.slice(0, 2).join(" ")}: ${printed.split("\n")[0] ?? "done"}`;

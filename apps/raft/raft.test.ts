@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { applyAction, bootstrapWorkspace } from "@bottega/core/actions.ts";
-import { ctxOf, registerApps, setExec } from "@bottega/core/app.ts";
+import { ctxOf, ExecError, registerApps, setExec } from "@bottega/core/app.ts";
 import { renderWorkspace } from "@bottega/core/render.ts";
 import { envStore } from "@bottega/core/store.ts";
 import type { Workspace } from "@bottega/core/workspace.ts";
@@ -89,10 +89,36 @@ reminder:72c91d04 · 1 fired, not acked · latest just now
   read: raft inbox read --target "reminder:72c91d04"
   ack: raft reminder ack --id 72c91d04-d48a-4232-a0e2-c7f47c3c0519 --revision 1
 ]`;
+/**
+ * A send Raft holds because a message came in that the agent has not read there (staging, 2026-12-01: a correction
+ * sent while the agent worked): the held text on stdout, the refusal on stderr, exit 1. In the form of Raft's
+ * `formatHeldSendOutput` at slock 916653c.
+ */
+const HELD = `Held — 1 unread message in dm:@stdrc. Your message has been saved as a draft (kept for 10 minutes).
+
+  ├ Latest 1 ────────────────────────────
+  │ @stdrc 11-30 18:03Z  等一下，范围改成 1 到 1000000。
+  └ ────────────────────────────────────────
+
+After reviewing the current state of this conversation, choose one path.
+If what you just read already says what you meant to say (for example, someone already answered), or makes your message unnecessary, send nothing. Delete the draft:
+  raft message send --discard-draft --target "dm:@stdrc"
+Otherwise, to update the draft, send revised content normally:
+  raft message send --target "dm:@stdrc" <<'RAFTMSG'
+  revised message
+  RAFTMSG
+To send the current draft unchanged (within 10 minutes; after that the draft is discarded and --send-draft reports SEND_DRAFT_EXPIRED):
+  raft message send --send-draft --target "dm:@stdrc"
+  (this sends the stored copy — do not use it if you meant to change the content)
+`;
+const HELD_REFUSAL =
+	"Error: Message held as draft; no target delivery occurred.\nCode: SEND_HELD_AS_DRAFT\nRetryable: no";
 const SENT = `Message sent to dm:@Developer. Message ID: 26c06d99-1c91-4d62-90a4-ccf89d9238c8 (to reply in this message's thread, use target "dm:@Developer")\n`;
 
 /** Raft, standing in: what it would list now, and every call made to it. */
 let inbox = ONE;
+/** Whether Raft holds a send: a message came in there that was not read. */
+let holding = false;
 let calls: { argv: string[]; input: string }[] = [];
 before(() => {
 	setExec(async (argv, options) => {
@@ -104,7 +130,10 @@ before(() => {
 			inbox = NONE;
 			return PAGE;
 		}
-		if (line.startsWith("message send ")) return SENT;
+		if (line.startsWith("message send ")) {
+			if (holding) throw new ExecError(HELD_REFUSAL, HELD);
+			return SENT;
+		}
 		if (line === "task list --status open")
 			return "2 open tasks\n#12 fix the export  @Bottega\n#15 write the changelog  unclaimed\n";
 		if (line.startsWith("inbox read ")) return "Showing 2 of 2 unread on app:stamp/pr-13754; 0 left.\n";
@@ -116,6 +145,7 @@ before(() => {
 after(() => setExec(null));
 beforeEach(() => {
 	inbox = ONE;
+	holding = false;
 	calls = [];
 });
 
@@ -510,6 +540,27 @@ task:#12 · 1 unread · latest @Ana 2m ago
 		assert.deepEqual(calls, [
 			{ argv: ["raft", "message", "send", "--target", "dm:@Developer"], input: "17 + 25 = 42." },
 		]);
+	});
+
+	test("a send Raft holds shows what came in meanwhile in that conversation's window, and says nothing was sent", async () => {
+		const ws = await workspace();
+		holding = true;
+		const note = await say(ws, "send dm:@stdrc 一共 9,592 个质数。");
+		assert.match(note, /Message held as draft; no target delivery occurred\./);
+		assert.match(note, /What Raft printed with it is in the dm:@stdrc window/);
+		// What it was held for, and how to send the draft or drop it, are on the screen without asking Raft again.
+		const screen = renderWorkspace(ws);
+		assert.match(screen, /@stdrc 11-30 18:03Z {2}等一下，范围改成 1 到 1000000。/);
+		assert.match(screen, /raft message send --send-draft --target "dm:@stdrc"/);
+		assert.deepEqual(
+			calls.map((call) => call.argv.slice(1).join(" ")),
+			["message send --target dm:@stdrc"],
+		);
+		// The same through `cli`, where the draft is sent or dropped.
+		assert.match(
+			await say(ws, "cli message send --target dm:@stdrc --send-draft"),
+			/^raft_cli failed: Error: Message held as draft[\s\S]*in the dm:@stdrc window/,
+		);
 	});
 
 	test("the host keeps Raft's list the same way, and keeps a refusal as one", async () => {

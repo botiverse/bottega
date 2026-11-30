@@ -5,6 +5,8 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.7 — 2026-11-30
+
 - **The raft app reads Raft's current inbox rows.** Raft now writes a wake
   in the rows `raft inbox check` prints, and puts a row's preview on a line
   of its own above its `read:` command. bottega read neither: on a Computer

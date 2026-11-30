@@ -16,6 +16,7 @@ import { transcript } from "@bottega/core/roles.ts";
 import { Workspace } from "@bottega/core/workspace.ts";
 import { bottegaStore } from "@bottega/host/store.ts";
 import { fitScreen } from "../../src/config.ts";
+import { runtimeOf, THINKING_LEVELS } from "../../src/runtime.ts";
 import { Session } from "../../src/session.ts";
 import { screenOf, snapshot, windowsOf } from "./snapshot.js";
 import { createWorkspace, DEFAULT_CONTEXT } from "./workspaces.js";
@@ -168,6 +169,12 @@ export class Agent {
 		if (patch.provider) config.provider = patch.provider;
 		if ("model" in patch) config.model = patch.model || null;
 		if ("instructions" in patch) config.instructions = patch.instructions?.trim() || null;
+		if ("thinking" in patch && patch.thinking !== undefined) {
+			if (!THINKING_LEVELS.includes(patch.thinking)) {
+				return { ok: false, error: `Unknown reasoning effort: ${patch.thinking}` };
+			}
+			config.runtime = { ...runtimeOf(config), thinking: patch.thinking === "off" ? null : patch.thinking };
+		}
 		if (patch.apps) {
 			try {
 				await setApps(ws, patch.apps);

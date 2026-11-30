@@ -21,6 +21,10 @@ export function Select<V extends string | number>({
 	id,
 	placeholder,
 	className,
+	title,
+	disabled,
+	bare,
+	side = "bottom",
 }: {
 	value: V | null;
 	onChange: (value: V) => void;
@@ -28,17 +32,27 @@ export function Select<V extends string | number>({
 	id?: string;
 	placeholder?: string;
 	className?: string;
+	title?: string;
+	disabled?: boolean;
+	bare?: boolean;
+	side?: "top" | "bottom";
 }) {
+	const triggerClass = bare ? className : `control select-trigger${className ? ` ${className}` : ""}`;
 	return (
-		<Base.Root<V> items={items} value={value} onValueChange={(next) => next != null && onChange(next as V)}>
-			<Base.Trigger id={id} className={`control select-trigger${className ? ` ${className}` : ""}`}>
+		<Base.Root<V>
+			items={items}
+			value={value}
+			disabled={disabled}
+			onValueChange={(next) => next != null && onChange(next as V)}
+		>
+			<Base.Trigger id={id} title={title} className={triggerClass}>
 				<Base.Value placeholder={placeholder} />
-				<Base.Icon className="select-icon">
+				<Base.Icon className={bare ? undefined : "select-icon"}>
 					<Chevron />
 				</Base.Icon>
 			</Base.Trigger>
 			<Base.Portal>
-				<Base.Positioner className="popup-positioner" sideOffset={4} alignItemWithTrigger={false}>
+				<Base.Positioner className="popup-positioner" side={side} sideOffset={4} alignItemWithTrigger={false}>
 					<Base.Popup className="popup">
 						<Base.List className="popup-list">
 							{items.map((item) => (

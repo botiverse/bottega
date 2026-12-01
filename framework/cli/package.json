@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/cli",
-	"version": "0.3.10",
+	"version": "0.3.11",
 	"private": true,
 	"description": "A library: a program on this machine as an app, from a declaration",
 	"license": "Apache-2.0",

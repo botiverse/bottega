@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/core",
-	"version": "0.3.10",
+	"version": "0.3.11",
 	"private": true,
 	"description": "The agent's world: windows, apps, the screen they are rendered into, and the two halves of a step around it",
 	"keywords": [

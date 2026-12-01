@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/app-problem",
-	"version": "0.3.10",
+	"version": "0.3.11",
 	"private": true,
 	"description": "The problem app: the problem statement on screen, and `solved` as the one way to end a run",
 	"license": "Apache-2.0",

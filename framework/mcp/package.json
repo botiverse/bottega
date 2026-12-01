@@ -1,6 +1,6 @@
 {
 	"name": "@bottega/mcp",
-	"version": "0.3.10",
+	"version": "0.3.11",
 	"private": true,
 	"description": "A library: an MCP server as an app, its tools as verbs and its resources as windows",
 	"license": "Apache-2.0",

@@ -134,9 +134,31 @@ describe("a window collapses instead of starving", () => {
 		}
 		ws.allocateBudgets();
 		const screen = renderWorkspace(ws);
-		const marker = screen.split("\n").find((line) => line.includes("line(s) above"));
-		assert.ok(marker, "the journal was not cut short at all");
-		assert.match(marker, /`resize w\d+` to see all of it/);
+		const head = screen.split("\n").find((line) => line.includes("earlier, s1.0"));
+		assert.ok(head, "the journal was cut short and did not say what is above its page");
+		assert.match(head, /`journal_find`, `journal_expand` reach them/);
+	});
+
+	test("the journal grows at its end between pages, so what it showed before is still its prefix", async () => {
+		const { ws } = await base({ apps: ["journal", "terminal"] });
+		const journal = windowOf(ws, "journal");
+		const line = (i: number) => `s${i}.1    [agent (you)] sh(command=make test) → exit 0, 12 line(s)`;
+		for (let i = 1; i <= 300; i += 1) push(journal, line(i));
+		ws.data.viewport.budget = 4000;
+		const block = () =>
+			renderWorkspace(ws)
+				.split("\n")
+				.filter((row) => row.startsWith("s"));
+		const before = block();
+		let turns = 0;
+		for (let i = 301; i <= 340; i += 1) {
+			const prev = block();
+			push(journal, line(i));
+			const now = block();
+			if (now[0] !== prev[0]) turns += 1;
+		}
+		assert.ok(before.length > 0);
+		assert.ok(turns <= 2, `the page turned ${turns} times in 40 entries: it slides`);
 	});
 
 	test("the window you just asked for is never the one that stands down", async () => {

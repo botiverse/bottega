@@ -5,6 +5,15 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **A step whose answer the output limit cut no longer leaves every later
+  request one token to answer in.** The answer that stood carried what all of
+  the step's requests cost, and pi-ai reads the last answer's usage as the
+  size of the prompt when it fits the output limit to the window. Two
+  requests of half a million tokens read as more than a 1M window, so every
+  request after was let write one token, and the session ended as cut at the
+  output limit. The answer now keeps its own usage; the run's bill still
+  counts every request.
+
 ## 0.3.9 — 2026-11-30
 
 - **A send Raft holds shows why.** When a message comes in after the

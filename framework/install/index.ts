@@ -44,6 +44,7 @@ import {
 import { fetchSource, type Origin, parseSource, staging } from "./source.ts";
 
 export {
+	checkManifest,
 	InstallError,
 	KIND_LABEL,
 	type Kind,
@@ -153,33 +154,40 @@ function isAppDef(value: unknown): value is AppDef {
 	);
 }
 
+/** The app a CLI or MCP manifest is: the manifest itself, with no package around it, as bottega ships them. */
+export function manifestApp(manifest: Manifest): AppDef {
+	const kind = kindOf(manifest);
+	if (kind === "module") throw new InstallError(`${manifest.name}: a module app is loaded from its package`);
+	const def = (
+		kind === "cli"
+			? cliApp({ ...(manifest as CliSpec), standard: false })
+			: mcpApp({ ...(manifest as McpSpec), standard: false })
+	) as AppDef;
+	return { ...def, label: def.label ?? manifest.label, about: def.about ?? manifest.about, installable: true };
+}
+
 /**
  * The app a package directory holds. A CLI or MCP manifest is
  * the app; a module is imported, and must be the app its manifest names.
  */
 export async function loadPackage(dir: string, manifest: Manifest = readManifest(dir)): Promise<AppDef> {
-	const kind = kindOf(manifest);
-	let def: AppDef;
-	if (kind === "cli") def = cliApp({ ...(manifest as CliSpec), standard: false }) as AppDef;
-	else if (kind === "mcp") def = mcpApp({ ...(manifest as McpSpec), standard: false }) as AppDef;
-	else {
-		hostContract();
-		const main = join(dir, (manifest as ModuleSpec).module.main);
-		if (!existsSync(main))
-			throw new InstallError(
-				`${manifest.name}: ${MANIFEST} names ${(manifest as ModuleSpec).module.main}, which is not in the package`,
-			);
-		const loaded = (await import(pathToFileURL(main).href)) as { default?: unknown };
-		if (!isAppDef(loaded.default))
-			throw new InstallError(
-				`${manifest.name}: the default export of ${(manifest as ModuleSpec).module.main} is not an app (see AppDef in @bottega/core/app.ts)`,
-			);
-		if (loaded.default.name !== manifest.name)
-			throw new InstallError(
-				`${manifest.name}: the module calls itself '${loaded.default.name}'; ${MANIFEST} and the code must agree`,
-			);
-		def = loaded.default;
-	}
+	if (kindOf(manifest) !== "module") return manifestApp(manifest);
+	hostContract();
+	const main = join(dir, (manifest as ModuleSpec).module.main);
+	if (!existsSync(main))
+		throw new InstallError(
+			`${manifest.name}: ${MANIFEST} names ${(manifest as ModuleSpec).module.main}, which is not in the package`,
+		);
+	const loaded = (await import(pathToFileURL(main).href)) as { default?: unknown };
+	if (!isAppDef(loaded.default))
+		throw new InstallError(
+			`${manifest.name}: the default export of ${(manifest as ModuleSpec).module.main} is not an app (see AppDef in @bottega/core/app.ts)`,
+		);
+	if (loaded.default.name !== manifest.name)
+		throw new InstallError(
+			`${manifest.name}: the module calls itself '${loaded.default.name}'; ${MANIFEST} and the code must agree`,
+		);
+	const def = loaded.default;
 	return { ...def, label: def.label ?? manifest.label, about: def.about ?? manifest.about, installable: true };
 }
 

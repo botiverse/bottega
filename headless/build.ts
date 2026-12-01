@@ -7,8 +7,8 @@
  *   registry;
  * - what the sources import from npm stays an import, and must be one of this
  *   package's dependencies, or the build fails;
- * - `apps/`, the app manifests bottega ships, which the standard set finds
- *   beside the bundle instead of in the source tree;
+ * - `bottega.cjs`, the command line again as one CommonJS file with npm's
+ *   packages in it, for a host that carries bottega in its own executable;
  * - `index.d.ts`, compiled from `src/index.ts` alone: it must name nothing
  *   but Node's types, or the build fails.
  *
@@ -18,17 +18,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import {
-	chmodSync,
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +28,7 @@ const here = import.meta.dirname;
 const root = join(here, "..");
 const dist = join(here, "dist");
 const manifest = JSON.parse(readFileSync(join(here, "package.json"), "utf8")) as {
+	version: string;
 	dependencies: Record<string, string>;
 };
 
@@ -56,13 +47,6 @@ const sources: Plugin = {
 					.join("/"),
 			);
 			return { external: true };
-		});
-		// In the source tree the manifests are the standard set's siblings; in the package, they are beside the bundle.
-		on.onLoad({ filter: /[\\/]apps[\\/]standard[\\/]index\.ts$/ }, ({ path }) => {
-			const source = readFileSync(path, "utf8");
-			const sibling = 'new URL("../", import.meta.url)';
-			if (!source.includes(sibling)) throw new Error(`${path} no longer finds the shipped manifests as ${sibling}`);
-			return { contents: source.replace(sibling, 'new URL("./apps/", import.meta.url)'), loader: "ts" };
 		});
 	},
 };
@@ -86,11 +70,27 @@ chmodSync(join(dist, "cli.js"), 0o755);
 const undeclared = [...imported].filter((name) => !(name in manifest.dependencies));
 if (undeclared.length > 0) throw new Error(`imported but not a dependency: ${undeclared.join(", ")}`);
 
-for (const name of readdirSync(join(root, "apps")).sort()) {
-	const app = join(root, "apps", name, "agent-app.json");
-	if (!existsSync(app)) continue;
-	mkdirSync(join(dist, "apps", name), { recursive: true });
-	copyFileSync(app, join(dist, "apps", name, "agent-app.json"));
+// The command line again, alone: one CommonJS file with everything in it, npm's packages too, for a
+// host that carries bottega inside a single executable and runs it with its own Node. It runs
+// from anywhere; checked here from an empty directory.
+const single = join(dist, "bottega.cjs");
+await build({
+	entryPoints: [join(root, "bottega/src/cli.ts")],
+	outfile: single,
+	bundle: true,
+	format: "cjs",
+	platform: "node",
+	target: "node24",
+	logLevel: "warning",
+	logOverride: { "empty-import-meta": "silent" },
+});
+const away = mkdtempSync(join(tmpdir(), "bottega-single-"));
+try {
+	const said = execFileSync(process.execPath, [single, "--version"], { cwd: away, encoding: "utf8" }).trim();
+	if (said !== manifest.version)
+		throw new Error(`bottega.cjs --version said ${JSON.stringify(said)}, not ${manifest.version}`);
+} finally {
+	rmSync(away, { recursive: true, force: true });
 }
 
 // tsc writes a declaration for every file `src/index.ts` reaches; only its own is kept.

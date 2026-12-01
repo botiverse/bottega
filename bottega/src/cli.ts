@@ -59,7 +59,6 @@ import { bottegaVersion, serve } from "./serve.ts";
 import { readSettings } from "./settings.ts";
 import { renderTraceHtml } from "./trace.ts";
 
-await installApps();
 const store = bottegaStore();
 
 const ORDERS = ["stable", "spatial"] as const;
@@ -883,23 +882,27 @@ async function main(): Promise<void> {
 	await command.run(values as Values, positionals);
 }
 
-try {
-	await main();
-} catch (error) {
-	if (error instanceof UsageError) {
-		console.error(`usage: ${error.message}`);
-		process.exitCode = 2;
-	} else if (error instanceof WorkspaceError || error instanceof ModelError || error instanceof ConfigError) {
-		console.error(`error: ${error.message}`);
-		process.exitCode = 1;
-	} else {
-		console.error(`error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
-		process.exitCode = 1;
+// No await at the top of the module: a host that carries bottega in one CommonJS file (bottega.cjs) cannot have one.
+void (async () => {
+	try {
+		await installApps();
+		await main();
+	} catch (error) {
+		if (error instanceof UsageError) {
+			console.error(`usage: ${error.message}`);
+			process.exitCode = 2;
+		} else if (error instanceof WorkspaceError || error instanceof ModelError || error instanceof ConfigError) {
+			console.error(`error: ${error.message}`);
+			process.exitCode = 1;
+		} else {
+			console.error(`error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+			process.exitCode = 1;
+		}
+	} finally {
+		// The command is over when it returns, not when the last child lets go of a
+		// pipe: a process the agent left running — a VM, a server — inherits stdout
+		// and holds the event loop open until the bench's timeout kills the run
+		// (2026-09-19, install-windows-3.11: done at minute 23, killed at 60).
+		process.stdout.write("", () => process.exit(process.exitCode ?? 0));
 	}
-} finally {
-	// The command is over when it returns, not when the last child lets go of a
-	// pipe: a process the agent left running — a VM, a server — inherits stdout
-	// and holds the event loop open until the bench's timeout kills the run
-	// (2026-09-19, install-windows-3.11: done at minute 23, killed at 60).
-	process.stdout.write("", () => process.exit(process.exitCode ?? 0));
-}
+})();

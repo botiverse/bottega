@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, type Readable, type Writable } from "node:stream";
@@ -60,30 +60,38 @@ function host(input: Writable, output: Readable) {
 	return { lines, until, call };
 }
 
-describe("the command line", () => {
-	test("says the package's version", () => {
-		const run = spawnSync(process.execPath, [cli, "--version"], { encoding: "utf8" });
-		assert.equal(run.stdout.trim(), version);
-	});
+// The single file, alone in a directory: what a host that carries bottega in its own executable runs.
+const alone = join(scratch("bottega-single-"), "bottega.cjs");
+copyFileSync(join(here, "dist/bottega.cjs"), alone);
 
-	test("serves a session: open with a shipped manifest's app, a turn, dispose", async () => {
-		const child = spawn(process.execPath, [cli, "serve"], { stdio: ["pipe", "pipe", "inherit"] });
-		const at = host(child.stdin, child.stdout);
-		assert.equal((await at.until((line) => line.type === "ready")).version, version);
-		const opened = await at.call("open", {
-			cwd: scratch("bottega-project-"),
-			provider: "faux",
-			model: "faux",
-			apps: ["chat", "github"],
+for (const [what, entry] of [
+	["the command line", cli],
+	["the command line in one file, alone", alone],
+] as const)
+	describe(what, () => {
+		test("says the package's version", () => {
+			const run = spawnSync(process.execPath, [entry, "--version"], { encoding: "utf8" });
+			assert.equal(run.stdout.trim(), version);
 		});
-		assert.deepEqual((opened.result as Line | undefined)?.apps, ["chat", "github"], JSON.stringify(opened.error));
-		await at.call("prompt", { text: "hello" });
-		assert.equal((await at.until((line) => line.type === "turn_ended")).outcome, "completed");
-		assert.deepEqual((await at.call("dispose")).result, {});
-		const code = await new Promise((resolve) => child.on("exit", resolve));
-		assert.equal(code, 0);
+
+		test("serves a session: open with a shipped manifest's app, a turn, dispose", async () => {
+			const child = spawn(process.execPath, [entry, "serve"], { stdio: ["pipe", "pipe", "inherit"] });
+			const at = host(child.stdin, child.stdout);
+			assert.equal((await at.until((line) => line.type === "ready")).version, version);
+			const opened = await at.call("open", {
+				cwd: scratch("bottega-project-"),
+				provider: "faux",
+				model: "faux",
+				apps: ["chat", "github"],
+			});
+			assert.deepEqual((opened.result as Line | undefined)?.apps, ["chat", "github"], JSON.stringify(opened.error));
+			await at.call("prompt", { text: "hello" });
+			assert.equal((await at.until((line) => line.type === "turn_ended")).outcome, "completed");
+			assert.deepEqual((await at.call("dispose")).result, {});
+			const code = await new Promise((resolve) => child.on("exit", resolve));
+			assert.equal(code, 0);
+		});
 	});
-});
 
 describe("the module", () => {
 	test("names what a host needs, and serves in its own process", async () => {

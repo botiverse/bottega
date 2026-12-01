@@ -5,6 +5,14 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **bottega in one file.** The package now has `bottega.cjs`
+  (`@botiverse/bottega/bottega.cjs`): the whole command line in one
+  CommonJS file with its npm packages inside, which runs from any
+  directory. A host that carries bottega in its own executable, such as a
+  single-file Raft Computer, runs it with its own Node, so bottega needs no
+  separate install there. The app manifests bottega ships are now part of
+  its code, not files read from beside it.
+
 ## 0.3.9 — 2026-11-30
 
 - **A send Raft holds shows why.** When a message comes in after the

@@ -12,7 +12,9 @@ npm install -g @botiverse/bottega   # the bottega command
 npm install @botiverse/bottega      # for a program
 ```
 
-Node 24 or later.
+Node 24 or later. A host that carries bottega inside its own executable runs
+`@botiverse/bottega/bottega.cjs`, the command line in one file with its npm
+packages inside.
 
 ## A session a host drives
 

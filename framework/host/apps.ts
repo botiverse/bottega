@@ -22,11 +22,12 @@ import {
 	type AddOptions,
 	add,
 	appsDir,
+	checkManifest,
 	type Installed,
 	installed,
 	loadPackage,
 	type Manifest,
-	packagesIn,
+	manifestApp,
 	registerPackages,
 } from "@bottega/install/index.ts";
 import { authorize, type McpSpec, signOut } from "@bottega/mcp/index.ts";
@@ -37,6 +38,11 @@ function isRemote(manifest: Manifest): manifest is McpSpec & { mcp: { url: strin
 	return !Object.keys(manifest.mcp.headers ?? {}).some((name) => name.toLowerCase() === "authorization");
 }
 
+/** The manifests that ship, checked as an installed one is. */
+function shipped(): Manifest[] {
+	return SHIPPED.map((parsed) => checkManifest(parsed, "a manifest bottega ships"));
+}
+
 /**
  * Register everything: the standard set, the bundled apps, the shipped
  * manifests, then the installed packages. A package that does not load is
@@ -44,12 +50,10 @@ function isRemote(manifest: Manifest): manifest is McpSpec & { mcp: { url: strin
  */
 export async function installApps(): Promise<void> {
 	installStandardApps();
-	// The ones over a service that are code; the rest of what ships is a manifest each, under `SHIPPED`.
-	registerApps(...([slack, discord, raft, browser, problem] as AppDef[]));
-	for (const dir of [SHIPPED, appsDir()]) {
-		for (const { name, error } of await registerPackages(dir)) {
-			if (error) console.error(`skipping app ${name}: ${error}`);
-		}
+	// The ones over a service that are code; the rest of what ships is a manifest each, `SHIPPED`.
+	registerApps(...([slack, discord, raft, browser, problem] as AppDef[]), ...shipped().map(manifestApp));
+	for (const { name, error } of await registerPackages(appsDir())) {
+		if (error) console.error(`skipping app ${name}: ${error}`);
 	}
 }
 
@@ -71,7 +75,7 @@ export async function addApp(source: string, options: AddOptions = {}): Promise<
 
 /** Every manifest on this machine, a person's own before the one that ships under the same name. */
 function manifests(): Manifest[] {
-	return [...installed(), ...packagesIn(SHIPPED)].map((entry) => entry.manifest);
+	return [...installed().map((entry) => entry.manifest), ...shipped()];
 }
 
 /** The manifest a remote app runs on. */

@@ -107,9 +107,12 @@ function git(dir: string, args: string[]): void {
 
 /** The harness's own commit, so a divergence is attributable to a code change. */
 function harnessCommit(): string | null {
+	// None in a CommonJS bundle (bottega.cjs): git would answer for whatever directory the process is in.
+	const here = import.meta.dirname;
+	if (!here) return null;
 	try {
 		return execFileSync("git", ["rev-parse", "HEAD"], {
-			cwd: import.meta.dirname,
+			cwd: here,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "ignore"],
 		}).trim();

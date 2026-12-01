@@ -27,6 +27,7 @@
 			"types": "./dist/index.d.ts",
 			"default": "./dist/index.js"
 		},
+		"./bottega.cjs": "./dist/bottega.cjs",
 		"./package.json": "./package.json"
 	},
 	"bin": {

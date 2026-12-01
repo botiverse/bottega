@@ -36,7 +36,7 @@ cp -Rc "$electron" "$target" 2>/dev/null || cp -R "$electron" "$target"
 app="$target/Contents/Resources/app"
 mkdir -p "$app"
 cat > "$app/package.json" <<JSON
-{ "name": "Bottega", "version": "0.3.9", "main": "loader.js", "type": "module" }
+{ "name": "Bottega", "version": "0.3.10", "main": "loader.js", "type": "module" }
 JSON
 cat > "$app/loader.js" <<JS
 // The whole bundle. Everything else lives in the working tree, which is the

@@ -5,6 +5,8 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+## 0.3.10 — 2026-12-01
+
 - **bottega in one file.** The package now has `bottega.cjs`
   (`@botiverse/bottega/bottega.cjs`): the whole command line in one
   CommonJS file with its npm packages inside, which runs from any

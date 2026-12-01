@@ -5,6 +5,11 @@ using bottega; the commit log says why.
 
 ## Unreleased
 
+- **`bottega.cjs` goes into a Latin-1 host.** Raft's single-file Computer
+  keeps every file it carries in Latin-1 and refused 0.3.10's, because the
+  trace viewer's page script held five characters above U+00FF. The script
+  now writes them as escapes, so the page looks the same.
+
 ## 0.3.10 — 2026-12-01
 
 - **bottega in one file.** The package now has `bottega.cjs`

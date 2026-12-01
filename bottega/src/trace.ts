@@ -134,6 +134,10 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
 .legend i { font-style: normal; color: var(--accent); }
 `;
 
+// Latin-1 only, anything above it written as a \u escape the page decodes:
+// esbuild cannot escape a raw template, and a host that runs bottega.cjs
+// from a Latin-1 source (Raft's single-file Computer) refuses the file
+// over one character above U+00FF.
 const SCRIPT = String.raw`
 const APP_COLOR = {
   chat: "#6ea8ff", files: "#7ee0a8", editor: "#ffb454", terminal: "#74d8e6",
@@ -254,7 +258,7 @@ function renderCaption(frame) {
   if (frame.text && frame.text.trim()) bits.push('<p class="say">' + esc(frame.text.trim()) + '</p>');
   if (frame.actions && frame.actions.length) {
     bits.push('<ul>' + frame.actions.map(a =>
-      '<li><b>' + esc(a.name) + '</b> ' + esc(compact(a.arguments)) + '<br><span>→ ' + esc(a.note) + '</span></li>'
+      '<li><b>' + esc(a.name) + '</b> ' + esc(compact(a.arguments)) + '<br><span>\u2192 ' + esc(a.note) + '</span></li>'
     ).join("") + '</ul>');
   } else {
     bits.push('<ul><li><span>(final state)</span></li></ul>');
@@ -264,7 +268,7 @@ function renderCaption(frame) {
 
 function compact(args) {
   const s = JSON.stringify(args || {});
-  return s.length > 220 ? s.slice(0, 219) + "…" : s;
+  return s.length > 220 ? s.slice(0, 219) + "\u2026" : s;
 }
 function esc(s) {
   return String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
@@ -289,10 +293,10 @@ function buildTokenTimeline() {
   });
 }
 
-function stop() { if (timer) { clearInterval(timer); timer = null; playBtn.textContent = "▶ play"; } }
+function stop() { if (timer) { clearInterval(timer); timer = null; playBtn.textContent = "\u25b6 play"; } }
 function play() {
   if (timer) return stop();
-  playBtn.textContent = "❚❚ pause";
+  playBtn.textContent = "\u275a\u275a pause";
   timer = setInterval(() => { if (index >= FRAMES.length - 1) return stop(); draw(index + 1); }, 1700);
 }
 

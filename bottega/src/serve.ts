@@ -456,11 +456,7 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 	let hosted: Hosted | undefined;
 	let disposed = false;
 
-	const opened = (ws: Workspace, fields: Json): Json => {
-		// How long a turn runs is the host's to bound, as how often the world wakes it is: none unless it says.
-		// Raft's built-in pi has no step cap either; a turn repeating one call with one result still stops.
-		const maxSteps = fields.maxSteps === undefined ? Number.POSITIVE_INFINITY : Number(fields.maxSteps);
-		if (!(maxSteps > 0)) throw new Refusal("invalid_request", "maxSteps is a number of steps");
+	const opened = (ws: Workspace, maxSteps: number): Json => {
 		hosted = new Hosted(ws, maxSteps, send);
 		const config = ws.data.config;
 		return {
@@ -493,11 +489,13 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 	const handle = async (fields: Json): Promise<Json> => {
 		switch (fields.method) {
 			case "open":
+			case "resume": {
 				if (hosted) throw new Refusal("already_open", "this process already has its session");
-				return opened(await make(fields), fields);
-			case "resume":
-				if (hosted) throw new Refusal("already_open", "this process already has its session");
-				return opened(take(fields), fields);
+				// The host sets the cap; validate it before creating a workspace or saving changes on resume.
+				const maxSteps = fields.maxSteps === undefined ? Number.POSITIVE_INFINITY : Number(fields.maxSteps);
+				if (!(maxSteps > 0)) throw new Refusal("invalid_request", "maxSteps is a number of steps");
+				return opened(fields.method === "open" ? await make(fields) : take(fields), maxSteps);
+			}
 			case "prompt":
 				return given(fields, false);
 			case "steer":

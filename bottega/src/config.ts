@@ -86,7 +86,7 @@ function pickTarget(
 /** Merge a choice, the settings and the front end's own defaults into one config. */
 export function newWorkspaceConfig(choice: WorkspaceChoice, settings: Settings, own: OwnDefaults): WorkspaceConfig {
 	const { provider, model } = pickTarget(choice, settings.defaults, own.suggest);
-	const thinking = choice.thinking ?? own.thinking;
+	const thinking = choice.thinking ?? settings.defaults.thinking ?? own.thinking;
 	// The choice beats the bench's `BOTTEGA_APPS`, which beats what the settings
 	// say, which beats the whole standard set.
 	const named = process.env.BOTTEGA_APPS?.split(",")

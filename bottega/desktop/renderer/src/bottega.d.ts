@@ -51,6 +51,8 @@ interface BottegaWindow {
 
 /* -- the whole state, as `snapshot()` plus `Agent.state()` send it ----------- */
 
+type BottegaThinking = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 interface BottegaSession {
 	id: string;
 	provider: string;
@@ -59,8 +61,8 @@ interface BottegaSession {
 	step: number;
 	apps: string[];
 	instructions: string;
+	thinking: BottegaThinking;
 }
-
 interface BottegaScreen {
 	budget: number;
 	used: number;
@@ -168,10 +170,13 @@ interface BottegaCatalog {
 	wants: { id: string; name: string }[];
 	suggested: { provider: string; model: string | null } | null;
 	/** The rest of what a new chat starts with, from the settings. */
-	defaults: { apps: string[] };
+	defaults: { apps: string[]; thinking: BottegaThinking };
+	/** Reasoning effort levels, from off to maximum. */
+	thinkingLevels: BottegaThinking[];
 	/** Every app this build knows, as a chat can be offered them. */
 	apps: BottegaAppChoice[];
 }
+
 interface BottegaAppChoice {
 	id: string;
 	/** The app's name for a person: `Editor`, `Slack`. */
@@ -280,11 +285,11 @@ type BottegaSettingValues = Record<string, string | number | boolean | null>;
 type BottegaAppSettingsResult = { ok: true; apps: BottegaAppSettings[] } | { ok: false; error: string };
 
 /* -- what the page can ask for ----------------------------------------------- */
-
 /** What a chat is talking to, and how much screen it gets. */
 interface BottegaConfigPatch {
 	provider?: string;
 	model?: string;
+	thinking?: BottegaThinking;
 	apps?: string[];
 	instructions?: string;
 }
@@ -292,15 +297,16 @@ interface BottegaConfigPatch {
 interface BottegaDefaultsPatch {
 	provider?: string;
 	model?: string;
+	thinking?: BottegaThinking;
 	apps?: string[];
 }
+
 interface BottegaOpenRequest {
 	workdir: string;
 	/** Absent: start a new chat in `workdir`. */
 	session?: string;
 	choice?: BottegaConfigPatch;
 }
-
 /** The bridge `preload.cjs` exposes. Every method is a round trip to the main process. */
 interface BottegaBridge {
 	/** The whole visible state of the chat being looked at, whenever it changes. */

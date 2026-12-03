@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { after, describe, test } from "node:test";
 import { raft } from "@bottega/app-raft/index.ts";
 import { installStandardApps } from "@bottega/apps/index.ts";
@@ -146,6 +146,21 @@ describe("a session a host drives", () => {
 
 		assert.deepEqual((await host.call("dispose")).result, {});
 		await host.done;
+	});
+
+	test("non-object requests are dropped and the host can still send a command", async () => {
+		const input = Readable.from(['null\n[]\n17\n{"method":"dispose","id":"done"}\n']);
+		const output = new PassThrough();
+		const lines: Line[] = [];
+		output.on("data", (line: Buffer) => lines.push(JSON.parse(line.toString()) as Line));
+
+		await serve(input, output);
+
+		assert.deepEqual(
+			lines.map(({ type }) => type),
+			["ready", "error", "error", "error", "response"],
+		);
+		assert.deepEqual(lines.at(-1), { type: "response", id: "done", result: {} });
 	});
 
 	test("a session taken up again with an event no step saw starts no turn of its own: the host's input is taken", async () => {

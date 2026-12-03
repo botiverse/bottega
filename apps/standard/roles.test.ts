@@ -6,7 +6,7 @@ import { toolsFor } from "@bottega/core/actions.ts";
 import { systemPrompt } from "@bottega/core/prompt.ts";
 import { renderWindow } from "@bottega/core/render.ts";
 import { isSpeaking, personSays, transcript } from "@bottega/core/roles.ts";
-import { fixture } from "./testing.ts";
+import { act, fixture } from "./testing.ts";
 
 const workspace = async (apps: string[]) => (await fixture({ apps })).ws;
 
@@ -122,4 +122,55 @@ describe("a picture on the screen", () => {
 		);
 		assert.match(shown.sent, /shown to you as a picture/);
 	});
+});
+
+test("the default snapshot sends the open picture without keeping it in history", async () => {
+	const { writeFileSync } = await import("node:fs");
+	const { join } = await import("node:path");
+	const { beginStep } = await import("@bottega/core/step.ts");
+	const { ws, workdir } = await fixture({ apps: ["files", "editor", "terminal"] });
+	const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+	writeFileSync(join(workdir, "figure.png"), Buffer.from(data, "base64"));
+
+	const pictures = (shown: ReturnType<typeof beginStep>) =>
+		shown.messages.flatMap((message) =>
+			message.role === "user" && Array.isArray(message.content)
+				? message.content.filter((block) => block.type === "image")
+				: [],
+		);
+	const picture = { type: "image", mimeType: "image/png", data };
+
+	const first = beginStep(ws);
+	assert.equal(first.painted, true);
+	assert.equal(typeof first.messages.at(-1)?.content, "string");
+	assert.ok(first.record);
+	ws.data.record = first.record;
+	ws.data.step = first.step;
+
+	assert.match(await act(ws, "read", { path: "figure.png" }), /an image/);
+	const change = beginStep(ws);
+	assert.equal(change.painted, false);
+	assert.match(change.sent, /shown to you as a picture/);
+	assert.deepEqual(pictures(change), [picture]);
+	assert.ok(change.record);
+	assert.ok(change.record.entries.every((entry) => typeof entry.message.content === "string"));
+	ws.data.record = change.record;
+	ws.data.step = change.step;
+
+	const stillOpen = beginStep(ws);
+	assert.equal(stillOpen.painted, false);
+	assert.deepEqual(pictures(stillOpen), [picture]);
+	assert.ok(stillOpen.record);
+	ws.data.record = stillOpen.record;
+	ws.data.step = stillOpen.step;
+
+	await act(ws, "close", { target: "figure.png" });
+	const closed = beginStep(ws);
+	assert.deepEqual(pictures(closed), []);
+
+	await act(ws, "read", { path: "figure.png" });
+	delete ws.data.record;
+	const repaint = beginStep(ws);
+	assert.equal(repaint.painted, true);
+	assert.deepEqual(pictures(repaint), [picture]);
 });

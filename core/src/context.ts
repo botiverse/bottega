@@ -159,6 +159,10 @@ function blocksOf(message: Message): Block[] {
 	return [...(message.content as Block[])];
 }
 
+function pictureBlocks(ws: Workspace): ImageBlock[] {
+	return imagesOf(ws).map(({ data, mimeType }) => ({ type: "image", data, mimeType }));
+}
+
 // -- fresh --------------------------------------------------------------------
 
 /**
@@ -189,7 +193,7 @@ export const fresh: ContextStrategy = {
 		const cut = splitForCache(prompt, placed.marks);
 		// Pictures ride after the text, so the cache breakpoints inside the screen
 		// stand where they would without them; the caption is in the screen already.
-		const images = imagesOf(ws).map((image): Block => ({ type: "image", data: image.data, mimeType: image.mimeType }));
+		const images = pictureBlocks(ws);
 		const blocks: Block[] = cut.length > 1 ? [...cut] : [{ type: "text", text: prompt }];
 		return {
 			messages: [user(images.length ? [...blocks, ...images] : cut.length > 1 ? cut : prompt)],
@@ -590,8 +594,16 @@ export const snapshot: ContextStrategy = {
 			if (before?.sent[at] !== id) break;
 			reused += weight.get(id) ?? 0;
 		}
+		const messages = joined([...(plan.cut ? [user(DROPPED)] : []), ...kept.map((entry) => entry.message), sent]);
+		const pictures = pictureBlocks(ws);
+		const latest = messages.at(-1);
+		// Pictures describe the screen now. Keep them off the record so closing a window
+		// also stops sending its pixels, and a still-open image is not held once per step.
+		if (pictures.length && latest?.role === "user") {
+			messages[messages.length - 1] = { ...latest, content: [...blocksOf(latest), ...pictures] };
+		}
 		return {
-			messages: joined([...(plan.cut ? [user(DROPPED)] : []), ...kept.map((entry) => entry.message), sent]),
+			messages,
 			sent: text,
 			total: order.reduce((sum, id) => sum + (weight.get(id) ?? 0), 0),
 			reused,

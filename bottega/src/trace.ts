@@ -308,8 +308,10 @@ document.getElementById("next").onclick = () => { stop(); draw(index + 1); };
 document.getElementById("first").onclick = () => { stop(); draw(0); };
 document.getElementById("last").onclick = () => { stop(); draw(FRAMES.length - 1); };
 addEventListener("keydown", e => {
-  if (e.key === "ArrowLeft") { stop(); draw(index - 1); }
-  else if (e.key === "ArrowRight") { stop(); draw(index + 1); }
+  // Let focused transport controls handle their native keyboard actions.
+  if (e.target !== document.body) return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); stop(); draw(index - 1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stop(); draw(index + 1); }
   else if (e.key === " ") { e.preventDefault(); play(); }
 });
 addEventListener("resize", () => draw(index));
@@ -342,13 +344,13 @@ export function renderTraceHtml(meta: TraceMeta, frames: Frame[]): string {
 </div>
 
 <div id="transport">
-  <button id="first">⏮</button>
-  <button id="prev">◀</button>
+  <button id="first" aria-label="First step">⏮</button>
+  <button id="prev" aria-label="Previous step">◀</button>
   <button id="play">▶ play</button>
-  <button id="next">▶</button>
-  <button id="last">⏭</button>
+  <button id="next" aria-label="Next step">▶</button>
+  <button id="last" aria-label="Last step">⏭</button>
   <span id="pos"></span>
-  <input id="slider" type="range" min="0" value="0" step="1">
+  <input id="slider" aria-label="Trace step" type="range" min="0" value="0" step="1">
 </div>
 
 <div id="tokens"></div>

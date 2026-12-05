@@ -55,15 +55,45 @@ describe("the conversation store", () => {
 		assert.equal(existsSync(logOf(ws)), false, "`bottega list` opens every session in a project to read one line");
 	});
 
-	test("a torn last line loses itself and nothing else", async () => {
-		const { ws } = await fixture({ apps: APPS });
+	test("a torn last line loses itself and nothing else after reopening", async () => {
+		const { ws, workdir } = await fixture({ apps: APPS });
 		personSays(ws, "survives", 1);
+		ws.save();
 		// A process killed mid-append. The bytes before it are still a record.
-		writeFileSync(logOf(ws), `${readFileSync(logOf(ws), "utf8")}{"id":"m2","who":"ag`);
+		const torn = `${readFileSync(logOf(ws), "utf8")}{"id":"m2","who":"ag`;
+		writeFileSync(logOf(ws), torn);
+		const again = Workspace.open(ws.store, ws.name, workdir);
 		assert.deepEqual(
-			conversation(ws).map((turn) => turn.text),
+			conversation(again).map((turn) => turn.text),
 			["survives"],
 		);
+		personSays(again, "asks after reopening", 2);
+		append(again, "agent", "answers after reopening", 2);
+		assert.deepEqual(
+			conversation(again).map(({ id, text }) => [id, text]),
+			[
+				["m1", "survives"],
+				["m2", "asks after reopening"],
+				["m3", "answers after reopening"],
+			],
+		);
+		assert.ok(readFileSync(logOf(ws), "utf8").startsWith(`${torn}\n`));
+	});
+
+	test("an intact turn with no final newline is still kept", async () => {
+		const { ws } = await fixture({ apps: APPS });
+		personSays(ws, "complete", 1);
+		const complete = readFileSync(logOf(ws), "utf8").trimEnd();
+		writeFileSync(logOf(ws), complete);
+		append(ws, "agent", "next", 2);
+		assert.deepEqual(
+			conversation(ws).map(({ id, text }) => [id, text]),
+			[
+				["m1", "complete"],
+				["m2", "next"],
+			],
+		);
+		assert.ok(readFileSync(logOf(ws), "utf8").startsWith(`${complete}\n`));
 	});
 
 	test("the window is a rendering of the log, not the place it is kept", async () => {

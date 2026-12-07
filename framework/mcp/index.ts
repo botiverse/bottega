@@ -207,8 +207,7 @@ function isRemote(server: McpSpec["mcp"]): server is { url: string; headers?: Re
 	return "url" in server;
 }
 
-/** The transport a spec names, with the store's tokens behind a remote one. */
-/** A remote server's headers from the person's settings; one whose setting is absent is left out, not sent half-filled. */
+/** Expand `{slot}` templates for headers or stdio env; any entry naming an absent setting is omitted (spec §6.2). */
 export function headersOf(
 	templates: Record<string, string> = {},
 	config: Record<string, unknown>,
@@ -216,7 +215,7 @@ export function headersOf(
 	const headers: Record<string, string> = {};
 	for (const [name, template] of Object.entries(templates)) {
 		const slots = [...template.matchAll(SLOT)].map((match) => match[1] as string);
-		if (slots.some((slot) => config[slot] === undefined || config[slot] === "")) continue;
+		if (slots.some((slot) => config[slot] === undefined || config[slot] === null || config[slot] === "")) continue;
 		headers[name] = template.replace(SLOT, (_, slot: string) => String(config[slot]));
 	}
 	return headers;
@@ -244,7 +243,8 @@ function transportFor(
 	}
 	const env: Record<string, string> = {};
 	for (const [name, value] of Object.entries(childEnv())) if (value !== undefined) env[name] = value;
-	for (const [name, value] of Object.entries(spec.mcp.env ?? {})) env[name] = fill(value, config);
+	for (const name of Object.keys(spec.mcp.env ?? {})) delete env[name];
+	Object.assign(env, headersOf(spec.mcp.env, config));
 	return new StdioClientTransport({
 		command: spec.mcp.command,
 		args: spec.mcp.args ?? [],

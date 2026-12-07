@@ -341,13 +341,91 @@ describe("a remote server from before streamable HTTP", () => {
 
 describe("a remote server that takes a key", () => {
 	test("is sent the person's settings as headers, and one with no setting behind it is not sent", () => {
-		const templates = { Authorization: "Bearer {token}", "X-Workspace": "{workspace}" };
+		const templates = {
+			Authorization: "Bearer {token}",
+			"X-Workspace": "{workspace}",
+			"X-Spaced": "hello  {note}",
+		};
 		assert.deepEqual(headersOf(templates, { token: "k-123" }), { Authorization: "Bearer k-123" });
+		assert.deepEqual(headersOf(templates, { token: "k-123", workspace: null, note: "two  spaces" }), {
+			Authorization: "Bearer k-123",
+			"X-Spaced": "hello  two  spaces",
+		});
 		assert.deepEqual(headersOf(templates, { token: "k-123", workspace: "acme" }), {
 			Authorization: "Bearer k-123",
 			"X-Workspace": "acme",
 		});
 		assert.deepEqual(headersOf(undefined, { token: "k-123" }), {});
+		assert.deepEqual(headersOf({ Value: "{value}" }, { value: "" }), {});
+	});
+
+	test("stdio mcp.env omits variables whose config setting is absent per spec §6.2", async () => {
+		registerApps(
+			mcpApp({
+				name: "env-omitted",
+				summary: "stdio server with optional env template",
+				mcp: { command: "node", args: [SERVER], env: { PREFIX: "alt {prefix}" } },
+				config: Type.Object({
+					prefix: Type.Optional(Type.String({ title: "Prefix", description: "Optional prefix." })),
+				}),
+			}),
+		);
+		try {
+			const ws = await workspace("env-omitted");
+			assert.match(await say(ws, "env-omitted", "get_count"), /^get_count: 1 line\(s\)/);
+		} finally {
+			await disconnect("env-omitted");
+		}
+	});
+
+	test("stdio mcp.env omits a template key inherited from the parent environment", async () => {
+		const inherited = process.env.PREFIX;
+		process.env.PREFIX = "inherited";
+		registerApps(
+			mcpApp({
+				name: "env-inherited",
+				summary: "stdio server with an inherited optional env template",
+				mcp: { command: "node", args: [SERVER], env: { PREFIX: "alt {prefix}" } },
+				config: Type.Object({
+					prefix: Type.Optional(Type.String({ title: "Prefix", description: "Optional prefix." })),
+				}),
+			}),
+		);
+		try {
+			const ws = await workspace("env-inherited");
+			assert.match(await say(ws, "env-inherited", "get_count"), /^get_count: 1 line\(s\)/);
+		} finally {
+			if (inherited === undefined) delete process.env.PREFIX;
+			else process.env.PREFIX = inherited;
+			await disconnect("env-inherited");
+		}
+	});
+
+	test("stdio mcp.env expands a defined setting over an inherited variable", async () => {
+		const inherited = process.env.PREFIX;
+		const configured = process.env.BOTTEGA_ENV_DEFINED_PREFIX;
+		process.env.PREFIX = "inherited";
+		process.env.BOTTEGA_ENV_DEFINED_PREFIX = "configured-";
+		registerApps(
+			mcpApp({
+				name: "env-defined",
+				summary: "stdio server with a configured env template",
+				mcp: { command: "node", args: [SERVER], env: { PREFIX: "{prefix}" } },
+				config: Type.Object({
+					prefix: Type.String({ title: "Prefix", description: "Required prefix." }),
+				}),
+			}),
+		);
+		try {
+			const ws = await workspace("env-defined");
+			assert.match(await say(ws, "env-defined", "get_count"), /^configured-get_count: 1 line\(s\)/);
+		} finally {
+			if (inherited === undefined) delete process.env.PREFIX;
+			else process.env.PREFIX = inherited;
+			if (configured === undefined) delete process.env.BOTTEGA_ENV_DEFINED_PREFIX;
+			else process.env.BOTTEGA_ENV_DEFINED_PREFIX = configured;
+			await disconnect("env-defined");
+		}
 	});
 
 	test("the key is on the wire, and a refusal is the key's to answer for — no consent page opens", async () => {

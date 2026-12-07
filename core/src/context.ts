@@ -322,6 +322,8 @@ export function shownBlocks(ws: Workspace): Map<string, string[]> {
 	return new Map(composited(ws).map((win) => [win.id, renderWindow(ws, win).map(lineKey)]));
 }
 
+const DIFF_BLOCK_MAX_CELLS = 2_000_000;
+
 /**
  * A window's block against the one last shown (`before`, by line key): the
  * title bar, then its lines, each run of two or more that were shown before,
@@ -334,26 +336,70 @@ export function diffBlock(before: string[], after: string[]): string[] {
 	const n = old.length;
 	const m = keys.length;
 	if (!n || !m) return after;
-	// Longest common subsequence of lines, filled from the end.
-	const width = m + 1;
-	const table = new Uint16Array((n + 1) * width);
-	for (let i = n - 1; i >= 0; i -= 1) {
-		for (let j = m - 1; j >= 0; j -= 1) {
-			table[i * width + j] =
-				old[i] === keys[j]
-					? (table[(i + 1) * width + j + 1] ?? 0) + 1
-					: Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+
+	let prefix = 0;
+	while (prefix < n && prefix < m && old[prefix] === keys[prefix]) prefix += 1;
+	const oldCounts = new Map<string, number>();
+	const newCounts = new Map<string, number>();
+	for (const key of old) oldCounts.set(key, (oldCounts.get(key) ?? 0) + 1);
+	for (const key of keys) newCounts.set(key, (newCounts.get(key) ?? 0) + 1);
+	let suffix = 0;
+	while (suffix < n - prefix && suffix < m - prefix) {
+		const key = old[n - 1 - suffix] as string;
+		if (key !== keys[m - 1 - suffix] || oldCounts.get(key) !== 1 || newCounts.get(key) !== 1) break;
+		suffix += 1;
+	}
+
+	const kept: boolean[] = new Array(m).fill(false);
+	for (let j = 0; j < prefix; j += 1) kept[j] = true;
+	for (let j = m - suffix; j < m; j += 1) kept[j] = true;
+
+	const oldStart = prefix;
+	const oldEnd = n - suffix;
+	const newStart = prefix;
+	const newEnd = m - suffix;
+	if (oldStart < oldEnd && newStart < newEnd) {
+		const newSet = new Set<string>();
+		for (let j = newStart; j < newEnd; j += 1) newSet.add(keys[j] as string);
+		const oldShared: string[] = [];
+		const sharedSet = new Set<string>();
+		for (let i = oldStart; i < oldEnd; i += 1) {
+			const key = old[i] as string;
+			if (!newSet.has(key)) continue;
+			oldShared.push(key);
+			sharedSet.add(key);
+		}
+		const newSharedPos: number[] = [];
+		for (let j = newStart; j < newEnd; j += 1) {
+			if (sharedSet.has(keys[j] as string)) newSharedPos.push(j);
+		}
+
+		const sn = oldShared.length;
+		const sm = newSharedPos.length;
+		if (sn > 0 && sm > 0 && (sn + 1) * (sm + 1) <= DIFF_BLOCK_MAX_CELLS) {
+			const width = sm + 1;
+			const table = new Uint32Array((sn + 1) * width);
+			for (let i = sn - 1; i >= 0; i -= 1) {
+				const oldKey = oldShared[i];
+				for (let j = sm - 1; j >= 0; j -= 1) {
+					table[i * width + j] =
+						oldKey === keys[newSharedPos[j] as number]
+							? (table[(i + 1) * width + j + 1] ?? 0) + 1
+							: Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+				}
+			}
+			for (let i = 0, j = 0; i < sn && j < sm; ) {
+				const pos = newSharedPos[j] as number;
+				if (oldShared[i] === keys[pos]) {
+					kept[pos] = true;
+					i += 1;
+					j += 1;
+				} else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) i += 1;
+				else j += 1;
+			}
 		}
 	}
-	const kept: boolean[] = new Array(m).fill(false);
-	for (let i = 0, j = 0; i < n && j < m; ) {
-		if (old[i] === keys[j]) {
-			kept[j] = true;
-			i += 1;
-			j += 1;
-		} else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) i += 1;
-		else j += 1;
-	}
+
 	const out = [bar ?? ""];
 	for (let j = 0; j < m; ) {
 		let run = 0;

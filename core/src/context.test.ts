@@ -13,7 +13,9 @@ import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import {
 	CACHE_TTL_MS,
 	cheaperWhole,
+	diffBlock,
 	keepsRecord,
+	lineKey,
 	placeMarks,
 	planCompaction,
 	snapshotRoom,
@@ -47,11 +49,6 @@ describe("forward-looking breakpoints", () => {
 });
 
 describe("cutting the screen into blocks does not change the screen", () => {
-	// The model must see the same characters it would have seen as one block, and
-	// the block framing itself goes into the cache key — so a screen that renders
-	// differently depending on where it was cut is a screen whose prefix moves for
-	// reasons the window manager cannot see. This was verified by hand on the wire
-	// once and never held anywhere; now it is held here.
 	const screen = ["─── w1 chat ───", "hello", "", "─── w2 terminal ───", "$ ls", "a  b  c", ""].join("\n");
 
 	test("whatever the cuts, the blocks concatenate to exactly the input", () => {
@@ -75,6 +72,85 @@ describe("cutting the screen into blocks does not change the screen", () => {
 		assert.equal(splitForCache(screen, [0]).length, 1, "a cut at zero is not a cut");
 		assert.equal(splitForCache(screen, [screen.length]).length, 1, "a cut at the end is not a cut");
 		assert.ok(splitForCache(screen, [10, 10, 10]).every((b) => b.text.length > 0));
+	});
+});
+
+describe("diffBlock window folding", () => {
+	const bar = "─── w1 editor · app.ts ───";
+	const keysOf = (lines: string[]) => [bar, ...lines].map(lineKey);
+
+	test("folds an unchanged prefix on append-only windows in linear time", () => {
+		const before = Array.from({ length: 500 }, (_, i) => `line ${i}`);
+		const after = [...before, "line 500", "line 501"];
+		assert.deepEqual(diffBlock(keysOf(before), [bar, ...after]), [
+			bar,
+			"  ⋮ 500 line(s) as last shown",
+			"line 500",
+			"line 501",
+		]);
+	});
+
+	test("folds both unchanged prefix and suffix around a middle edit", () => {
+		const before = ["a", "b", "c", "old", "d", "e", "f"];
+		const after = ["a", "b", "c", "new1", "new2", "d", "e", "f"];
+		assert.deepEqual(diffBlock(keysOf(before), [bar, ...after]), [
+			bar,
+			"  ⋮ 3 line(s) as last shown",
+			"new1",
+			"new2",
+			"  ⋮ 3 line(s) as last shown",
+		]);
+	});
+
+	test("folds interior unchanged runs separated by edits while keeping singletons literal", () => {
+		const before = ["x", "k1", "k2", "y", "s1", "z", "k3", "k4", "k5"];
+		const after = ["x2", "k1", "k2", "y2", "s1", "z2", "k3", "k4", "k5"];
+		assert.deepEqual(diffBlock(keysOf(before), [bar, ...after]), [
+			bar,
+			"x2",
+			"  ⋮ 2 line(s) as last shown",
+			"y2",
+			"s1",
+			"z2",
+			"  ⋮ 3 line(s) as last shown",
+		]);
+	});
+
+	test("returns the full block unchanged when lines are completely disjoint", () => {
+		const before = ["a", "b", "c", "d"];
+		const after = ["w", "x", "y", "z"];
+		assert.deepEqual(diffBlock(keysOf(before), [bar, ...after]), [bar, ...after]);
+	});
+
+	test("preserves the old traceback when duplicate lines compete with the suffix", () => {
+		assert.deepEqual(diffBlock(keysOf(["a", "a"]), [bar, "b", "a", "a", "b", "a"]), [
+			bar,
+			"b",
+			"  ⋮ 2 line(s) as last shown",
+			"b",
+			"a",
+		]);
+	});
+
+	test("preserves old fold placement for repeated trailing lines", () => {
+		assert.deepEqual(diffBlock(keysOf(["a", "a"]), [bar, "b", "a", "a", "a"]), [
+			bar,
+			"b",
+			"  ⋮ 2 line(s) as last shown",
+			"a",
+		]);
+	});
+
+	test("still folds prefix and suffix safely when the shared middle exceeds the DP cell cap", () => {
+		const prefix = ["p1", "p2", "p3"];
+		const suffix = ["s1", "s2", "s3"];
+		const midOld = Array.from({ length: 1600 }, (_, i) => `m${i}`);
+		const midNew = [...midOld].reverse();
+		const folded = diffBlock(keysOf([...prefix, ...midOld, ...suffix]), [bar, ...prefix, ...midNew, ...suffix]);
+		assert.equal(folded[0], bar);
+		assert.equal(folded[1], "  ⋮ 3 line(s) as last shown");
+		assert.equal(folded.at(-1), "  ⋮ 3 line(s) as last shown");
+		assert.equal(folded.length, 1 + 1 + midNew.length + 1);
 	});
 });
 

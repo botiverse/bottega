@@ -136,11 +136,14 @@ function tilde(path: string): string {
 	return home && path.startsWith(home) ? `~${path.slice(home.length)}` : path;
 }
 
+/** Node timers overflow 32-bit signed integers past ~24.8 days and fire in 1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 function runBash(
 	command: string,
 	cwd: string,
 	seconds: number,
-): Promise<{ output: string; cwd: string; code: number }> {
+): Promise<{ output: string; cwd: string; code: number; timedOut: boolean }> {
 	// The marker survives a failing command, so `cd` still takes effect.
 	const script = `${command}\n__bottega_status=$?\nprintf '\\n%s%s\\n' '${PWD_MARKER}' "$PWD"\nexit $__bottega_status`;
 	return new Promise((done) => {
@@ -214,17 +217,20 @@ function runBash(
 			// instead. Measured 2026-09-16: a run that catted twenty images put
 			// six hundred lines of it in front of the model.
 			output = withoutBinary(output);
-			done({ output: output.replace(/\n+$/, ""), cwd: nextCwd, code });
+			done({ output: output.replace(/\n+$/, ""), cwd: nextCwd, code, timedOut });
 		};
 
-		const timer = setTimeout(() => {
-			timedOut = true;
-			killGroup(child.pid);
-			// Resolve now rather than waiting for bash to be reaped: a step that
-			// never returns costs the entire run — one blocking command burned 28
-			// minutes of a 30-minute budget before this was fixed.
-			finish(124);
-		}, seconds * 1000);
+		const timer = setTimeout(
+			() => {
+				timedOut = true;
+				killGroup(child.pid);
+				// Resolve now rather than waiting for bash to be reaped: a step that
+				// never returns costs the entire run — one blocking command burned 28
+				// minutes of a 30-minute budget before this was fixed.
+				finish(124);
+			},
+			Math.min(Math.round(seconds * 1000), MAX_TIMEOUT_MS),
+		);
 		// A file has no back-pressure, so a command that never stops printing is
 		// stopped here rather than left to fill the disk.
 		const watch = setInterval(() => {
@@ -246,7 +252,7 @@ function runBash(
 			clearTimeout(timer);
 			clearInterval(watch);
 			rmSync(dir, { recursive: true, force: true });
-			done({ output: `bottega: failed to start bash: ${error.message}`, cwd, code: 127 });
+			done({ output: `bottega: failed to start bash: ${error.message}`, cwd, code: 127, timedOut: false });
 		});
 		// `exit`, not `close`: bash is done, whatever it left running in the background.
 		// A shell killed by a signal has no code, and is not a success.
@@ -287,8 +293,11 @@ function tailOfFile(path: string, most: number): { text: string; dropped: number
 	}
 }
 
-/** Run a command in its own window. */
-export async function runCommand(win: WindowState<State>, command: string, seconds = DEFAULT_TIMEOUT): Promise<string> {
+async function executeCommand(
+	win: WindowState<State>,
+	command: string,
+	seconds = DEFAULT_TIMEOUT,
+): Promise<{ note: string; timedOut: boolean }> {
 	const cwd = stateString(win, "cwd", process.cwd());
 	win.state.command = command;
 	win.title = `$ ${command.split("\n")[0]?.slice(0, TITLE_WIDTH) ?? ""}`;
@@ -303,7 +312,12 @@ export async function runCommand(win: WindowState<State>, command: string, secon
 	win.state.code = result.code;
 	win.scroll = 0;
 	const lines = result.output ? result.output.split("\n").length : 0;
-	return `exit ${result.code}, ${lines} line(s) of output`;
+	return { note: `exit ${result.code}, ${lines} line(s) of output`, timedOut: result.timedOut };
+}
+
+/** Run a command in its own window. */
+export async function runCommand(win: WindowState<State>, command: string, seconds = DEFAULT_TIMEOUT): Promise<string> {
+	return (await executeCommand(win, command, seconds)).note;
 }
 
 // The bare name `sh`, not `terminal_sh`: the system prompt teaches it by the
@@ -329,14 +343,18 @@ const verbs: Verb<any, State>[] = [
 		// time: there is no session behind these windows carrying a current
 		// directory from one to the next.
 		async run({ command, timeout_seconds }, ctx) {
+			if (timeout_seconds !== undefined && (!Number.isFinite(timeout_seconds) || timeout_seconds <= 0)) {
+				throw new Error("timeout_seconds must be a positive number");
+			}
 			const win = await ctx.open(ctx.workdir);
-			let seconds = timeout_seconds;
+			const explicit = timeout_seconds !== undefined;
+			let seconds = timeout_seconds ?? DEFAULT_TIMEOUT;
 			// A command may not be given more than a third of the time the run has
 			// left: one ten-minute install on a fifteen-minute budget left a run with
 			// nothing to hand in (adaptive-rejection-sampler, 2026-09-18).
 			let capped = "";
 			const deadline = ctx.ws.data.deadline;
-			if (deadline && seconds !== undefined) {
+			if (deadline) {
 				const left = Math.max(0, Math.floor((deadline.at - Date.now()) / 1000));
 				const most = Math.max(60, Math.floor(left / 3));
 				if (seconds > most) {
@@ -344,9 +362,12 @@ const verbs: Verb<any, State>[] = [
 					seconds = most;
 				}
 			}
-			const note = (await runCommand(win, command, seconds)) + capped;
+			// Report a cap only when the caller explicitly asked for more time or the
+			// capped default actually fired; adding a ticking countdown to every fast
+			// default command changes the receipt every few seconds and blinds `stall()`.
+			const { note, timedOut } = await executeCommand(win, command, seconds);
 			ctx.focus(win);
-			return note;
+			return explicit || timedOut ? note + capped : note;
 		},
 	}),
 ];

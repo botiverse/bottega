@@ -9,12 +9,13 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { applyAction, openWindow } from "@bottega/core/actions.ts";
-import { accountOf, type JsonObject, registerApps } from "@bottega/core/app.ts";
+import { accountOf, childEnv as execChildEnv, type JsonObject, registerApps } from "@bottega/core/app.ts";
 import { envStore } from "@bottega/core/store.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { childEnv, terminal } from "./index.ts";
@@ -23,17 +24,28 @@ registerApps(terminal);
 
 const roots: string[] = [];
 
+const GIT_LOCATING = [
+	"GIT_DIR",
+	"GIT_WORK_TREE",
+	"GIT_INDEX_FILE",
+	"GIT_COMMON_DIR",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_NAMESPACE",
+	"GIT_PREFIX",
+];
+
 // Sessions live under a home directory, and a test's must not be the person's:
 // without this every temporary workspace leaves a project directory behind in
 // ~/.bottega, and a suite that has run a few hundred times leaves a few hundred.
 
-async function fixture(): Promise<Workspace> {
+async function fixture(workdir?: string): Promise<Workspace> {
 	const root = mkdtempSync(join(tmpdir(), "viewport-sh-"));
 	roots.push(root);
 	const config: WorkspaceConfig = {
 		provider: "faux",
 		model: "faux",
-		workdir: root,
+		workdir: workdir ?? root,
 		apps: ["terminal"],
 		order: "stable",
 	};
@@ -86,6 +98,31 @@ describe("sh", () => {
 			delete process.env.OPENROUTER_API_KEY;
 			delete process.env.BOTTEGA_KEY_SLACK_TOKEN;
 			delete process.env.BOTTEGA_TEST_PLAIN;
+		}
+	});
+
+	test("an inherited Git location cannot redirect sh, but an explicit assignment can", async () => {
+		const root = mkdtempSync(join(tmpdir(), "viewport-git-"));
+		roots.push(root);
+		const a = join(root, "a");
+		const b = join(root, "b");
+		execFileSync("git", ["init", "--quiet", a], { env: execChildEnv() });
+		execFileSync("git", ["init", "--quiet", b], { env: execChildEnv() });
+		const aGit = realpathSync(join(a, ".git"));
+		const bGit = realpathSync(join(b, ".git"));
+		const before = process.env.GIT_DIR;
+		process.env.GIT_DIR = aGit;
+		try {
+			const ws = await fixture(b);
+			assert.match(await sh(ws, "git rev-parse --absolute-git-dir", 10), /exit 0/);
+			const inherited = lastTerminal(ws)?.lines.at(-1);
+			assert.match(await sh(ws, `GIT_DIR='${aGit}' git rev-parse --absolute-git-dir`, 10), /exit 0/);
+			const explicit = lastTerminal(ws)?.lines.at(-1);
+			assert.equal(explicit, aGit, "an explicit shell assignment was filtered out");
+			assert.equal(inherited, bGit, "an inherited GIT_DIR redirected sh away from its working directory");
+		} finally {
+			if (before === undefined) delete process.env.GIT_DIR;
+			else process.env.GIT_DIR = before;
 		}
 	});
 
@@ -222,5 +259,47 @@ describe("commands as another account", () => {
 	test("with no account named, a command keeps the harness's environment but for the keys", () => {
 		const env = childEnv(undefined, { HOME: "/root", OPENROUTER_API_KEY: "k", BOTTEGA_HOME: "/h" });
 		assert.deepEqual(env, { HOME: "/root", BOTTEGA_HOME: "/h" });
+	});
+
+	test("generic exec and terminal childEnv remove every repository locating variable", () => {
+		const names = [
+			...GIT_LOCATING,
+			"PATH",
+			"HOME",
+			"TERMINAL_TEST_PLAIN",
+			"OPENROUTER_API_KEY",
+			"BOTTEGA_KEY_SLACK_TOKEN",
+			"BOTTEGA_RUN_AS",
+		];
+		const before: Record<string, string | undefined> = {};
+		for (const name of names) before[name] = process.env[name];
+		try {
+			delete process.env.BOTTEGA_RUN_AS;
+			for (const name of GIT_LOCATING) process.env[name] = `/unexpected/${name}`;
+			process.env.PATH = "/usr/bin:/bin";
+			process.env.HOME = "/home/terminal-test";
+			process.env.TERMINAL_TEST_PLAIN = "ordinary";
+			process.env.OPENROUTER_API_KEY = "provider-secret";
+			process.env.BOTTEGA_KEY_SLACK_TOKEN = "app-secret";
+
+			const generic = execChildEnv();
+			const terminal = childEnv(undefined, process.env);
+			for (const name of GIT_LOCATING) {
+				assert.equal(generic[name], undefined, `${name} reached generic exec`);
+				assert.equal(terminal[name], undefined, `${name} reached the terminal`);
+			}
+			for (const env of [generic, terminal]) {
+				assert.equal(env.OPENROUTER_API_KEY, undefined);
+				assert.equal(env.BOTTEGA_KEY_SLACK_TOKEN, undefined);
+				assert.equal(env.PATH, "/usr/bin:/bin");
+				assert.equal(env.HOME, "/home/terminal-test");
+				assert.equal(env.TERMINAL_TEST_PLAIN, "ordinary");
+			}
+		} finally {
+			for (const name of names) {
+				if (before[name] === undefined) delete process.env[name];
+				else process.env[name] = before[name];
+			}
+		}
 	});
 });

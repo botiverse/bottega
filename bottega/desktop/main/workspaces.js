@@ -193,10 +193,9 @@ function activeAt(root, fallback) {
 		return statSync(join(root, "frames.jsonl")).mtimeMs;
 	} catch {
 		// Nothing has ever run here, so the only honest time is when it was made.
-		// Not `workspace.json`'s mtime — that is `Workspace.sessions`'s answer, and
-		// it is exactly the one that moves when you merely open the chat.
+		// The session directory's birthtime survives atomic replacement of workspace.json.
 		try {
-			const born = statSync(join(root, "workspace.json")).birthtimeMs;
+			const born = statSync(root).birthtimeMs;
 			return born || fallback;
 		} catch {
 			return fallback;

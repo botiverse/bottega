@@ -21,6 +21,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -628,7 +629,17 @@ export class Workspace {
 	}
 
 	save(): void {
-		writeFileSync(this.dataPath, `${JSON.stringify(this.data, null, 2)}\n`);
+		const serialized = `${JSON.stringify(this.data, null, 2)}\n`;
+		const temporary = `${this.dataPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+		try {
+			writeFileSync(temporary, serialized);
+			renameSync(temporary, this.dataPath);
+		} catch (error) {
+			try {
+				rmSync(temporary, { force: true });
+			} catch {}
+			throw error;
+		}
 	}
 
 	// -- windows -------------------------------------------------------------

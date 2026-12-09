@@ -23,8 +23,9 @@ in is a command, `{id, method, …}`, answered once by `{type: "response", id,
 result}` or `{…, error: {code, message}}`:
 
 - `open {cwd, provider?, model?, thinking?, baseUrl?, apps?, instructions?,
-  features?, maxSteps?}` makes a session for that directory; `resume
-  {sessionId, cwd, thinking?, instructions?, maxSteps?}` takes one up again.
+  features?, context?, maxSteps?}` makes a session for that directory; `resume
+  {sessionId, cwd, thinking?, instructions?, context?, maxSteps?}` takes one
+  up again.
   A `thinking` the model cannot run is refused. A turn takes as many steps
   as it needs unless `maxSteps` bounds it; one that repeats a call with the
   same result a dozen times is stopped, and ends `failed`. Both answer
@@ -43,6 +44,13 @@ Every other line out is something that happened: `ready`, then
 them), `input_dropped` and `turn_ended {outcome}`.
 
 `instructions` is appended to bottega's own prompt.
+
+`context` sets a session's context budget in tokens. If the host leaves it
+out, bottega reads `defaults.context` from its home's `settings.json`. With
+neither set, it uses the model's known context window, or its built-in
+default for an unknown window. On `resume`, bottega reads the home setting
+again rather than reusing the previous budget. Pass `context` on each call
+to keep a host-chosen budget.
 
 ## From a program
 

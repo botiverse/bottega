@@ -450,6 +450,32 @@ describe("a session a host drives", () => {
 		await second.done;
 	});
 
+	test("rejects an invalid step cap without opening or changing a saved session", async () => {
+		const cwd = project();
+		const store = bottegaStore();
+		const fields = { cwd, provider: "faux", model: "faux", context: 32_000 };
+		const first = new Host();
+		assert.equal((await first.call("open", { ...fields, maxSteps: 0 })).error?.code, "invalid_request");
+		assert.deepEqual(Workspace.sessions(store, cwd), []);
+		const sessionId = String((await first.call("open", { ...fields, maxSteps: 3 })).result?.sessionId);
+		await first.call("dispose");
+		await first.done;
+
+		const resumed = new Host();
+		assert.equal(
+			(await resumed.call("resume", { cwd, sessionId, maxSteps: 0, context: 48_000 })).error?.code,
+			"invalid_request",
+		);
+		assert.equal(Workspace.open(store, sessionId, cwd).data.config.contextBudget, 32_000);
+		assert.equal(
+			(await resumed.call("resume", { cwd, sessionId, maxSteps: 3, context: 48_000 })).result?.sessionId,
+			sessionId,
+		);
+		assert.equal(Workspace.open(store, sessionId, cwd).data.config.contextBudget, 48_000);
+		await resumed.call("dispose");
+		await resumed.done;
+	});
+
 	test("a session works within the context its home names, at the open and when taken up again; a host's own wins", async () => {
 		const cwd = project();
 		const sized = (sessionId: string) => Workspace.open(bottegaStore(), sessionId, cwd).data.config.contextBudget;

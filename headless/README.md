@@ -68,6 +68,14 @@ reads the catalog on disk instead of asking each provider first. Keys come from 
 environment variable, or from `~/.bottega/.env`; `BOTTEGA_HOME` moves that
 directory.
 
+## Inspecting a saved session
+
+Use `bottega budget <workspace> --json` to read per-window token estimates
+without scraping the human-readable table. It prints one object with
+`windows`, `estimated` and, when usage has been recorded, `billed`. The
+prompt estimate includes the workspace, system prompt and tool schemas;
+`billed` reports usage to date rather than estimating the next request.
+
 ## Apps
 
 The standard set (chat, notes, tasks, files, terminal, editor, journal,

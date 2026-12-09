@@ -35,6 +35,7 @@ import {
 	type ActCtx,
 	type AppDef,
 	appState,
+	lineCost,
 	replaceBuffer,
 	result,
 	type StepEvent,
@@ -52,6 +53,10 @@ const FAILURE = 240;
 
 /** How many entries a snapshot hands a front end at most. */
 const SNAPSHOT_ENTRIES = 600;
+/** Tokens of log between two places a page may begin; see `page`. */
+const PAGE = 1000;
+/** Rough allowance for the title bar, as the renderer reserves it. */
+const TITLE_ALLOWANCE = 20;
 
 type State = {
 	/**
@@ -205,6 +210,69 @@ export function appendEntries(win: WindowState, event: StepEvent): void {
 }
 
 /**
+ * The log as a page that holds still, not a tail that slides.
+ *
+ * A tail cut to fit drops the oldest line whenever one is added, so every byte
+ * of the window moves on every step, and the cache can reuse none of it — on the
+ * owner's longest session the journal's sliding was 40% of the tokens that
+ * changed between screens. A page begins at one of the places the log is cut
+ * into every `PAGE` tokens from its start, the earliest from which the rest fits,
+ * and only ever grows at its end until it no longer fits; then it begins at the
+ * next place. Where those places are depends on the log alone, so a budget that
+ * wobbles inside one stretch moves nothing.
+ *
+ * Where the agent is in its own history stays said: what lies above the page
+ * and how to reach it, at its head, which holds as long as the page does; the
+ * total and the span, at its foot, where the log grows anyway.
+ */
+function page(lines: string[], budget: number): string[] {
+	// An entry's line begins with its id; anything else (the empty log's line) is not one.
+	const ids = lines.map((line) => /^(s\d\S*)/.exec(line)?.[1]);
+	const real = ids.filter((id): id is string => id !== undefined);
+	const foot = real.length
+		? `── ${real.length} operation${real.length === 1 ? "" : "s"} · ${real[0]}…${real[real.length - 1]} ──`
+		: undefined;
+	const costs = lines.map(lineCost);
+	// What the log costs from each line to its end.
+	const after = new Array<number>(lines.length + 1).fill(0);
+	for (let i = lines.length - 1; i >= 0; i -= 1) after[i] = (after[i + 1] ?? 0) + (costs[i] ?? 0);
+	const room = budget - (foot ? lineCost(foot) : 0);
+	let start = 0;
+	let stretch = 0;
+	for (let i = 0; i < lines.length; i += 1) {
+		if (stretch >= PAGE) {
+			stretch = 0;
+			// A place a page may begin; the head line it would carry costs room too.
+			if ((after[start] ?? 0) + (start ? 30 : 0) > room) start = i;
+		}
+		stretch += costs[i] ?? 0;
+	}
+	while (start < lines.length - 1 && (after[start] ?? 0) + (start ? 30 : 0) > room) start += 1;
+	const above = ids.slice(0, start).filter((id): id is string => id !== undefined);
+	const head = above.length
+		? [
+				`── ${above.length} earlier, ${above[0]}…${above[above.length - 1]}: \`journal_find\`, \`journal_expand\` reach them ──`,
+			]
+		: [];
+	return [...head, ...lines.slice(start), ...(foot ? [foot] : [])];
+}
+
+/** The newest lines that fit, for a search result, an expanded entry or a log scrolled back. */
+function tail(lines: string[], budget: number, scroll: number): string[] {
+	const end = Math.max(0, lines.length - scroll);
+	const out: string[] = [];
+	let left = budget;
+	for (let i = end - 1; i >= 0; i -= 1) {
+		const cost = lineCost(lines[i] ?? "");
+		if (cost > left && out.length) break;
+		out.unshift(lines[i] ?? "");
+		left -= cost;
+	}
+	const above = end - out.length;
+	return [...(above ? [`⋮ ${above} line(s) above`] : []), ...out, ...(scroll ? [`⋮ ${scroll} line(s) below`] : [])];
+}
+
+/**
  * The matches go into a window of their own. Filtering the journal in place
  * replaced the recent activity with the matches — the thing the journal is read
  * for — and getting it back meant remembering to search for nothing.
@@ -310,22 +378,11 @@ working. \`journal_find\` searches it and \`journal_expand\` opens one entry in 
 		replaceBuffer(win, "(nothing yet)");
 	},
 
-	/**
-	 * Where the agent is in its own history: the total, and the span in view.
-	 *
-	 * A log the agent cannot locate itself in is worse than none: it reads a
-	 * tail, assumes it is everything, and concludes it has done less than it has.
-	 * Nothing here hides anything — what does not fit is clipped by the screen
-	 * budget, which says so on the line it clips at — so there is no hidden count.
-	 */
-	chrome(win) {
-		const all = entries(win);
-		const span = all.length ? `${all[0]?.id}…${all[all.length - 1]?.id}` : "nothing";
-		return [`── ${all.length} operation${all.length === 1 ? "" : "s"} · ${span} ──`];
-	},
-
-	status(win) {
-		return `${entries(win).length} ops`;
+	/** A page of the log, or a search result or an expanded entry as its lines. */
+	body(win) {
+		const budget = Math.max(8, win.budget - TITLE_ALLOWANCE);
+		if (win.result !== undefined || win.scroll > 0) return tail(win.lines, budget, win.scroll);
+		return page(win.lines, budget);
 	},
 
 	snapshot(win) {

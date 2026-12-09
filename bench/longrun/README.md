@@ -157,13 +157,20 @@ re-reads in 143 reads, 15 of them of lines on screen.
   `body`), while the allocator grants it the two regions' sum. So the longer
   region is cut however wide the screen: at 64k, 10 of the desktop's 84
   content needs and 6 of the marathon's 175 were not visible in a window
-  that was neither stood down nor short of its demand.
+  that was neither stood down nor short of its demand. Since fixed: each
+  region gets what it costs when they fit, and the desktop's content needs
+  at a 16k context went from 33.3% to 44.0%.
 - **What a stand-down frees goes to everyone.** It is shared by weight among
   all survivors, including windows already whole. At one desktop step on a
   16,000-token screen under `whole`, six windows were given 1,312 tokens
   beyond what they could draw while the file being re-read had 2,191 of the
   3,233 it needed. `refill` fixes it; on this corpus that moves at most 0.1
   points of all needs at any context, because current rarely stands down.
+  Since fixed: it goes only to windows still short.
+- **The journal was never a prefix.** Its count line, its title's count and
+  its sliding tail changed on every step, so a cache reused none of it. It
+  now turns pages of 1,000 tokens and between turns only grows at its end:
+  0.1–1.6 points more of each screen kept, on every corpus and context.
 - **The proxies miss a rule.** A constraint stated once is needed by every
   later step and named by none of their arguments, so no need records it.
   The marathon below loses exactly that.

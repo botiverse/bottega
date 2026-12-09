@@ -509,16 +509,17 @@ describe("a session a host drives", () => {
 			(await first.call("open", { cwd, provider: "faux", model: "faux", thinking: "loud" })).error?.code,
 			"unsupported_thinking",
 		);
-		const opened = await first.call("open", { cwd, provider: "faux", model: "faux", thinking: "low" });
+		const opened = await first.call("open", { cwd, provider: "faux", model: "faux", thinking: "low", context: 32_000 });
 		const sessionId = String(opened.result?.sessionId);
 		await first.call("dispose");
 		await first.done;
 
 		const refused = new Host();
 		assert.equal(
-			(await refused.call("resume", { sessionId, cwd, thinking: "max" })).error?.code,
+			(await refused.call("resume", { sessionId, cwd, thinking: "max", context: 48_000 })).error?.code,
 			"unsupported_thinking",
 		);
+		assert.equal(Workspace.open(bottegaStore(), sessionId, cwd).data.config.contextBudget, 32_000);
 		await refused.call("dispose");
 		await refused.done;
 		const second = new Host();

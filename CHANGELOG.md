@@ -14,6 +14,8 @@ using bottega; the commit log says why.
   output limit. The answer now keeps its own usage; the run's bill still
   counts every request.
 
+- The desktop no longer shows the previous frame while another step loads. If the chosen step is missing, it says so instead of showing the wrong screen.
+
 ## 0.3.11 — 2026-12-01
 
 - **`bottega.cjs` goes into a Latin-1 host.** Raft's single-file Computer

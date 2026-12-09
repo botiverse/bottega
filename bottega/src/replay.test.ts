@@ -10,6 +10,7 @@
  */
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -139,6 +140,37 @@ describe("replay", () => {
 		assert.match(readFileSync(join(report.workdir, "data.py"), "utf8"), /return q \* p/);
 		// ...and the replay left a trajectory of its own, in the same shape.
 		assert.ok(existsSync(join(report.out, "steps", "0001.prompt.txt")));
+	});
+
+	test("the CLI summary does not count unchecked steps as exact", async () => {
+		const { dir, pristine } = await record(TURNS);
+		const temp = scratch("cli-replay");
+		const replay = (...args: string[]) =>
+			spawnSync(process.execPath, [join(import.meta.dirname, "cli.ts"), "replay", dir, "--from", pristine, ...args], {
+				encoding: "utf8",
+				env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp },
+			});
+
+		const intact = replay();
+		assert.equal(intact.status, 0, intact.stderr);
+		assert.match(intact.stdout, /5 step\(s\) reproduced exactly \(done\)/);
+
+		rmSync(join(dir, "steps", "0002.prompt.txt"));
+		const incomplete = replay();
+		assert.equal(incomplete.status, 0, incomplete.stderr);
+		assert.match(incomplete.stdout, /step\s+2\s+· not in the recording/);
+		assert.match(incomplete.stdout, /4 step\(s\) reproduced exactly; 1 of 5 step\(s\) unchecked \(done\)/);
+
+		const prefix = replay("--steps", "1");
+		assert.equal(prefix.status, 0, prefix.stderr);
+		assert.match(prefix.stdout, /1 step\(s\) reproduced exactly \(steps\)/);
+		assert.doesNotMatch(prefix.stdout, /unchecked/);
+
+		const changed = join(dir, "steps", "0003.prompt.txt");
+		writeFileSync(changed, `changed screen\n${readFileSync(changed, "utf8")}`);
+		const diverged = replay();
+		assert.equal(diverged.status, 1, diverged.stderr);
+		assert.match(diverged.stdout, /1 of 4 checked step\(s\) diverged, first at step 3; 1 of 5 step\(s\) unchecked/);
 	});
 
 	test("a changed screen is reported as a divergence at the step it first differs", async () => {

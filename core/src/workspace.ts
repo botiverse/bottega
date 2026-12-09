@@ -17,10 +17,13 @@
 import { randomBytes } from "node:crypto";
 import {
 	appendFileSync,
+	closeSync,
 	existsSync,
 	mkdirSync,
+	openSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -628,7 +631,26 @@ export class Workspace {
 	}
 
 	save(): void {
-		writeFileSync(this.dataPath, `${JSON.stringify(this.data, null, 2)}\n`);
+		// The last readable snapshot must survive a failed or interrupted write.
+		const data = `${JSON.stringify(this.data, null, 2)}\n`;
+		const scratch = `${this.dataPath}.${randomBytes(8).toString("hex")}.tmp`;
+		const mode = statSync(this.dataPath, { throwIfNoEntry: false })?.mode ?? 0o666;
+		const fd = openSync(scratch, "wx", mode & 0o777);
+		try {
+			try {
+				writeFileSync(fd, data);
+			} finally {
+				closeSync(fd);
+			}
+			renameSync(scratch, this.dataPath);
+		} catch (error) {
+			try {
+				rmSync(scratch, { force: true });
+			} catch {
+				// Report the save failure, not a secondary cleanup failure.
+			}
+			throw error;
+		}
 	}
 
 	// -- windows -------------------------------------------------------------

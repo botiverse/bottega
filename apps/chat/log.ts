@@ -37,8 +37,12 @@ function pathOf(ws: Workspace): string {
  * hundred messages with it.
  */
 export function conversation(ws: Workspace): Turn[] {
+	return turnsOf(ws.disk.read(pathOf(ws)) ?? "");
+}
+
+function turnsOf(log: string): Turn[] {
 	const turns: Turn[] = [];
-	for (const line of (ws.disk.read(pathOf(ws)) ?? "").split("\n")) {
+	for (const line of log.split("\n")) {
 		if (!line.trim()) continue;
 		try {
 			const turn = JSON.parse(line) as Turn;
@@ -52,8 +56,11 @@ export function conversation(ws: Workspace): Turn[] {
 
 /** Add a message, and answer with it. */
 export function append(ws: Workspace, who: Turn["who"], text: string, step: number): Turn {
-	const before = conversation(ws);
-	const turn: Turn = { id: `m${before.length + 1}`, step, who, text, at: Math.floor(Date.now() / 1000) };
-	ws.disk.append(pathOf(ws), `${JSON.stringify(turn)}\n`);
+	const path = pathOf(ws);
+	const log = ws.disk.read(path) ?? "";
+	const turn: Turn = { id: `m${turnsOf(log).length + 1}`, step, who, text, at: Math.floor(Date.now() / 1000) };
+	// Separate a torn write from the new turn without rewriting the log.
+	const boundary = log && !log.endsWith("\n") ? "\n" : "";
+	ws.disk.append(path, `${boundary}${JSON.stringify(turn)}\n`);
 	return turn;
 }

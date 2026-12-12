@@ -12,13 +12,13 @@ export function Status({
 	onConfigure,
 }: {
 	session: BottegaSession;
-	shown: BottegaScreen;
+	shown: BottegaScreen | null;
 	viewing: number | null;
 	spending: { cost: number; cached: number } | null;
 	onConfigure: () => void;
 }) {
 	const cost = [
-		`${tokens(shown.used)} / ${tokens(shown.budget)} tok`,
+		shown ? `${tokens(shown.used)} / ${tokens(shown.budget)} tok` : null,
 		viewing != null ? `viewing step ${viewing}` : `step ${session.step}`,
 		spending ? `cache ${Math.round(spending.cached * 100)}%` : null,
 		spending ? `$${spending.cost.toFixed(3)}` : null,

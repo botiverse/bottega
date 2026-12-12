@@ -28,6 +28,8 @@ using bottega; the commit log says why.
   bottega's own loop, so a session outlives an eviction or a deploy.
   `hosts/workers/example` is a whole Worker that runs without a key.
 
+- The desktop no longer shows the previous frame while another step loads. If the chosen step is missing, it says so instead of showing the wrong screen.
+
 ## 0.3.11 — 2026-12-01
 
 - **`bottega.cjs` goes into a Latin-1 host.** Raft's single-file Computer

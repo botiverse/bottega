@@ -44,7 +44,7 @@ export function App() {
 	const keys = useKeys();
 	const key = state?.key ?? null;
 	const frames = useFrames(key);
-	const { viewing, replay, inspecting, selectFrame, openInspect, closeInspect } = frames;
+	const { viewing, replay, loading, inspecting, selectFrame, openInspect, closeInspect } = frames;
 
 	const [doc, setDoc] = useState<BottegaDoc | null>(null);
 	const [error, setError] = useState("");
@@ -103,15 +103,18 @@ export function App() {
 		openInspect: () => void openInspect(),
 	});
 
-	const frame = viewing != null && replay?.windows ? replay : null;
-	const windows = frame?.windows ?? state?.windows;
+	const frame = viewing != null && replay?.step === viewing ? replay : null;
+	const frameNotice =
+		viewing != null && !frame ? (loading ? `Loading step ${viewing}…` : `Step ${viewing} is unavailable.`) : null;
+	const inspectedFrame = viewing != null ? frame : inspecting?.live ? inspecting : null;
+	const windows = viewing != null ? frame?.windows : state?.windows;
 	// Each window's view, looked up once. The agent's screen shows the step being
 	// looked at; the person's screen is always now — a person acts on the world
 	// as it is, and a frame is a record of what the model saw, not of them.
 	const drawn = useMemo(() => resolve(windows ?? []), [windows]);
 	const live = state?.windows;
 	const liveDrawn = useMemo(() => resolve(live ?? []), [live]);
-	const shown = frame?.screenView ?? state?.screen ?? { budget: 0, used: 0 };
+	const shown = (viewing != null ? frame?.screenView : state?.screen) ?? null;
 	const steps = state?.steps ?? replay?.steps ?? [];
 	// The chat's name is what was first said in it, as the rail knows it: the page
 	// reads no window's data.
@@ -201,14 +204,26 @@ export function App() {
 										The agent's screen <span className="dim">{viewing != null ? `· step ${viewing}` : "· now"}</span>
 									</div>
 									<FrameStrip steps={steps} selected={viewing} onSelect={(at) => void selectFrame(at)} />
-									<Meter
-										windows={windows ?? []}
-										screen={shown}
-										onPick={(id) =>
-											document.getElementById(`win-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })
-										}
-									/>
-									<Screen drawn={drawn} step={viewing ?? state.session.step} />
+									{frameNotice ? (
+										<p className="dim" role="status">
+											{frameNotice}
+										</p>
+									) : (
+										<>
+											{shown ? (
+												<Meter
+													windows={windows ?? []}
+													screen={shown}
+													onPick={(id) =>
+														document
+															.getElementById(`win-${id}`)
+															?.scrollIntoView({ behavior: "smooth", block: "center" })
+													}
+												/>
+											) : null}
+											<Screen drawn={drawn} step={viewing ?? state.session.step} />
+										</>
+									)}
 								</section>
 								<div
 									className="grip"
@@ -256,8 +271,12 @@ export function App() {
 
 			{inspecting ? (
 				<Doc
-					title={inspectTitle(inspecting)}
-					content={inspectRoles(inspecting)}
+					title={inspectedFrame ? inspectTitle(inspectedFrame) : "As the model saw it"}
+					content={
+						inspectedFrame
+							? inspectRoles(inspectedFrame)
+							: (frameNotice ?? (loading ? "Loading…" : "Screen is unavailable."))
+					}
 					steps={steps}
 					selected={viewing}
 					onSelect={(at) => void selectFrame(at)}

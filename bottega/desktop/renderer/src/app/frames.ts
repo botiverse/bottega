@@ -1,15 +1,15 @@
 /** Which step is being looked at, and the frame that is. */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 /**
- * `viewing` alone means the inspect is still in flight. `pick` numbers the
- * requests, so a slow answer to an old click is dropped. A different chat is a
- * different everything: nothing looked at carries over.
+ * Number requests so a slow answer to an old click is dropped. Reset before
+ * paint on a chat switch so a frame from the last chat never shows in the new one.
  */
 export function useFrames(key: string | null) {
 	const [viewing, setViewing] = useState<number | null>(null);
 	const [replay, setReplay] = useState<BottegaInspect | null>(null);
+	const [loading, setLoading] = useState(false);
 	const [inspecting, setInspecting] = useState<BottegaInspect | null>(null);
 	const pick = useRef(0);
 
@@ -18,9 +18,10 @@ export function useFrames(key: string | null) {
 		pick.current += 1;
 		setViewing(null);
 		setReplay(null);
+		setLoading(false);
 	}, []);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chat changes, and only then
-	useEffect(() => {
+	useLayoutEffect(() => {
 		leave();
 		setInspecting(null);
 	}, [key]);
@@ -28,24 +29,26 @@ export function useFrames(key: string | null) {
 	const selectFrame = useCallback(async (step: number | null) => {
 		const mine = ++pick.current;
 		setViewing(step);
-		if (step == null) setReplay(null);
-		const view = await window.bottega.inspect(step);
+		setReplay(null);
+		setLoading(true);
+		const view = await window.bottega.inspect(step).catch(() => null);
 		if (mine !== pick.current) return;
+		setLoading(false);
 		if (step == null) {
-			setInspecting((was) => (was && view ? view : was));
+			setInspecting((was) => (was && view?.live && view.step == null ? view : was));
 			return;
 		}
-		if (!view || view.live) return;
+		if (!view || view.live || view.step !== step) return;
 		setReplay(view);
 		setInspecting((was) => (was ? view : was));
 	}, []);
 	const openInspect = useCallback(async () => {
 		const mine = pick.current;
-		const view = await window.bottega.inspect(viewing);
-		if (mine !== pick.current || !view) return;
+		const view = await window.bottega.inspect(viewing).catch(() => null);
+		if (mine !== pick.current || !view || view.step !== viewing || view.live !== (viewing == null)) return;
 		setInspecting(view);
 	}, [viewing]);
 	const closeInspect = useCallback(() => setInspecting(null), []);
 
-	return { viewing, replay, inspecting, selectFrame, openInspect, closeInspect, leave };
+	return { viewing, replay, loading, inspecting, selectFrame, openInspect, closeInspect, leave };
 }

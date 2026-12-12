@@ -24,6 +24,7 @@ import { setMaxContentSource, setMinContentSource, setPinnedSource } from "./lay
 import { isClosed } from "./operator.ts";
 import { lineCost } from "./render.ts";
 import { configVar, hasMachine, type Store } from "./store.ts";
+import { type Clock, clockIn } from "./time.ts";
 import { type Anchor, MIN_WINDOW_BUDGET, type WindowState, Workspace } from "./workspace.ts";
 
 class AppError extends Error {}
@@ -853,6 +854,14 @@ export function shared<T>(path: string, make: () => T, disk: Disk = files): Shar
 	};
 }
 
+/**
+ * The person's clock, in the zone the workspace names: what an app dates things
+ * by, so that "today" on its screen is the person's today (`time.ts`).
+ */
+export function clockOf(ctx: Pick<Ctx, "ws">): Clock {
+	return clockIn(ctx.ws.data.config.timeZone);
+}
+
 export { type Disk, files, memoryDisk, type Stat } from "./disk.ts";
 export { childEnv, type Exec, ExecError, type ExecOptions, run, setExec } from "./exec.ts";
 export { hasFeature } from "./features.ts";
@@ -860,4 +869,5 @@ export { curl, fetched, type HttpRequest, request, type Send, setSend } from "./
 export { type Account, accountOf, asAccount, isClosed, runAs, spawnAs } from "./operator.ts";
 export { lineCost, NO_ROOM, sliceUnder, takeWithin } from "./render.ts";
 export { configVar, hasMachine, keyVar, type Store } from "./store.ts";
+export { type Clock, clockIn } from "./time.ts";
 export { type Anchor, push, replaceBuffer, type WindowState, type Workspace } from "./workspace.ts";

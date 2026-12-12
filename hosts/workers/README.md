@@ -45,6 +45,11 @@ export class Agent extends DurableObject<Env> {
 }
 ```
 
+A Worker's clock keeps UTC, so a session dates what it shows in UTC unless
+its config names the person's zone: `timeZone: "Asia/Shanghai"`. A message
+sent at one in the morning in Shanghai is then under that day, not the one
+before.
+
 Register the apps with core before the first session opens, as any host
 does. The object's class needs a SQLite migration (`new_sqlite_classes`), and
 the Worker needs `nodejs_compat`.

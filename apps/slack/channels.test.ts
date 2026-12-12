@@ -291,6 +291,16 @@ describe("the slack app", () => {
 		assert.doesNotMatch(eng, /has joined/, "joins and leaves are not worth a token");
 	});
 
+	test("messages are dated in the workspace's time zone, the day and the hour alike", async () => {
+		const { ws } = await fixture();
+		ws.data.config.timeZone = "Pacific/Auckland";
+		await verb(ws, "open #eng");
+		const eng = block(renderWorkspace(ws), idOf(ws, "#eng"));
+		// 12:50 UTC on 27 August is ten to one the next morning in Auckland.
+		assert.match(eng, /── 2025-08-28 ──\n\[1\] 00:50 alice:/, eng);
+		assert.doesNotMatch(eng, /2025-08-27/, "no part of the date is left in UTC");
+	});
+
 	test("what the channel pinned is drawn in its window, and a channel without readable pins still opens", async () => {
 		const { ws } = await fixture();
 		await verb(ws, "open #eng");

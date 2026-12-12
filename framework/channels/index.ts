@@ -34,7 +34,9 @@ import {
 	type ActCtx,
 	type AppDef,
 	appState,
+	type Clock,
 	type Ctx,
+	clockOf,
 	empty,
 	lineCost,
 	NO_ROOM,
@@ -286,18 +288,6 @@ function openChannels<K extends Schema | undefined>(backend: Backend<K>, ctx: Ct
 	return open;
 }
 
-function clock(at?: number): string {
-	if (!at) return "";
-	const when = new Date(at * 1000);
-	const pad = (n: number) => String(n).padStart(2, "0");
-	return `${pad(when.getHours())}:${pad(when.getMinutes())}`;
-}
-
-function day(at?: number): string {
-	if (!at) return "";
-	return new Date(at * 1000).toISOString().slice(0, 10);
-}
-
 /**
  * A channel, as lines.
  *
@@ -309,6 +299,7 @@ function day(at?: number): string {
  * (`handlesFor`).
  */
 function render(
+	clock: Clock,
 	win: WindowState,
 	messages: Message[],
 	who: Record<string, string>,
@@ -323,12 +314,12 @@ function render(
 	}
 	const mention = (text: string) => text.replace(/<@([^>|]+)(?:\|[^>]*)?>/g, (_, id: string) => `@${who[id] ?? id}`);
 	const said = (message: Message) =>
-		`${clock(message.at)} ${who[message.who] ?? message.who}: ${mention(message.text)}`;
+		`${message.at ? clock.time(message.at * 1000) : ""} ${who[message.who] ?? message.who}: ${mention(message.text)}`;
 	const starts = new Map<string, number>();
 	const lines: string[] = [];
 	let date = "";
 	messages.forEach((message, index) => {
-		const on = day(message.at);
+		const on = message.at ? clock.day(message.at * 1000) : "";
 		if (on && on !== date) {
 			date = on;
 			lines.push(`── ${on} ──`);
@@ -403,7 +394,7 @@ export function redraw<K extends Schema | undefined>(
 	// name; a solo service's one window is named by its app alone.
 	win.title = "";
 	const shown = history.slice(-PAGE);
-	render(win, shown, names(win), history.length > shown.length, pins);
+	render(clockOf(ctx), win, shown, names(win), history.length > shown.length, pins);
 	win.scroll = 0;
 }
 
@@ -509,7 +500,7 @@ async function project<K extends Schema | undefined>(
 	const messages = await fetchMessages(backend, ctx, home, stateString(win, "channel"), root || undefined);
 	// A thread's pins are its channel's, drawn in the channel's window.
 	const pins = root ? [] : await pinsOf(backend, ctx, stateString(win, "channel"));
-	render(win, messages, names(home), moreBehind(messages), pins);
+	render(clockOf(ctx), win, messages, names(home), moreBehind(messages), pins);
 	win.scroll = 0;
 	return messages.length;
 }
@@ -600,7 +591,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 		// Filtering it in place would hide the last thing anyone said, which is
 		// usually the part being answered.
 		const win = await result(ctx, backend.name, label, `find:${channel.id}:${wanted}`);
-		render(win, hits, names(at));
+		render(clockOf(ctx), win, hits, names(at));
 		if (!hits.length) replaceBuffer(win, `(nothing in the last ${deep.length} messages matches ${label})`);
 		win.scroll = 0;
 		ctx.focus(win);
@@ -672,7 +663,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				// Read first. Nothing is opened for a channel that refuses to be read.
 				const messages = await fetchMessages(backend, ctx, at, channel.id);
 				const win = await channelWindow(backend, ctx, channel);
-				render(win, messages, names(at), moreBehind(messages), await pinsOf(backend, ctx, channel.id));
+				render(clockOf(ctx), win, messages, names(at), moreBehind(messages), await pinsOf(backend, ctx, channel.id));
 				win.scroll = 0;
 				renderList(backend, ctx, at);
 				ctx.focus(win);
@@ -721,7 +712,7 @@ function verbsFor<K extends Schema | undefined>(backend: Backend<K>): Verb<any, 
 				const ts = messageAt(shown(backend, ctx, channel), n);
 				const messages = await fetchMessages(backend, ctx, at, channel.id, ts);
 				const win = await threadWindow(backend, ctx, channel, ts);
-				render(win, messages, names(at), moreBehind(messages));
+				render(clockOf(ctx), win, messages, names(at), moreBehind(messages));
 				win.scroll = 0;
 				ctx.focus(win);
 				return `#${channel.name} thread: ${messages.length} message(s) in ${win.id}`;

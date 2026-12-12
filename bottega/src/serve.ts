@@ -432,19 +432,17 @@ function take(fields: Json): Workspace {
 	if (asked !== undefined && !(asked > 0)) throw new Refusal("invalid_request", "context is a number of tokens");
 	const config = ws.data.config;
 	const context = asked ?? readSettings().defaults.context ?? defaultContext(config);
-	if (context !== config.contextBudget) {
+	const contextChanged = context !== config.contextBudget;
+	const thinkingChanged = thinking !== undefined && thinking !== (runtimeOf(config).thinking ?? "off");
+	const instructionsChanged = instructions !== undefined && instructions !== config.instructions;
+	// A rejected thinking level must not persist the context from that request.
+	if (thinkingChanged) fitThinking(config, thinking);
+	if (contextChanged) {
 		config.contextBudget = context;
 		fitScreen(ws, { asked: true });
-		ws.save();
 	}
-	if (thinking !== undefined && thinking !== (runtimeOf(config).thinking ?? "off")) {
-		fitThinking(config, thinking);
-		ws.save();
-	}
-	if (instructions !== undefined && instructions !== config.instructions) {
-		config.instructions = instructions;
-		ws.save();
-	}
+	if (instructionsChanged) config.instructions = instructions;
+	if (contextChanged || thinkingChanged || instructionsChanged) ws.save();
 	return ws;
 }
 

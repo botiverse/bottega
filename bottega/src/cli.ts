@@ -471,10 +471,46 @@ const COMMANDS: Record<string, Command> = {
 
 	budget: {
 		summary: "what each window costs this turn, and what a message list would have cost",
-		usage: "bottega budget <workspace>",
-		run(_values, positionals) {
+		usage: "bottega budget <workspace> [--json]",
+		options: { json: { type: "boolean" } },
+		run(values, positionals) {
 			const ws = requireWorkspace(positionals);
 			const report = costs(ws);
+			// Leave system and tool schemas on the statement: every request pays for them.
+			const sys = estimateTokens(
+				systemPrompt(ws.data.config.apps, ws.data.config.instructions ?? undefined, ws.data.config.features),
+			);
+			const tools = toolsFor(ws.data.config.apps);
+			const schemas = estimateTokens(JSON.stringify(tools));
+			const fixed = sys + schemas;
+			const prompt = report.rendered + fixed;
+			const total = ws.totalUsage();
+			const billed = total
+				? {
+						inputTokens: total.input + total.cacheRead + total.cacheWrite,
+						outputTokens: total.output,
+						costUsd: total.cost.total,
+						steps: ws.data.step,
+					}
+				: undefined;
+			if (flag(values, "json")) {
+				console.log(
+					JSON.stringify({
+						windows: report.rows,
+						estimated: {
+							workspaceTokens: report.rendered,
+							systemTokens: sys,
+							schemaTokens: schemas,
+							toolCount: tools.length,
+							fixedTokens: fixed,
+							promptTokens: prompt,
+							unboundedBufferTokens: report.ifUnbounded,
+						},
+						billed,
+					}),
+				);
+				return;
+			}
 			console.log("window   app       state       budget  buffered  on-screen  whole buffer");
 			for (const row of report.rows) {
 				console.log(
@@ -483,27 +519,18 @@ const COMMANDS: Record<string, Command> = {
 						`${String(row.tokens).padStart(9)}  ${String(row.bufferTokens).padStart(12)}`,
 				);
 			}
-			// The workspace is only half the prompt. The other half — the system
-			// prompt and every tool schema — is paid on every request and belongs on
-			// the same statement, or it grows without anyone noticing.
-			const sys = estimateTokens(
-				systemPrompt(ws.data.config.apps, ws.data.config.instructions ?? undefined, ws.data.config.features),
-			);
-			const tools = toolsFor(ws.data.config.apps);
-			const schemas = estimateTokens(JSON.stringify(tools));
 			console.log(
 				`\nprompt this turn: ~${report.rendered} tok workspace + ~${sys} tok system + ` +
-					`~${schemas} tok schemas (${tools.length} tools) = ~${report.rendered + sys + schemas}`,
+					`~${schemas} tok schemas (${tools.length} tools) = ~${prompt}`,
 			);
-			console.log(`fixed overhead, paid every request: ~${sys + schemas} tok`);
+			console.log(`fixed overhead, paid every request: ~${fixed} tok`);
 			// A lower bound on the message-list equivalent: it would also carry every
 			// tool call, every result and every assistant turn, not just the buffers.
 			console.log(`all buffers in full (lower bound for a message list): ~${report.ifUnbounded} tok`);
-			const total = ws.totalUsage();
-			if (total) {
+			if (billed) {
 				console.log(
-					`billed so far: in=${total.input + total.cacheRead + total.cacheWrite} out=${total.output} ` +
-						`$${total.cost.total.toFixed(5)} over ${ws.data.step} step(s)`,
+					`billed so far: in=${billed.inputTokens} out=${billed.outputTokens} ` +
+						`$${billed.costUsd.toFixed(5)} over ${billed.steps} step(s)`,
 				);
 			}
 		},

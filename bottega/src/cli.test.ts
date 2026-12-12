@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -81,6 +81,48 @@ test("solve leaves the marker line and the result file a bench reads", () => {
 		trace.map((line) => JSON.parse(line).step),
 		[1, 2, 3, 4, 5],
 	);
+});
+
+test("budget reports the same estimates in JSON and in the human table", (t) => {
+	const home = mkdtempSync(join(tmpdir(), "bottega-home-"));
+	const workdir = realpathSync(mkdtempSync(join(tmpdir(), "bottega-work-")));
+	t.after(() => {
+		rmSync(home, { recursive: true, force: true });
+		rmSync(workdir, { recursive: true, force: true });
+	});
+	const cli = (...args: string[]) =>
+		spawnSync(process.execPath, [join(import.meta.dirname, "cli.ts"), ...args], {
+			encoding: "utf8",
+			env: { ...process.env, BOTTEGA_HOME: home },
+			cwd: workdir,
+		});
+	const solved = cli("solve", "--provider", "faux", "--model", "faux", "--steps", "1", "--workdir", workdir, "--", "x");
+	assert.equal(solved.status, 0, solved.stderr);
+	const [slug] = readdirSync(join(home, "projects"));
+	assert.ok(slug, "solve left no project");
+	const project = join(home, "projects", slug);
+	const session = readdirSync(project).find((entry) => existsSync(join(project, entry, "workspace.json")));
+	assert.ok(session, "solve left no session");
+
+	const json = cli("budget", session, "--json");
+	assert.equal(json.status, 0, json.stderr);
+	assert.equal(json.stdout.trim().split("\n").length, 1);
+	const { windows, estimated, billed } = JSON.parse(json.stdout);
+	assert.ok(windows.length > 0);
+	assert.ok(windows.some((row: { visible: boolean }) => row.visible));
+	assert.equal(estimated.fixedTokens, estimated.systemTokens + estimated.schemaTokens);
+	assert.equal(estimated.promptTokens, estimated.workspaceTokens + estimated.fixedTokens);
+	assert.equal(
+		estimated.unboundedBufferTokens,
+		windows.reduce((sum: number, row: { bufferTokens: number }) => sum + row.bufferTokens, 0),
+	);
+	const human = cli("budget", session);
+	assert.equal(human.status, 0, human.stderr);
+	assert.match(human.stdout, /^window +app +state +budget/);
+	assert.ok(human.stdout.includes(`= ~${estimated.promptTokens}`));
+	assert.equal(billed.steps, 1);
+	assert.ok(billed.inputTokens > 0);
+	assert.ok(human.stdout.includes(`billed so far: in=${billed.inputTokens} out=${billed.outputTokens}`));
 });
 
 test("notify reaches a session from outside it, and the session's screen points at it", () => {

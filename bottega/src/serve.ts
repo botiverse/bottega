@@ -518,13 +518,18 @@ export async function serve(input: Readable, output: Writable): Promise<void> {
 	send({ type: "ready", protocol: SERVE_PROTOCOL, version: bottegaVersion() });
 	for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY })) {
 		if (!line.trim()) continue;
-		let fields: Json;
+		let request: unknown;
 		try {
-			fields = JSON.parse(line) as Json;
+			request = JSON.parse(line);
 		} catch {
 			send({ type: "error", message: "a line that is not JSON was dropped" });
 			continue;
 		}
+		if (request === null || typeof request !== "object" || Array.isArray(request)) {
+			send({ type: "error", message: "a line that is not a JSON object was dropped" });
+			continue;
+		}
+		const fields = request as Json;
 		const id = fields.id;
 		try {
 			send({ type: "response", id, result: await handle(fields) });

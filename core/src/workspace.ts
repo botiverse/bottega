@@ -264,6 +264,12 @@ export interface WorkspaceConfig {
 	contextBudget?: number;
 	/** Appended to the system prompt: task-specific instructions. */
 	instructions?: string | null;
+	/**
+	 * Where the person is, as an IANA zone (`Asia/Shanghai`): the day and the hour
+	 * a screen dates things by (`time.ts`). Absent, the machine's own, which is the
+	 * person's when bottega runs on their computer. A host on a server says it.
+	 */
+	timeZone?: string;
 	/** The features turned on for this workspace, by name (`features.ts`). Absent, none. */
 	features?: Feature[];
 }

@@ -454,15 +454,19 @@ const COMMANDS: Record<string, Command> = {
 					console.log(`  step ${String(result.step).padStart(3)}  ${label}  ${result.actions.join(" ")}`);
 				},
 			});
+			const unchecked = report.steps.filter((s) => s.unchecked).length;
+			const checked = report.steps.length - unchecked;
 			const diverged = report.steps.filter((s) => !s.identical && !s.unchecked).length;
+			const coverage = unchecked > 0 ? `; ${unchecked} of ${report.steps.length} step(s) unchecked` : "";
+			const compared = unchecked > 0 ? `${checked} checked` : checked;
 			console.log(`\nrecording ${report.dir}`);
 			console.log(`  recorded by ${report.meta.commit ?? "(unknown commit)"} on ${report.meta.started}`);
 			console.log(`  workdir ${report.workdir}`);
 			console.log(`  replay  ${report.out}`);
 			console.log(
 				diverged === 0
-					? `\n${report.steps.length} step(s) reproduced exactly (${report.outcome})`
-					: `\n${diverged} of ${report.steps.length} step(s) diverged, first at step ${report.firstDivergence} (${report.outcome})` +
+					? `\n${checked} step(s) reproduced exactly${coverage} (${report.outcome})`
+					: `\n${diverged} of ${compared} step(s) diverged, first at step ${report.firstDivergence}${coverage} (${report.outcome})` +
 							`\n  diff -ru ${join(report.dir, "steps")} ${join(report.out, "steps")}`,
 			);
 			if (diverged > 0) process.exitCode = 1;

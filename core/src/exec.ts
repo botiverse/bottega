@@ -38,6 +38,8 @@ export interface ExecOptions {
 export type Exec = (argv: string[], options: Required<ExecOptions>) => Promise<string>;
 
 const DEFAULT_SECONDS = 30;
+/** Node timers overflow 32-bit signed integers past ~24.8 days and fire in 1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /** The harness's own secrets, by the names its store writes them under. */
 const SECRET = /^BOTTEGA_KEY_|_API_KEY$/;
@@ -112,12 +114,15 @@ function spawnExec(argv: string[], { seconds, input, cwd, env, ok }: Required<Ex
 		const out: Buffer[] = [];
 		const err: Buffer[] = [];
 		let settled = false;
-		const timer = setTimeout(() => {
-			if (settled) return;
-			settled = true;
-			child.kill("SIGKILL");
-			fail(new ExecError(`${argv[0]} did not answer within ${seconds}s`));
-		}, seconds * 1000);
+		const timer = setTimeout(
+			() => {
+				if (settled) return;
+				settled = true;
+				child.kill("SIGKILL");
+				fail(new ExecError(`${argv[0]} did not answer within ${seconds}s`));
+			},
+			Math.min(Math.round(seconds * 1000), MAX_TIMEOUT_MS),
+		);
 		child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
 		child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
 		child.on("error", (error) => {

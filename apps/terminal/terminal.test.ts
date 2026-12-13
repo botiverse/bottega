@@ -13,8 +13,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { applyAction, openWindow } from "@bottega/core/actions.ts";
+import { applyAction, openWindow, recordStep } from "@bottega/core/actions.ts";
 import { accountOf, type JsonObject, registerApps } from "@bottega/core/app.ts";
+import { stall } from "@bottega/core/render.ts";
 import { envStore } from "@bottega/core/store.ts";
 import { Workspace, type WorkspaceConfig } from "@bottega/core/workspace.ts";
 import { childEnv, terminal } from "./index.ts";
@@ -51,6 +52,24 @@ async function sh(ws: Workspace, command: string, timeout?: number): Promise<str
 	if (timeout !== undefined) args.timeout_seconds = timeout;
 	const result = await applyAction(ws, { type: "toolCall", id: "t", name: "sh", arguments: args });
 	return result.note;
+}
+
+async function shRecordingTimers(
+	ws: Workspace,
+	command: string,
+	timeout?: number,
+): Promise<{ note: string; delays: number[] }> {
+	const delays: number[] = [];
+	const original = globalThis.setTimeout;
+	globalThis.setTimeout = ((callback: (...args: unknown[]) => void, delay = 0, ...args: unknown[]) => {
+		delays.push(delay);
+		return original(callback, delay, ...args);
+	}) as typeof setTimeout;
+	try {
+		return { note: await sh(ws, command, timeout), delays };
+	} finally {
+		globalThis.setTimeout = original;
+	}
 }
 
 after(() => {
@@ -178,6 +197,87 @@ describe("sh", () => {
 		// A separate command, so it is not.
 		await sh(ws, "basename $PWD", 10);
 		assert.doesNotMatch(lastTerminal(ws)?.lines.join("\n") ?? "", /^sub$/m, "a `cd` carried past its own command");
+	});
+});
+
+describe("sh deadline timeouts", () => {
+	test("caps an omitted timeout without adding a ticking note when the command finishes", async () => {
+		const ws = await fixture();
+		ws.data.deadline = { at: Date.now() + 90_000, seconds: 90 };
+		const { note, delays } = await shRecordingTimers(ws, "true");
+		assert.deepEqual(delays, [60_000]);
+		assert.equal(note, "exit 0, 0 line(s) of output");
+	});
+
+	test("reports the cap when a capped omitted timeout actually fires", async () => {
+		const ws = await fixture();
+		ws.data.deadline = { at: Date.now() + 90_000, seconds: 90 };
+		const delays: number[] = [];
+		const original = globalThis.setTimeout;
+		globalThis.setTimeout = ((callback: (...args: unknown[]) => void, delay = 0, ...args: unknown[]) => {
+			delays.push(delay);
+			return original(callback, delay === 60_000 ? 50 : delay, ...args);
+		}) as typeof setTimeout;
+		try {
+			const note = await sh(ws, "sleep 30");
+			assert.deepEqual(delays, [60_000]);
+			assert.match(note, /^exit 124, .* \(timeout capped to 60s: \d+ min left in the run\)$/);
+		} finally {
+			globalThis.setTimeout = original;
+		}
+	});
+
+	test("preserves stall detection for repeated failing default commands near the deadline", async () => {
+		const ws = await fixture();
+		let remainingSec = 300;
+		for (let step = 1; step <= 6; step += 1) {
+			ws.data.deadline = { at: Date.now() + remainingSec * 1000, seconds: 900 };
+			const call = { type: "toolCall" as const, id: `c${step}`, name: "sh", arguments: { command: "false" } };
+			const result = await applyAction(ws, call);
+			await recordStep(ws, step, "", [{ name: "sh", arguments: call.arguments, note: result.note }]);
+			ws.data.step = step;
+			remainingSec -= 5;
+		}
+		assert.equal(stall(ws).repeats, 6);
+		const refused = await applyAction(ws, {
+			type: "toolCall",
+			id: "c7",
+			name: "sh",
+			arguments: { command: "false" },
+		});
+		assert.match(refused.note, /^\[refused\] sh has run 6 times/);
+	});
+
+	test("caps an explicit 120 second timeout and reports the cap", async () => {
+		const ws = await fixture();
+		ws.data.deadline = { at: Date.now() + 90_000, seconds: 90 };
+		const { note, delays } = await shRecordingTimers(ws, "true", 120);
+		assert.deepEqual(delays, [60_000]);
+		assert.match(note, /\(timeout capped to 60s: \d+ min left in the run\)$/);
+	});
+
+	test("keeps an explicit 5 second timeout below the cap", async () => {
+		const ws = await fixture();
+		ws.data.deadline = { at: Date.now() + 90_000, seconds: 90 };
+		const { note, delays } = await shRecordingTimers(ws, "true", 5);
+		assert.deepEqual(delays, [5_000]);
+		assert.doesNotMatch(note, /timeout capped/);
+	});
+
+	test("keeps the omitted timeout when there is no deadline", async () => {
+		const ws = await fixture();
+		const { note, delays } = await shRecordingTimers(ws, "true");
+		assert.deepEqual(delays, [120_000]);
+		assert.doesNotMatch(note, /timeout capped/);
+	});
+
+	test("rejects non-positive timeouts and clamps huge ones below Node's 32-bit timer overflow", async () => {
+		const ws = await fixture();
+		assert.match(await sh(ws, "true", 0), /sh failed: timeout_seconds must be a positive number/);
+		assert.match(await sh(ws, "true", -5), /sh failed: timeout_seconds must be a positive number/);
+		const { note, delays } = await shRecordingTimers(ws, "true", 1e10);
+		assert.match(note, /exit 0/);
+		assert.deepEqual(delays, [2_147_483_647]);
 	});
 });
 

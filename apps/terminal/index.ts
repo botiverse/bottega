@@ -40,9 +40,8 @@ import {
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	type Account,
 	type AppDef,
-	asAccount,
+	childEnv,
 	empty,
 	NO_ROOM,
 	push,
@@ -56,6 +55,8 @@ import {
 	verb,
 	type WindowState,
 } from "@bottega/core/app.ts";
+
+export { childEnv };
 
 const PWD_MARKER = "__bottega_pwd__";
 /** How much of one command's output is read back; the window shows the tail anyway. */
@@ -103,26 +104,6 @@ const DEFAULT_TIMEOUT = 120;
 
 /** How much of a command fits in a title bar. */
 const TITLE_WIDTH = 60;
-
-/**
- * The harness's own secrets, by the names its store writes them under: a
- * provider's key is `<PROVIDER>_API_KEY`, and an app's is `BOTTEGA_KEY_<APP>_<FIELD>`.
- * A command the agent runs must not read them — `env` in a terminal window is
- * one screen away from a key in a transcript — and nothing a command does
- * needs the key the model is answering on. What else the shell exported is
- * the operator's, and stays.
- */
-const SECRET = /^BOTTEGA_KEY_|_API_KEY$/;
-
-/**
- * The environment a command gets: this process's, without the keys. Where the operator named an account for the
- * agent's commands, the command runs as it and gets its environment (`asAccount`).
- */
-export function childEnv(account?: Account, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-	const env: NodeJS.ProcessEnv = {};
-	for (const [name, value] of Object.entries(from)) if (!SECRET.test(name)) env[name] = value;
-	return asAccount(env, account);
-}
 
 /** What a command's window keeps. `command` and `code` are absent until one has run. */
 type State = {

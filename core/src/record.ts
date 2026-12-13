@@ -115,6 +115,7 @@ function harnessCommit(): string | null {
 			cwd: here,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "ignore"],
+			env: childEnv(),
 		}).trim();
 	} catch {
 		return null;

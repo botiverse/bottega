@@ -10,7 +10,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { asAccount, runAs, spawnAs } from "./operator.ts";
+import { type Account, asAccount, runAs, spawnAs } from "./operator.ts";
 
 /** A program that failed. What it printed on stdout comes with the failure: a refusal can carry an answer. */
 export class ExecError extends Error {
@@ -60,15 +60,17 @@ const GIT_LOCATING = new Set([
 ]);
 
 /**
- * This process's environment, without the keys, and without anything that points git somewhere else; as the
- * account the operator named for the agent's commands, when one is (`operator.ts`).
+ * An environment without the harness's secrets and without anything that points git somewhere else;
+ * scoped to `account` (defaulting to `runAs()` only when called with no arguments).
  */
-export function childEnv(): NodeJS.ProcessEnv {
+export function childEnv(...args: [] | [account: Account | undefined, from?: NodeJS.ProcessEnv]): NodeJS.ProcessEnv {
+	const account = args.length === 0 ? runAs() : args[0];
+	const from = args[1] ?? process.env;
 	const env: NodeJS.ProcessEnv = {};
-	for (const [name, value] of Object.entries(process.env)) {
+	for (const [name, value] of Object.entries(from)) {
 		if (!SECRET.test(name) && !GIT_LOCATING.has(name)) env[name] = value;
 	}
-	return asAccount(env, runAs());
+	return asAccount(env, account);
 }
 
 /** The first few places a program is looked for, so a missing one says where it is not. */

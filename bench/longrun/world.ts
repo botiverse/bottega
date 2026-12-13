@@ -68,9 +68,13 @@ function patch(app: AppDef): void {
 	if (patched.has(app.name)) return;
 	patched.add(app.name);
 	const real = { status: app.status, chrome: app.chrome, body: app.body, collapsed: app.collapsed };
-	app.status = (win, ctx) => drawn.get(win)?.holding ?? real.status?.(win, ctx) ?? "";
+	// The journal draws its page from its buffer and its budget, so it is drawn by
+	// the app wherever it has a body to draw it with, status and all.
+	const drawsPage = app.name === "journal" && real.body !== undefined;
+	app.status = (win, ctx) =>
+		drawsPage ? (real.status?.(win, ctx) ?? "") : (drawn.get(win)?.holding ?? real.status?.(win, ctx) ?? "");
 	if (real.chrome) app.chrome = (win) => drawn.get(win)?.chrome ?? [];
-	if (real.body && app.name !== "editor") app.body = (win) => drawn.get(win)?.body ?? [];
+	if (real.body && app.name !== "editor" && !drawsPage) app.body = (win) => drawn.get(win)?.body ?? [];
 	if (real.collapsed) {
 		const own = real.collapsed;
 		app.collapsed = (win, ctx) => {

@@ -60,13 +60,24 @@ export function showDir(win: WindowState<State>, path: string, root: string): st
 	const found = readdirSync(path)
 		.filter((name) => !name.startsWith("."))
 		.map((name) => {
-			const stat = statSync(join(path, name));
-			return { name, dir: stat.isDirectory(), size: stat.size };
+			const entry = join(path, name);
+			try {
+				const stat = statSync(entry);
+				return { name, dir: stat.isDirectory(), size: stat.size };
+			} catch {
+				try {
+					lstatSync(entry);
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+				}
+				return { name, dir: false, size: undefined };
+			}
 		})
+		.filter((entry) => entry !== null)
 		.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
 	const entries: FilesEntry[] = found.map((e) => ({
 		name: e.dir ? `${e.name}/` : e.name,
-		meta: e.dir ? "" : human(e.size),
+		meta: e.dir ? "" : e.size === undefined ? "?" : human(e.size),
 	}));
 
 	win.state.cwd = path;

@@ -1,21 +1,22 @@
 /** The chat sheet: what a chat is about — for one about to exist, or one that already does.
  *
- * Two things, because only a person can choose them: which model does the
- * work, and which apps the agent may reach. How much screen it gets and how
- * hard the model thinks are bottega's to set, measured and not asked. On a
- * running chat either can change without anything being rebuilt: the screen
- * is drawn from the apps every turn, so an app that leaves takes its windows,
- * one that arrives opens its first, and the agent sees the difference on its
- * next screen.
+ * Three things, because only a person can choose them: which model does the
+ * work, how hard it thinks, and which apps the agent may reach. How much screen
+ * it gets is bottega's to set, measured and not asked. On a running chat any of
+ * them can change without anything being rebuilt: the screen is drawn from the
+ * apps every turn, so an app that leaves takes its windows, one that arrives
+ * opens its first, and the agent sees the difference on its next screen.
  */
 
 import { Button } from "@bottega/ui/Button.tsx";
 import { Chip } from "@bottega/ui/Checkbox.tsx";
 import { Modal } from "@bottega/ui/Dialog.tsx";
 import { Field, Fields } from "@bottega/ui/Field.tsx";
+import { Select } from "@bottega/ui/Select.tsx";
 import { useEffect, useRef, useState } from "react";
 import { tilde, useShelf } from "../state.ts";
 import { ModelPicker, type Picked } from "../ui/ModelPicker.tsx";
+import { modelSupportsReasoning, thinkingOptions } from "../ui/thinking.ts";
 import type { Saved } from "./keys.ts";
 
 /** `{ workdir }` to start a chat there, `{ session }` to change the one on screen. */
@@ -42,6 +43,7 @@ export function ChatSheet({
 }) {
 	const shelf = useShelf();
 	const [picked, setPicked] = useState<Picked | null>(null);
+	const [thinking, setThinking] = useState<BottegaThinking>("medium");
 	const [apps, setApps] = useState<Set<string>>(new Set());
 	const [error, setError] = useState("");
 	const editing = target && "session" in target ? target.session : null;
@@ -59,10 +61,11 @@ export function ChatSheet({
 		if (!target || !ready || !shelf) return;
 		const first = shelf.providers[0];
 		const base = editing
-			? { provider: editing.provider, model: editing.model, apps: editing.apps }
+			? { provider: editing.provider, model: editing.model, thinking: editing.thinking, apps: editing.apps }
 			: {
 					provider: shelf.suggested?.provider ?? first?.id,
 					model: shelf.suggested?.model ?? first?.models[0]?.id,
+					thinking: shelf.defaults.thinking,
 					apps: shelf.defaults.apps,
 				};
 		const provider = prefer?.provider ?? base.provider;
@@ -70,15 +73,22 @@ export function ChatSheet({
 			? (prefer.model ?? shelf.providers.find((entry) => entry.id === provider)?.models[0]?.id)
 			: base.model;
 		setPicked(provider && model ? { provider, model } : null);
+		setThinking(base.thinking);
 		setApps(new Set(base.apps));
 		setError("");
 	}, [target, ready, prefer, editing]);
 
 	const unready = shelf?.apps.filter((app) => app.missing.length) ?? [];
+	const supportsReasoning = modelSupportsReasoning(shelf, picked?.provider, picked?.model);
 
 	const submit = async () => {
 		if (!target) return;
-		const choice: BottegaConfigPatch = { provider: picked?.provider, model: picked?.model, apps: [...apps] };
+		const choice: BottegaConfigPatch = {
+			provider: picked?.provider,
+			model: picked?.model,
+			thinking,
+			apps: [...apps],
+		};
 		if ("workdir" in target) {
 			const refused = await onStart(target.workdir, choice);
 			if (refused) setError(refused);
@@ -125,10 +135,23 @@ export function ChatSheet({
 						onWant={(want) => onSettings(want.id)}
 					/>
 				</Field>
+				<Field
+					label="Reasoning effort"
+					htmlFor="setup-thinking"
+					hint={!supportsReasoning ? "This model does not use reasoning effort." : undefined}
+				>
+					<Select
+						id="setup-thinking"
+						value={thinking}
+						items={thinkingOptions(shelf?.thinkingLevels)}
+						disabled={!supportsReasoning}
+						onChange={setThinking}
+					/>
+				</Field>
 				{/* An app still missing a setting it needs is offered but cannot be
-				    ticked, and the line under the chips says what it needs and where
-				    to give it — a capability the agent would otherwise find out it
-				    does not have by using it. */}
+                    ticked, and the line under the chips says what it needs and where
+                    to give it — a capability the agent would otherwise find out it
+                    does not have by using it. */}
 				<Field label="Apps" hint={unready.length ? unready.map(needs).join(" · ") : undefined}>
 					<div className="chips">
 						{shelf?.apps.map((app) => (

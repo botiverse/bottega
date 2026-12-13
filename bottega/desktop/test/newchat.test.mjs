@@ -138,10 +138,10 @@ describe("＋", () => {
 
 	// The page once asked how the harness should work inside — which context
 	// procedure, how big a screen, how hard to think — and saved the answers.
-	// The switches and the effort are bottega's to set now. The model is still a
-	// person's, and so is the context, which a host such as Raft names in its
+	// The switches are bottega's to set now. The model and reasoning effort are
+	// a person's, and so is the context, which a host such as Raft names in its
 	// agent's settings; the page offers neither switch nor size.
-	test("a settings file from before keeps its model and its context, and its switches and effort are not read, not offered and gone at the next save", async () => {
+	test("a settings file from before keeps its model, context and reasoning effort, and its switches are not read, not offered and gone at the next save", async () => {
 		writeFileSync(
 			settingsFile(),
 			JSON.stringify({
@@ -162,7 +162,11 @@ describe("＋", () => {
 		);
 		assert.equal(shelf.features, undefined, "the page is offered switches");
 		assert.equal(shelf.context, undefined, "the page is offered a context to pick");
-		assert.equal(shelf.thinking, undefined, "the page is offered a reasoning effort to pick");
+		assert.equal(shelf.defaults.thinking, "high", "the reasoning effort chosen in Settings is not offered");
+		assert.ok(
+			Array.isArray(shelf.thinkingLevels) && shelf.thinkingLevels.includes("high"),
+			"thinking levels not offered",
+		);
 		const ws = await createWorkspace(dir);
 		const config = ws.data.config;
 		assert.ok(
@@ -171,7 +175,7 @@ describe("＋", () => {
 		);
 		assert.equal(config.features, undefined, "a new chat took a stored switch");
 		assert.equal(config.contextBudget, 32_000, "a new chat did not take the stored context");
-		assert.equal(runtimeOf(config).thinking, "medium", "a new chat took a stored reasoning effort");
+		assert.equal(runtimeOf(config).thinking, "high", "a new chat did not take the stored reasoning effort");
 		// What the page's own save does: the settings as read, with the change.
 		updateSettings((settings) => {
 			settings.defaults = { ...settings.defaults, apps: ["chat", "files"] };
@@ -180,11 +184,31 @@ describe("＋", () => {
 			provider: "faux",
 			model: "faux",
 			context: 32_000,
+			thinking: "high",
 			apps: ["chat", "files"],
 		});
 		rmSync(settingsFile());
 	});
 
+	test("a chat can override the global reasoning effort at creation and change it mid-session", async () => {
+		writeFileSync(
+			settingsFile(),
+			JSON.stringify({
+				defaults: { provider: "faux", model: "faux", thinking: "low" },
+			}),
+		);
+		const ws = await createWorkspace(dir, { provider: "faux", model: "faux", thinking: "xhigh" });
+		assert.equal(runtimeOf(ws.data.config).thinking, "xhigh", "explicit thinking did not override global default");
+		const agent = new Agent(ws, () => {});
+		assert.deepEqual(await agent.configure({ thinking: "high" }), { ok: true });
+		assert.equal(runtimeOf(ws.data.config).thinking, "high", "configure did not update thinking");
+		assert.deepEqual(await agent.configure({ thinking: "off" }), { ok: true });
+		assert.equal(runtimeOf(ws.data.config).thinking, null, "configure('off') did not clear thinking");
+		const bad = await agent.configure({ thinking: "bogus" });
+		assert.equal(bad.ok, false, "invalid thinking level was accepted");
+		await agent.leave();
+		rmSync(settingsFile());
+	});
 	// A chat made when the sheet still asked, or by `bottega --context`, says
 	// in its workspace.json what it was given. It keeps it: the screen is a
 	// projection, so there is nothing to convert, and the sheet no longer sends

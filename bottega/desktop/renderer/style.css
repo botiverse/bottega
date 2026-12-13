@@ -789,7 +789,8 @@ body.scrubbing .frames {
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }
-.status .chip:hover {
+.status .chip:hover,
+.status .chip[data-popup-open] {
 	border-color: var(--line);
 	background: var(--panel);
 	color: var(--ink);

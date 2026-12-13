@@ -20,6 +20,7 @@
 
 import { tailOf } from "@bottega/core/app.ts";
 import { describeWindows } from "@bottega/core/trajectory.ts";
+import { runtimeOf } from "../../src/runtime.ts";
 import { render } from "./markdown.js";
 
 /**
@@ -111,6 +112,7 @@ export function snapshot(ws, extra = {}) {
 			step: ws.data.step,
 			apps: config.apps,
 			instructions: config.instructions ?? "",
+			thinking: runtimeOf(config).thinking ?? "off",
 		},
 		screen: screenOf(windows, ws.data.viewport.budget),
 		windows,

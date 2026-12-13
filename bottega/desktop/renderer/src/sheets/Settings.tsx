@@ -1,15 +1,15 @@
 /** The settings page: everything about this machine, in three panes.
  *
  * Only what a person has to choose is here, because only they can: whose keys,
- * which model, what the agent may reach. How the harness works — the screen's
- * size, how hard the model thinks, how a turn's context is kept — is measured
+ * which model, how hard it thinks, and what the agent may reach. How the
+ * harness works — the screen's size, how a turn's context is kept — is measured
  * and set, not asked. Providers — the keys, and the endpoints of your own. New
- * chats — the model a chat starts with. Apps — which of them a new chat
- * gets, and what each one needs from you: a form drawn from the app's own
- * declaration, so an app that wants a token and an endpoint gets a token
- * field and an endpoint field without this page knowing what it is for. The
- * keys and the secrets go to one file and the preferences to two others; the
- * page does not say so, because to a person they are all settings.
+ * chats — the model and reasoning effort a chat starts with. Apps — which of
+ * them a new chat gets, and what each one needs from you: a form drawn from the
+ * app's own declaration, so an app that wants a token and an endpoint gets a
+ * token field and an endpoint field without this page knowing what it is for.
+ * The keys and the secrets go to one file and the preferences to two others;
+ * the page does not say so, because to a person they are all settings.
  */
 
 import { Button } from "@bottega/ui/Button.tsx";
@@ -22,6 +22,7 @@ import { Select } from "@bottega/ui/Select.tsx";
 import { useEffect, useState } from "react";
 import { patchShelf, refreshShelf, useShelf } from "../state.ts";
 import { ModelPicker } from "../ui/ModelPicker.tsx";
+import { thinkingOptions } from "../ui/thinking.ts";
 import type { Keys, Saved } from "./keys.ts";
 import { Providers } from "./Providers.tsx";
 
@@ -31,7 +32,7 @@ const SECTIONS: { id: Section; label: string; description: string }[] = [
 	{
 		id: "defaults",
 		label: "New chats",
-		description: "The model a new chat starts with. Each chat can still pick its own.",
+		description: "The model and reasoning effort a new chat starts with. Each chat can still pick its own.",
 	},
 	{
 		id: "apps",
@@ -61,6 +62,7 @@ async function saveDefaults(patch: BottegaDefaultsPatch) {
 		defaults: {
 			...held.defaults,
 			...(patch.apps !== undefined ? { apps: patch.apps } : {}),
+			...(patch.thinking !== undefined ? { thinking: patch.thinking } : {}),
 		},
 	}));
 	await window.bottega.setDefaults(patch);
@@ -69,6 +71,7 @@ async function saveDefaults(patch: BottegaDefaultsPatch) {
 
 function NewChats({ shelf }: { shelf: BottegaCatalog | null }) {
 	const picked = shelf?.suggested?.model ? { provider: shelf.suggested.provider, model: shelf.suggested.model } : null;
+	const thinking = shelf?.defaults.thinking ?? "medium";
 	return (
 		<Fields>
 			<Field
@@ -84,10 +87,21 @@ function NewChats({ shelf }: { shelf: BottegaCatalog | null }) {
 					onWant={() => {}}
 				/>
 			</Field>
+			<Field
+				label="Reasoning effort"
+				htmlFor="settings-thinking"
+				hint="How hard reasoning models think by default. Models without reasoning ignore it."
+			>
+				<Select
+					id="settings-thinking"
+					value={thinking}
+					items={thinkingOptions(shelf?.thinkingLevels)}
+					onChange={(next) => void saveDefaults({ thinking: next })}
+				/>
+			</Field>
 		</Fields>
 	);
 }
-
 /* -- an app's own settings, drawn from its declaration ----------------------- */
 
 /** What a form holds while it is being typed into: text for every field, on or off for a flag. */

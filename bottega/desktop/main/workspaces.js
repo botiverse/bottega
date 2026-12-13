@@ -19,6 +19,7 @@ import { CHATGPT_MODEL, CHATGPT_PROVIDER, hasChatGPTLogin } from "../../src/chat
 import { createWorkspace as newWorkspace, newWorkspaceConfig, screenFor as screenOf } from "../../src/config.ts";
 import { offered } from "../../src/keys.ts";
 import { allModels, FAUX_PROVIDER } from "../../src/models.ts";
+import { THINKING_LEVELS } from "../../src/runtime.ts";
 import { readSettings } from "../../src/settings.ts";
 
 await installApps();
@@ -77,6 +78,7 @@ export async function createWorkspace(workdir, choice = {}) {
 		{
 			provider: choice.provider,
 			model: choice.model,
+			thinking: choice.thinking,
 			workdir,
 			apps: choice.apps,
 			instructions: choice.instructions,
@@ -151,7 +153,11 @@ export async function catalog() {
 		providers: list,
 		wants,
 		suggested: chosen ?? defaultTarget(),
-		defaults: { apps: defaults.apps ?? [...DEFAULT_APPS] },
+		defaults: {
+			apps: defaults.apps ?? [...DEFAULT_APPS],
+			thinking: defaults.thinking ?? DEFAULT_THINKING,
+		},
+		thinkingLevels: [...THINKING_LEVELS],
 		// Every app this build knows and offers to a person — not one that is
 		// `unlisted`, which a bench turns on by name. The conversation cannot be
 		// dropped: a session nobody can talk to is not a session. One still

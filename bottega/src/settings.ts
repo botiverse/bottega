@@ -4,10 +4,9 @@
  * gateway, a box on the network — with their models. Which of a brand's
  * services a shared key is for, where one variable serves several (Moonshot's
  * key reaches two hosts). And what a new session starts with unless told
- * otherwise, of what only a person can choose: the model and the apps. How
- * much the screen holds and how hard the model thinks are bottega's to set,
- * not a setting; a file that still names them is read without them.
- *
+ * otherwise, of what only a person can choose: the model, the apps and the
+ * reasoning effort. How much the screen holds is bottega's to set, not a
+ * setting; a file that still names it is read without it.
  * None of that is a secret, so none of it belongs in the key file, which is
  * chmod 600 and holds nothing but keys. A file that can be diffed, hand-edited
  * and synced is a different kind of file from one that must never leave the
@@ -17,6 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bottegaHome } from "@bottega/host/store.ts";
+import { THINKING_LEVELS, type Thinking } from "./runtime.ts";
 
 /** A model on an endpoint somebody added: what it is called and what it can hold. */
 export interface EndpointModel {
@@ -39,14 +39,16 @@ export interface Endpoint {
 }
 
 /** What a new session starts with. Every field is optional: absent means bottega's own default. */
+/** What a new session starts with. Every field is optional: absent means bottega's own default. */
 export interface Defaults {
 	provider?: string;
 	model?: string;
 	apps?: string[];
 	/** The context a session works within, in tokens; absent, the model's whole window. */
 	context?: number;
+	/** Reasoning effort for new sessions; absent means the front end's own default. */
+	thinking?: Thinking;
 }
-
 export interface Settings {
 	endpoints: Endpoint[];
 	/** Brand id → service id, for a brand whose one key reaches several hosts. */
@@ -95,6 +97,8 @@ export function readSettings(): Settings {
 		if (Array.isArray(given.apps)) defaults.apps = given.apps.filter((app): app is string => typeof app === "string");
 		if (typeof given.context === "number" && Number.isSafeInteger(given.context) && given.context > 0)
 			defaults.context = given.context;
+		if (typeof given.thinking === "string" && (THINKING_LEVELS as readonly string[]).includes(given.thinking))
+			defaults.thinking = given.thinking as Thinking;
 		return {
 			endpoints: (Array.isArray(parsed.endpoints) ? parsed.endpoints : []).filter(isEndpoint),
 			services,

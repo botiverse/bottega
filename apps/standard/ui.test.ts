@@ -268,17 +268,117 @@ describe("actions create the window their result belongs in", () => {
 		assert.match(scoped, /1 file/);
 	});
 
-	test("overwriting a file says what moved, not just how long the result is", async () => {
-		const { ws } = await fixture();
-		const created = await act(ws, "write", { path: "new.py", content: "a\nb\n" });
-		assert.match(created, /created new\.py, 3 lines/);
+	describe("write summaries", () => {
+		const cases = [
+			{
+				name: "duplicate removal",
+				path: "duplicates.txt",
+				before: "a\na\nb",
+				after: "a\nb",
+				created: "created duplicates.txt, 3 lines",
+				written: "wrote duplicates.txt, 2 lines (+0 −1)",
+			},
+			{
+				name: "reordering",
+				path: "reordered.txt",
+				before: "a\nb",
+				after: "b\na",
+				created: "created reordered.txt, 2 lines",
+				written: "wrote reordered.txt, 2 lines (+1 −1)",
+			},
+			{
+				name: "exact identity",
+				path: "identical.txt",
+				before: "a\nb",
+				after: "a\nb",
+				created: "created identical.txt, 2 lines",
+				written: "wrote identical.txt, 2 lines (unchanged)",
+			},
+			{
+				name: "unique replacement",
+				path: "replacement.txt",
+				before: "a\nb",
+				after: "a\nc",
+				created: "created replacement.txt, 2 lines",
+				written: "wrote replacement.txt, 2 lines (+1 −1)",
+			},
+			{
+				name: "creation",
+				path: "created.txt",
+				after: "a\nb",
+				written: "created created.txt, 2 lines",
+			},
+			{
+				name: "duplicate runs",
+				path: "runs.txt",
+				before: "a\na\nb\nb\nb\nc",
+				after: "a\nb\nb\nc",
+				created: "created runs.txt, 6 lines",
+				written: "wrote runs.txt, 4 lines (+0 −2)",
+			},
+			{
+				name: "a larger reversal",
+				path: "reversal.txt",
+				before: "a\nb\nc\nd",
+				after: "d\nc\nb\na",
+				created: "created reversal.txt, 4 lines",
+				written: "wrote reversal.txt, 4 lines (+3 −3)",
+			},
+			{
+				name: "trailing newline removal",
+				path: "trailing.txt",
+				before: "a\nb\n",
+				after: "a\nb",
+				created: "created trailing.txt, 3 lines",
+				written: "wrote trailing.txt, 2 lines (+0 −1)",
+			},
+		];
 
-		const body = FILES["data.py"] as string;
-		const changed = await act(ws, "write", { path: "data.py", content: body.replace("q + p", "q * p") });
-		assert.match(changed, /\(\+1 −1\)/, "a one-line change should report as one line moved");
+		for (const item of cases) {
+			test(item.name, async () => {
+				const { ws, workdir } = await fixture();
+				const target = join(workdir, item.path);
+				if (item.before !== undefined) {
+					assert.equal(await act(ws, "write", { path: item.path, content: item.before }), item.created);
+					assert.equal(readFileSync(target, "utf8"), item.before);
+				}
 
-		const same = await act(ws, "write", { path: "data.py", content: body.replace("q + p", "q * p") });
-		assert.match(same, /unchanged/, "rewriting identical content should say so");
+				assert.equal(await act(ws, "write", { path: item.path, content: item.after }), item.written);
+				assert.equal(readFileSync(target, "utf8"), item.after);
+			});
+		}
+
+		test("large disjoint rewrite and scattered edits remain exact without quadratic stall", async () => {
+			const { ws, workdir } = await fixture();
+			const base = Array.from({ length: 5000 }, (_, i) => `  line_${i}`);
+			const reindented = Array.from({ length: 5000 }, (_, i) => `    line_${i}`);
+			await act(ws, "write", { path: "big.txt", content: base.join("\n") });
+			assert.equal(
+				await act(ws, "write", { path: "big.txt", content: reindented.join("\n") }),
+				"wrote big.txt, 5000 lines (+5000 −5000)",
+			);
+
+			const scattered = [...reindented];
+			for (let i = 0; i < 5000; i += 500) scattered[i] = `EDITED_${i}`;
+			assert.equal(
+				await act(ws, "write", { path: "big.txt", content: scattered.join("\n") }),
+				"wrote big.txt, 5000 lines (+10 −10)",
+			);
+			assert.equal(readFileSync(join(workdir, "big.txt"), "utf8"), scattered.join("\n"));
+		});
+
+		test("huge permutation past the exact Myers cap stays bounded and never reports unchanged", async () => {
+			const { ws, workdir } = await fixture();
+			const forward = Array.from({ length: 5000 }, (_, i) => `row_${i}`);
+			const reversed = [...forward].reverse();
+			await act(ws, "write", { path: "perm.txt", content: forward.join("\n") });
+			const note = await act(ws, "write", { path: "perm.txt", content: reversed.join("\n") });
+			assert.doesNotMatch(note, /unchanged/);
+			const match = /^wrote perm\.txt, 5000 lines \(\+(\d+) −(\d+)\)$/.exec(note);
+			assert.ok(match, `unexpected summary: ${note}`);
+			assert.ok(Number(match[1]) > 0 && Number(match[2]) > 0);
+			assert.equal(readFileSync(join(workdir, "perm.txt"), "utf8"), reversed.join("\n"));
+		});
 	});
 
 	test("edit can address lines instead of exact text", async () => {

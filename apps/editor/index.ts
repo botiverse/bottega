@@ -282,6 +282,110 @@ export function showFile(win: WindowState, path: string, offset?: number, limit?
 }
 
 /**
+ * Maximum edit distance Myers explores on pruned shared lines. One `Int32Array`
+ * of `2 * MAX_EXACT_DIFF + 1` entries (~32 KB) keeps every realistic source
+ * edit exact without blocking the event loop on huge adversarial permutations.
+ */
+const MAX_EXACT_DIFF = 4096;
+
+/**
+ * Minimum edit distance `D = added + removed` between integer sequences `a` and
+ * `b` via Myers' linear-space forward pass, or `null` when `D > maxDiff`.
+ */
+function myersDistance(a: Int32Array, b: Int32Array, maxDiff: number): number | null {
+	const n = a.length;
+	const m = b.length;
+	if (n === 0) return m;
+	if (m === 0) return n;
+	const limit = Math.min(n + m, maxDiff);
+	const offset = limit;
+	const v = new Int32Array(2 * limit + 1);
+	v[offset + 1] = 0;
+	for (let d = 0; d <= limit; d += 1) {
+		for (let k = -d; k <= d; k += 2) {
+			const down = k === -d || (k !== d && (v[offset + k - 1] ?? 0) < (v[offset + k + 1] ?? 0));
+			let x = down ? (v[offset + k + 1] ?? 0) : (v[offset + k - 1] ?? 0) + 1;
+			let y = x - k;
+			while (x < n && y < m && a[x] === b[y]) {
+				x += 1;
+				y += 1;
+			}
+			v[offset + k] = x;
+			if (x === n && y === m) return d;
+		}
+	}
+	return null;
+}
+
+function lineChanges(before: string[], after: string[]): { added: number; removed: number } {
+	let prefix = 0;
+	while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix += 1;
+	let beforeEnd = before.length;
+	let afterEnd = after.length;
+	while (beforeEnd > prefix && afterEnd > prefix && before[beforeEnd - 1] === after[afterEnd - 1]) {
+		beforeEnd -= 1;
+		afterEnd -= 1;
+	}
+	const pinned = prefix + (before.length - beforeEnd);
+	if (beforeEnd === prefix || afterEnd === prefix) {
+		return { added: after.length - pinned, removed: before.length - pinned };
+	}
+
+	// Lines absent from the other side can never enter a common subsequence.
+	// Interning only shared lines turns disjoint rewrites into O(n + m) and
+	// lets Myers compare dense integers instead of strings.
+	const afterCounts = new Map<string, number>();
+	for (let i = prefix; i < afterEnd; i += 1) {
+		const line = after[i] as string;
+		afterCounts.set(line, (afterCounts.get(line) ?? 0) + 1);
+	}
+	const ids = new Map<string, number>();
+	const beforeCounts: number[] = [];
+	const afterSharedCounts: number[] = [];
+	const aIds: number[] = [];
+	for (let i = prefix; i < beforeEnd; i += 1) {
+		const line = before[i] as string;
+		const afterCount = afterCounts.get(line);
+		if (afterCount === undefined) continue;
+		let id = ids.get(line);
+		if (id === undefined) {
+			id = ids.size;
+			ids.set(line, id);
+			beforeCounts.push(0);
+			afterSharedCounts.push(afterCount);
+		}
+		beforeCounts[id] = (beforeCounts[id] ?? 0) + 1;
+		aIds.push(id);
+	}
+	if (aIds.length === 0) {
+		return { added: after.length - pinned, removed: before.length - pinned };
+	}
+	const bIds: number[] = [];
+	for (let i = prefix; i < afterEnd; i += 1) {
+		const id = ids.get(after[i] as string);
+		if (id !== undefined) bIds.push(id);
+	}
+
+	const a = Int32Array.from(aIds);
+	const b = Int32Array.from(bIds);
+	const dist = myersDistance(a, b, MAX_EXACT_DIFF);
+	let sharedCommon: number;
+	if (dist !== null) {
+		sharedCommon = (a.length + b.length - dist) / 2;
+	} else {
+		// Myers proved D > MAX_EXACT_DIFF; cap the O(n + m) multiset overlap by
+		// that bound so huge permutations stay fast and never report zero change.
+		let multisetCommon = 0;
+		for (let id = 0; id < beforeCounts.length; id += 1) {
+			multisetCommon += Math.min(beforeCounts[id] ?? 0, afterSharedCounts[id] ?? 0);
+		}
+		sharedCommon = Math.min(multisetCommon, Math.floor((a.length + b.length - (MAX_EXACT_DIFF + 1)) / 2));
+	}
+	const common = pinned + sharedCommon;
+	return { added: after.length - common, removed: before.length - common };
+}
+
+/**
  * Write a file and show it. Creating and overwriting are the same operation.
  *
  * Overwriting reports what moved, not just how long the result is. An agent that
@@ -289,18 +393,15 @@ export function showFile(win: WindowState, path: string, offset?: number, limit?
  * dropped thirty, short of reading it back.
  */
 export function writeFile(win: WindowState, path: string, content: string): string {
-	const before = existsSync(path) ? readFileSync(path, "utf8").split("\n") : null;
+	const before = existsSync(path) ? readFileSync(path, "utf8") : null;
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, content);
 	const after = content.split("\n");
 	showFile(win, path);
-	if (!before) return `created ${basename(path)}, ${after.length} lines`;
-	const kept = new Set(before);
-	const added = after.filter((line) => !kept.has(line)).length;
-	const now = new Set(after);
-	const removed = before.filter((line) => !now.has(line)).length;
-	const delta = added || removed ? ` (+${added} −${removed})` : " (unchanged)";
-	return `wrote ${basename(path)}, ${after.length} lines${delta}`;
+	if (before === null) return `created ${basename(path)}, ${after.length} lines`;
+	if (before === content) return `wrote ${basename(path)}, ${after.length} lines (unchanged)`;
+	const { added, removed } = lineChanges(before.split("\n"), after);
+	return `wrote ${basename(path)}, ${after.length} lines (+${added} −${removed})`;
 }
 
 /** Focus the region an edit landed in, with a little context around it. */
